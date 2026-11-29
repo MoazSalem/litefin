@@ -167,6 +167,14 @@ const LARGE_SCROLL_SNAP_FRACTION = 0.45;
 // still slowing true hero/multi-row leaps.
 const LARGE_JUMP_THRESHOLD_PX = 700;
 
+// A fresh scroll (on either axis) starts this many frames after the call. The
+// focus change that triggers it (style, layout, layer work and the raster of the
+// card's focus scale) lands in the same 1-3 frames; starting the motion right
+// away made its first frames miss vsync, which reads as a hitch at the start of
+// every move. Delaying the start moves that work in front of the motion
+// (~50 ms of latency instead).
+const SCROLL_START_DELAY_FRAMES = 3;
+
 // ============================================================================
 // ADAPTIVE PHYSICS SAMPLING (webOS 3 / low-tier hardware)
 // ============================================================================
@@ -206,6 +214,8 @@ class ScrollController {
         this._horizontalScrollState = null;
         this._verticalScrollAnimationId = null;
         this._horizontalScrollAnimationId = null;
+        // Deferred scroll starts per axis (see SCROLL_START_DELAY_FRAMES)
+        this._pendingStart = { vertical: null, horizontal: null };
 
         // ====================================================================
         // NATIVE SCROLL ANIMATION STATE TRACKING
@@ -498,7 +508,9 @@ class ScrollController {
     get isAnimating() {
         return (
             this._verticalScrollAnimationId !== null ||
+            this._pendingStart.vertical !== null ||
             this._horizontalScrollAnimationId !== null ||
+            this._pendingStart.horizontal !== null ||
             this._nativeScrollActive === true
         );
     }
@@ -510,7 +522,11 @@ class ScrollController {
      * @returns {boolean}
      */
     get isVerticalAnimating() {
-        return this._verticalScrollAnimationId !== null || this._nativeScrollActive === true;
+        return (
+            this._verticalScrollAnimationId !== null ||
+            this._pendingStart.vertical !== null ||
+            this._nativeScrollActive === true
+        );
     }
 
     /**
@@ -776,6 +792,61 @@ class ScrollController {
      * @param {'vertical'|'horizontal'} [direction='vertical'] - Scroll axis
      */
     smoothScrollTo(container, targetScroll, duration = null, direction = 'vertical') {
+        // A call while a start is pending only updates its target (latest wins)
+        const pending = this._pendingStart[direction];
+        if (pending && duration !== 0) {
+            pending.args = [container, targetScroll, duration];
+            return;
+        }
+        this._cancelPendingScroll(direction);
+
+        const isVertical = direction === 'vertical';
+        const isRunning = isVertical
+            ? this._verticalScrollAnimationId !== null || this._nativeScrollActive
+            : this._horizontalScrollAnimationId !== null;
+        const mode = isVertical ? this.getVerticalScrollMode() : this.getHorizontalScrollMode();
+        const isInstant =
+            duration === 0 || mode === 'instant' || storage.getItem('pref:scrollSmoothingDuration') === 'instant';
+        if (platformInfo.isTv && !isRunning && !isInstant && typeof requestAnimationFrame === 'function') {
+            const start = {
+                args: [container, targetScroll, duration],
+                id: null,
+                framesLeft: SCROLL_START_DELAY_FRAMES
+            };
+            const tick = () => {
+                if (this._pendingStart[direction] !== start) return;
+                if (--start.framesLeft > 0) {
+                    start.id = requestAnimationFrame(tick);
+                    return;
+                }
+                this._pendingStart[direction] = null;
+                this._smoothScrollToNow(start.args[0], start.args[1], start.args[2], direction);
+            };
+            start.id = requestAnimationFrame(tick);
+            this._pendingStart[direction] = start;
+            return;
+        }
+        this._smoothScrollToNow(container, targetScroll, duration, direction);
+    }
+
+    /**
+     * Drops a deferred scroll start on one axis, if any.
+     * @param {'vertical'|'horizontal'} direction
+     * @private
+     */
+    _cancelPendingScroll(direction) {
+        const pending = this._pendingStart[direction];
+        if (pending) {
+            cancelAnimationFrame(pending.id);
+            this._pendingStart[direction] = null;
+        }
+    }
+
+    /**
+     * Starts or retargets the scroll animation immediately (see smoothScrollTo).
+     * @private
+     */
+    _smoothScrollToNow(container, targetScroll, duration = null, direction = 'vertical') {
         if (typeof markPerfOperation === 'function') markPerfOperation('ScrollController.smoothScrollTo');
         const isVertical = direction === 'vertical';
         const stateKey = isVertical ? '_verticalScrollState' : '_horizontalScrollState';
@@ -1662,6 +1733,7 @@ class ScrollController {
      * @param {'vertical'|'horizontal'} [direction='vertical'] - Which axis to cancel
      */
     cancelAnimation(direction = 'vertical') {
+        this._cancelPendingScroll(direction === 'vertical' ? 'vertical' : 'horizontal');
         if (direction === 'vertical') {
             if (this._verticalScrollAnimationId) {
                 cancelAnimationFrame(this._verticalScrollAnimationId);
@@ -2579,6 +2651,9 @@ class ScrollController {
             clearTimeout(this._finishEmitTimer);
             this._finishEmitTimer = null;
         }
+        // A scroll that has not started yet belongs to the old page
+        this._cancelPendingScroll('vertical');
+        this._cancelPendingScroll('horizontal');
         // Clear the offsetTop cache so stale row positions don't persist
         // across page navigations (rows on the new page have different offsets).
         this._offsetCache = new WeakMap();

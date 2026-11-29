@@ -802,7 +802,7 @@ test('ScrollController: row-to-row hops keep the base duration on every row type
         for (const distance of [356, 448, 475, 504, 602, 699]) {
             controller.cancelAnimation('vertical');
             container.scrollTop = 0;
-            controller.smoothScrollTo(container, distance, null, 'vertical');
+            controller._smoothScrollToNow(container, distance, null, 'vertical');
             assert.strictEqual(
                 controller._verticalScrollState.budget,
                 base,
@@ -813,7 +813,7 @@ test('ScrollController: row-to-row hops keep the base duration on every row type
         // Genuine leaps still stretch (hero <-> rows, multi-row jumps).
         controller.cancelAnimation('vertical');
         container.scrollTop = 0;
-        controller.smoothScrollTo(container, 1000, null, 'vertical');
+        controller._smoothScrollToNow(container, 1000, null, 'vertical');
         const leap = controller._verticalScrollState.budget;
         assert.ok(
             leap >= Math.round(base * 1.25) && leap <= Math.round(base * 1.75),
@@ -844,5 +844,60 @@ test('ScrollController: row-to-row hops keep the base duration on every row type
         scrollController._verticalScrollAnimationId = null;
         scrollController._horizontalScrollState = null;
         scrollController._horizontalScrollAnimationId = null;
+    }
+});
+
+test('ScrollController: on TV a fresh scroll starts three frames later with the latest target', async () => {
+    const { platformInfo } = await import('../src/utils/PlatformInfo.js');
+    const realIsTv = platformInfo._isTv;
+    const controller = new ScrollController();
+    const realRaf = globalThis.requestAnimationFrame;
+    const realCancel = globalThis.cancelAnimationFrame;
+    const queue = new Map();
+    let nextId = 1;
+    const frame = () => {
+        const callbacks = [...queue.values()];
+        queue.clear();
+        callbacks.forEach((cb) => cb());
+    };
+    try {
+        platformInfo._isTv = true;
+        globalThis.requestAnimationFrame = (cb) => {
+            queue.set(nextId, cb);
+            return nextId++;
+        };
+        globalThis.cancelAnimationFrame = (id) => queue.delete(id);
+        const container = { style: {}, scrollTop: 0, scrollLeft: 0, clientHeight: 1080, querySelector: () => null };
+        const started = [];
+        controller._smoothScrollToNow = (c, target, d, direction) =>
+            started.push(direction === 'vertical' ? target : `h${target}`);
+
+        controller.smoothScrollTo(container, 400, null, 'vertical');
+        assert.deepStrictEqual(started, [], 'the motion must not start in the focus-change frame');
+        assert.strictEqual(controller.isVerticalAnimating, true, 'a pending start counts as animating');
+
+        controller.smoothScrollTo(container, 800, null, 'vertical');
+        frame();
+        frame();
+        assert.deepStrictEqual(started, [], 'still waiting after two frames');
+        frame();
+        assert.deepStrictEqual(started, [800], 'starts once, with the latest target');
+        assert.strictEqual(queue.size, 0, 'no second start is scheduled');
+
+        controller.smoothScrollTo(container, 100, null, 'vertical');
+        controller.smoothScrollTo(container, 0, 0, 'vertical');
+        assert.deepStrictEqual(started, [800, 0], 'an instant scroll cancels the pending start and runs now');
+        assert.strictEqual(controller.isVerticalAnimating, false);
+
+        controller.smoothScrollTo(container, 300, null, 'horizontal');
+        assert.strictEqual(controller.isAnimating, true, 'a pending horizontal start counts as animating');
+        frame();
+        frame();
+        frame();
+        assert.deepStrictEqual(started, [800, 0, 'h300'], 'horizontal scrolls use the same delayed start');
+    } finally {
+        platformInfo._isTv = realIsTv;
+        globalThis.requestAnimationFrame = realRaf;
+        globalThis.cancelAnimationFrame = realCancel;
     }
 });

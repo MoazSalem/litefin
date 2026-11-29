@@ -1477,7 +1477,7 @@ test('ScrollController: easing smoothScrollTo suppresses sub-0.5px tail deltas a
 
     try {
         rafQueue.length = 0;
-        sc.smoothScrollTo(container, 500, 100, 'vertical');
+        sc._smoothScrollToNow(container, 500, 100, 'vertical');
 
         // Tick 0: initializes startTime at t = 1000 (progress 0 -> writes 0)
         // Tick 1: 99.9% through active duration (within <0.5px of target -> writes ~499.99)
