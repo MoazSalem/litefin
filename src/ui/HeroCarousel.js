@@ -28,6 +28,10 @@ import { scrollController } from './ScrollController.js';
 
 const log = logger.create('HeroCarousel');
 
+// A slide change rasters a new full-size backdrop (200-300 ms on Tizen) and holds
+// every frame meanwhile, so auto-rotation only advances after this much idle time.
+const ROTATE_IDLE_MS = 3000;
+
 class HeroCarousel {
     constructor(options = {}) {
         // Filter out items lacking valid IDs to prevent broken image requests and routing errors
@@ -183,6 +187,7 @@ class HeroCarousel {
             <div id="hero-carousel-container" 
                  class="hero-carousel-container ${carouselStyle} indicator-${indicatorStyle} ${isCompact ? 'compact' : ''} ${isZoomEnabled ? 'with-zoom' : ''} ${isBlurhashFill ? 'with-blurhash-fill' : ''} ${!isAnimationEnabled ? 'no-indicator-animation' : ''} focusable" 
                  style="--indicator-duration: ${intervalInSeconds}"
+                 data-focus-class="hero-focused"
                  tabindex="0">
                 <div class="hero-carousel">
                     <div class="hero-carousel-track">
@@ -685,7 +690,7 @@ class HeroCarousel {
             (this._container.parentElement && this._container.parentElement.contains(currentFocused));
 
         if (
-            (currentActive === 'home-hero' || isFocusOrphaned || this._container.classList.contains('focused')) &&
+            (currentActive === 'home-hero' || isFocusOrphaned || this._container.classList.contains('hero-focused')) &&
             !focusManager.isTrapped()
         ) {
             focusManager.setActiveSection('home-hero', false);
@@ -1124,6 +1129,11 @@ class HeroCarousel {
         }
 
         this._timer = setInterval(() => {
+            if (!idleGate.isUserIdle(ROTATE_IDLE_MS)) {
+                // Postpone this slide; restart the progress bar so it matches.
+                if (indicatorStyle === 'progress' && isAnimationEnabled) this._resetIndicatorAnimation();
+                return;
+            }
             this.next();
         }, this._autoScrollInterval);
     }
@@ -2133,7 +2143,7 @@ class HeroCarousel {
      */
     _handleFocus() {
         this._isFocused = true;
-        this._container.classList.add('focused');
+        this._container.classList.add('hero-focused');
 
         // Clean up any pending deferred scroll listener
         if (this._scrollFinishHandler) {
@@ -2288,7 +2298,7 @@ class HeroCarousel {
 
     _handleBlur() {
         this._isFocused = false;
-        this._container.classList.remove('focused');
+        this._container.classList.remove('hero-focused');
 
         // Cancel any pending deferred start from a scroll that was in flight
         if (this._scrollFinishHandler) {

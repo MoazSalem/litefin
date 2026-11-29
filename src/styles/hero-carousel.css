@@ -487,8 +487,11 @@
 }
 
 /*
- * Accent ring overlay — fades in on focus.
+ * Accent ring overlay — shown on focus.
  * Uses a simple gradient rather than mask-image for GPU compositing.
+ * No opacity transition: fading this full-size gradient repaints the whole hero
+ * on every frame, which dropped ~1 in 7 frames on Tizen when moving between the
+ * hero and the first row.
  */
 .hero-carousel-container::after {
     content: '';
@@ -503,20 +506,19 @@
         var(--jf-accent) 20%,
         transparent 100%);
     opacity: 0;
-    transition: opacity 0.3s ease;
     pointer-events: none;
     z-index: 100;
 }
 
 .hero-carousel-container:focus,
-.hero-carousel-container.focused,
+.hero-carousel-container.hero-focused,
 .hero-carousel-container:hover,
 .hero-carousel-container.hovered {
     outline: none;
 }
 
 .hero-carousel-container:focus::after,
-.hero-carousel-container.focused::after,
+.hero-carousel-container.hero-focused::after,
 .hero-carousel-container:hover::after,
 .hero-carousel-container.hovered::after {
     opacity: 0.15;
@@ -602,7 +604,7 @@
    ============================================================================ */
 
 .hero-carousel-container.banner:focus,
-.hero-carousel-container.banner.focused,
+.hero-carousel-container.banner.hero-focused,
 .hero-carousel-container.banner:hover,
 .hero-carousel-container.banner.hovered {
     border-color: var(--jf-accent);
@@ -622,7 +624,7 @@
 }
 
 .hero-carousel-container.banner:focus::before,
-.hero-carousel-container.banner.focused::before {
+.hero-carousel-container.banner.hero-focused::before {
     border-color: rgba(255, 255, 255, 0.3);
 }
 

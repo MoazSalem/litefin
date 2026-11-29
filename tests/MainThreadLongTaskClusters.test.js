@@ -118,7 +118,7 @@ test('FocusManager: focusElement measures before mutating focus classes', () => 
     const focusBody = sliceBetween(source, 'focusElement(element, options = {}) {', '_scheduleMemoryUpdate() {');
 
     const scrollIdx = focusBody.indexOf('this._scroll.scrollIntoView(');
-    const cleanupIdx = focusBody.indexOf("this._focusedElement.classList.remove('focused')");
+    const cleanupIdx = focusBody.indexOf('this._focusedElement.classList.remove(this._focusClassOf(this._focusedElement))');
 
     assert.ok(scrollIdx !== -1, 'focusElement must delegate scrolling to ScrollController');
     assert.ok(cleanupIdx !== -1, 'focusElement must still clear the previous .focused class');
