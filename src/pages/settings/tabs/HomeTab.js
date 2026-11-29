@@ -130,6 +130,17 @@ export class HomeTab {
             label: i18n.t('Seconds', [s]) || `${s} seconds`
         }));
 
+        const autoRotateModes = [
+            { value: 'hero', label: i18n.t('HeroAutoRotateHero') || 'While the hero is focused' },
+            { value: 'row', label: i18n.t('HeroAutoRotateRow') || 'While the row below is focused' },
+            {
+                value: 'heroOrRow',
+                label: i18n.t('HeroAutoRotateHeroOrRow') || 'While the hero or the row below is focused'
+            },
+            { value: 'visible', label: i18n.t('HeroAutoRotateVisible') || 'While the hero is visible' },
+            { value: 'never', label: i18n.t('HeroAutoRotateNever') || 'Never' }
+        ];
+
         const vignettes = [{ value: 'transparent', label: i18n.t('Transparent') || 'Transparent (0%)' }, ...[10, 20, 30, 40, 50, 60, 70, 80, 90].map((p) => ({
             value: p.toString(),
             label: p === 70 ? `70% (${i18n.t('Default') || 'Default'})` : `${p}%`
@@ -184,6 +195,7 @@ export class HomeTab {
                 ${this._item(i18n.t('HeroCarouselCompact') || 'Compact Mode', i18n.t('HeroCarouselCompactDescription') || 'Reduces height of hero section.', this._toggle('toggle-hero-carousel-compact', storage.getItem('pref:heroCarouselCompact') !== 'false'), 'hero-carousel-compact-item', heroEnabled)}
                 ${this._item(i18n.t('HeroImageQuality') || 'Hero Background Quality', i18n.t('HeroImageQualityDescription') || 'Image quality for hero backgrounds.', this._drop('hero-image-quality-select', heroQualities, storage.getItem('pref:heroImageQuality') || 'default'), 'hero-image-quality-item', heroEnabled)}
                 ${this._item(i18n.t('HeroCarouselInterval') || 'Carousel Switch Timer', i18n.t('HeroCarouselIntervalDescription') || 'Slide switch duration.', this._drop('hero-carousel-interval-select', intervals, storage.getItem('pref:heroCarouselInterval') || '8000'), 'hero-carousel-interval-item', heroEnabled)}
+                ${this._item(i18n.t('HeroCarouselAutoRotate') || 'Auto-Rotate', i18n.t('HeroCarouselAutoRotateDescription') || 'When the carousel switches to the next slide by itself.', this._drop('hero-carousel-auto-rotate-select', autoRotateModes, storage.getItem('pref:heroCarouselAutoRotate') || 'hero'), 'hero-carousel-auto-rotate-item', heroEnabled)}
                 ${this._item(i18n.t('HeroCarouselCount') || 'Carousel Item Count', i18n.t('HeroCarouselCountDescription') || 'Items to load in carousel (1-30).', this._drop('hero-carousel-count-select', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30].map((v) => ({ value: v.toString(), label: v.toString() })), storage.getItem('pref:heroCarouselCount') || '5'), 'hero-carousel-count-item', heroEnabled)}
                 ${this._item(i18n.t('HeroCarouselMdbList') || 'Show MDB Ratings & Awards', i18n.t('HeroCarouselMdbListDescription') || 'Display premium ratings and awards.', this._toggle('toggle-hero-carousel-mdb', storage.getItem('pref:heroCarouselMdbList') !== 'false'), 'hero-carousel-mdb-item', heroEnabled && pluginManager.isEnabled('mdblist-ratings'))}
                 ${this._item(i18n.t('HeroCarouselIgnoreWatched') || 'Ignore Watched Content', i18n.t('HeroCarouselIgnoreWatchedDescription') || 'Excludes watched content from carousel.', this._toggle('toggle-hero-carousel-ignore-watched', storage.getItem('pref:heroCarouselIgnoreWatched') === 'true'), 'hero-carousel-ignore-watched-item', heroEnabled)}
@@ -463,7 +475,7 @@ export class HomeTab {
                 storage.setItem('pref:heroCarousel', next.toString());
                 heroBtn.classList.toggle('active', next);
 
-                const ids = ['#home-initial-focus-item', '#hero-carousel-text-title-item', '#hero-carousel-compact-item', '#hero-carousel-style-item', '#hero-carousel-zoom-item', '#hero-image-quality-item', '#hero-carousel-indicator-style-item', '#hero-carousel-interval-item', '#hero-carousel-count-item', '#hero-carousel-ignore-watched-item'];
+                const ids = ['#home-initial-focus-item', '#hero-carousel-text-title-item', '#hero-carousel-compact-item', '#hero-carousel-style-item', '#hero-carousel-zoom-item', '#hero-image-quality-item', '#hero-carousel-indicator-style-item', '#hero-carousel-interval-item', '#hero-carousel-auto-rotate-item', '#hero-carousel-count-item', '#hero-carousel-ignore-watched-item'];
                 ids.forEach((id) => {
                     const el = rootEl.querySelector(id);
                     if (el) el.style.display = next ? '' : 'none';

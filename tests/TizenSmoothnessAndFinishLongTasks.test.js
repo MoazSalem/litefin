@@ -1842,3 +1842,56 @@ test('ScrollController & LazyLoader: skipVerticalScroll preserves horizontal cen
     );
 });
 
+
+test('HeroCarousel Auto-Rotate: rotates only where the setting allows and keeps the bar empty while paused', async () => {
+    const { storage } = await import('../src/utils/StorageService.js');
+    const carousel = new HeroCarousel({
+        items: [
+            { Id: 'a', Name: 'A' },
+            { Id: 'b', Name: 'B' }
+        ]
+    });
+    carousel._container = createMockElement('div', ['hero-carousel-container']);
+    carousel._isVisible = true;
+
+    // [setting, { focus zone: should rotate }]; null zone = no D-pad focus (touch/pointer)
+    const cases = [
+        [null, { hero: true, row: false, other: false, none: true }],
+        ['row', { hero: false, row: true, other: false, none: true }],
+        ['heroOrRow', { hero: true, row: true, other: false, none: true }],
+        ['visible', { hero: true, row: true, other: true, none: true }],
+        ['never', { hero: false, row: false, other: false, none: false }]
+    ];
+    for (const [mode, expected] of cases) {
+        if (mode) storage.setItem('pref:heroCarouselAutoRotate', mode);
+        else storage.removeItem('pref:heroCarouselAutoRotate');
+        for (const [zone, rotates] of Object.entries(expected)) {
+            carousel._focusZone = zone === 'none' ? null : zone;
+            assert.equal(carousel._shouldRotate(), rotates, `${mode || 'default'} with focus on ${zone}`);
+        }
+    }
+
+    storage.setItem('pref:heroCarouselAutoRotate', 'visible');
+    carousel._isVisible = false;
+    assert.equal(carousel._shouldRotate(), false, 'never rotates off-screen');
+    carousel._isVisible = true;
+
+    // Focus moves to the hero with "row below" selected: timer stops, bar stays empty
+    storage.setItem('pref:heroCarouselAutoRotate', 'row');
+    carousel._focusZone = 'hero';
+    carousel._timer = setInterval(() => {}, 100000);
+    carousel._updateAutoRotate();
+    assert.equal(carousel._timer, null);
+    assert.equal(carousel._container.classList.contains('hero-rotation-paused'), true);
+
+    // Focus reaches the row below: a start is scheduled behind the scroll-settle window
+    carousel._focusZone = 'row';
+    carousel._updateAutoRotate();
+    assert.ok(carousel._postScrollAutoStartTimerId, 'start is deferred, not run in the focus-change frame');
+    carousel._stopAutoScroll();
+
+    assert.equal(carousel._focusZoneOf(null), null);
+    assert.equal(carousel._focusZoneOf(carousel._container), 'hero');
+    assert.equal(carousel._focusZoneOf(createMockElement('div', ['media-card'])), 'other');
+    storage.removeItem('pref:heroCarouselAutoRotate');
+});
