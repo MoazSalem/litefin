@@ -298,7 +298,7 @@ export default class ASSRenderer {
             // any font onto the wrapper. This allows container-embedded fonts (registered
             // via FontFace API by FontLoader) to match libjass's original ASS Fontname
             // inline styles without being overridden by font-family: inherit !important.
-            if (this._fontClass) classNames.push(this._fontClass);
+            if (this._fontClass) classNames.push(this._fontClass, 'libjass-font-override');
 
             // Spacing overrides
             const hasLineHeight = this._lineHeight !== undefined && this._lineHeight !== 0;
