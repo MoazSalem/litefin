@@ -263,6 +263,20 @@ html[data-layout-media-rows="modern-posters"] .media-row--skeleton .media-card.s
     /* border-color handled on .card-image */
 }
 
+/* TV Home rows: keep every card on one stable layer (set once, never toggled) so
+   the focus scale runs on the compositor without promoting and re-rastering the
+   card on every D-pad move, and switch the card-image background instantly: its
+   fade repainted both cards on the CPU each frame. On Tizen 9 (60 Hz) this cut
+   the dropped display frames per row hop about 10x. Only the row cards near the
+   viewport get tiles, so memory stays small. */
+html[data-device-type="tv"] .row-items-track .media-card .card-image {
+    transition: none !important;
+}
+
+html[data-device-type="tv"]:not([data-disable-card-scaling="true"]) .row-items-track .media-card {
+    will-change: transform;
+}
+
 .media-card .card-image {
     position: relative;
     width: 100%;
