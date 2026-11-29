@@ -98,6 +98,18 @@ const WARMUP_PLAYING_SAFETY_MS = 2500;
 // once the app canvas is visible.
 const WARMUP_MAX_MS = 8000;
 
+// After a cold boot, or after 25/50 fps video, Samsung TVs present the web UI at
+// 50 Hz while Chromium renders on a 60 Hz clock: 1 in 6 frames never reaches the
+// screen, so every scroll and focus animation judders. Playing any 60 Hz-family
+// video (24/30/60 fps, or the packaged 15 fps warmup clip) switches the display
+// back to 60 Hz until the next 25/50 fps video or cold boot. No Tizen or Samsung
+// API sets the refresh rate, so the clip plays briefly in a hidden <video> once
+// the first screen is up and after every playback (measured on a QN90D, Tizen 9:
+// 50.0 -> 60.0 presented fps).
+const FRAME_RATE_CLIP_DELAY_MS = 1500;
+const FRAME_RATE_CLIP_PLAY_MS = 600;
+const FRAME_RATE_CLIP_MAX_MS = 8000;
+
 class TizenAdapter {
     constructor() {
         this._isTizen = false;
@@ -121,6 +133,9 @@ class TizenAdapter {
         this._warmupSplashPrevBg = '';
         this._warmupPlayerActive = false;
         this._warmupDockedBehindUi = false;
+        this._frameRateClip = null;
+        this._frameRateTimerId = null;
+        this._frameRatePending = true;
 
         // Detect Tizen environment
         this._detectPlatform();
@@ -192,7 +207,100 @@ class TizenAdapter {
         // while #app-splash covers the screen, without touching playback state.
         this.warmupCompositor();
 
+        // Keep the display at 60 Hz: after the first screen and after playback
+        eventBus.on('router:navigate', ({ path } = {}) => this._onNavigateForFrameRate(path));
+
         log.info('TizenAdapter initialized');
+    }
+
+    /**
+     * Schedules the 60 Hz clip for the first non-player screen and the first
+     * screen after the player; stops a running clip when playback starts.
+     * @param {string} path - Route path from router:navigate
+     * @private
+     */
+    _onNavigateForFrameRate(path) {
+        if (/^\/?player(\/|$)/.test(path || '')) {
+            this._stopFrameRateClip();
+            this._frameRatePending = true;
+            return;
+        }
+        if (!this._frameRatePending) return;
+        this._frameRatePending = false;
+        clearTimeout(this._frameRateTimerId);
+        this._frameRateTimerId = setTimeout(() => {
+            this._frameRateTimerId = null;
+            this.restoreUiFrameRate();
+        }, FRAME_RATE_CLIP_DELAY_MS);
+    }
+
+    /**
+     * Plays the packaged 15 fps clip muted in a hidden 2px <video> for a moment,
+     * which switches the TV display from 50 Hz back to 60 Hz (see
+     * the note above FRAME_RATE_CLIP_DELAY_MS). Skipped while the player or the boot warmup
+     * (which plays the same clip) is active.
+     * @returns {boolean} True when the clip was started
+     */
+    restoreUiFrameRate() {
+        if (!this._isTizen || this._frameRateClip || this._warmupActive) return false;
+        if (typeof document === 'undefined' || !document.body) return false;
+        const hash = (typeof window !== 'undefined' && window.location && window.location.hash) || '';
+        if (/^#\/?player(\/|$)/.test(hash)) return false;
+
+        let video;
+        try {
+            video = document.createElement('video');
+            video.muted = true;
+            video.playsInline = true;
+            video.setAttribute('aria-hidden', 'true');
+            video.setAttribute(
+                'style',
+                'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0.01;pointer-events:none;z-index:-1'
+            );
+            video.src = this._resolveWarmupVideoUrl();
+            document.body.appendChild(video);
+        } catch (err) {
+            log.warn('TizenAdapter: 60 Hz clip could not start:', err);
+            return false;
+        }
+
+        const clip = { video, timerId: null };
+        this._frameRateClip = clip;
+        const stop = () => this._stopFrameRateClip(clip);
+        clip.timerId = setTimeout(stop, FRAME_RATE_CLIP_MAX_MS);
+        video.addEventListener('playing', () => {
+            clearTimeout(clip.timerId);
+            clip.timerId = setTimeout(stop, FRAME_RATE_CLIP_PLAY_MS);
+        });
+        video.addEventListener('error', stop);
+        try {
+            const played = video.play();
+            if (played && typeof played.catch === 'function') played.catch(stop);
+        } catch (_) {
+            stop();
+        }
+        log.info('TizenAdapter: playing hidden clip to keep the display at 60 Hz');
+        return true;
+    }
+
+    /**
+     * Stops and removes the 60 Hz clip (the given one, or whichever is running).
+     * @param {Object} [clip]
+     * @private
+     */
+    _stopFrameRateClip(clip = this._frameRateClip) {
+        if (!clip || clip !== this._frameRateClip) return;
+        this._frameRateClip = null;
+        clearTimeout(clip.timerId);
+        const video = clip.video;
+        try {
+            video.pause();
+            video.removeAttribute('src');
+            video.load();
+        } catch (_) {
+            // Already released
+        }
+        if (video.parentNode) video.parentNode.removeChild(video);
     }
 
     /**
