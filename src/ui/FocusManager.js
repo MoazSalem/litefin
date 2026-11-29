@@ -256,7 +256,7 @@ class FocusManager {
 
         // Explicitly remove .focused class from the previous element
         if (this._focusedElement) {
-            this._focusedElement.classList.remove('focused');
+            this._focusedElement.classList.remove(this._focusClassOf(this._focusedElement));
 
             // Remove generic .focused-row from parent settings items if applicable
             const oldSettingItem = this._focusedElement.closest('.setting-item');
@@ -269,7 +269,7 @@ class FocusManager {
 
         // Add .focused to the new element so focus styling applies correctly
         if (this._focusedElement) {
-            this._focusedElement.classList.add('focused');
+            this._focusedElement.classList.add(this._focusClassOf(this._focusedElement));
 
             // Add generic .focused-row to parent settings items to highlight the whole row
             const newSettingItem = this._focusedElement.closest('.setting-item');
@@ -454,6 +454,19 @@ class FocusManager {
     }
 
     /**
+     * Focus class for an element. Large containers can set `data-focus-class`:
+     * every `.focused … span/svg` rule makes the browser re-match the whole subtree
+     * of an element that gets the generic `.focused` class (~20 ms for the hero
+     * carousel on Tizen, on every focus move).
+     * @param {Element} el
+     * @returns {string}
+     * @private
+     */
+    _focusClassOf(el) {
+        return (el.dataset && el.dataset.focusClass) || 'focused';
+    }
+
+    /**
      * Explicitly remove focus from the current element.
      * Use this when a page is being destroyed or a section is removed.
      * @param {boolean} [force=false] - Force clearing focus even if a trap is active
@@ -466,7 +479,7 @@ class FocusManager {
         }
 
         if (this._focusedElement) {
-            this._focusedElement.classList.remove('focused');
+            this._focusedElement.classList.remove(this._focusClassOf(this._focusedElement));
 
             // Remove generic .focused-row from parent settings items
             const oldSettingItem = this._focusedElement.closest('.setting-item');
@@ -1008,7 +1021,7 @@ class FocusManager {
         // Cleanup old focus AFTER the geometry reads (style-only writes).
         // TIZEN FIX: Explicitly blur the old element to remove native :focus state
         if (this._focusedElement && this._focusedElement !== element) {
-            this._focusedElement.classList.remove('focused');
+            this._focusedElement.classList.remove(this._focusClassOf(this._focusedElement));
 
             // Remove generic .focused-row from parent settings items
             const oldSettingItem = this._focusedElement.closest('.setting-item');
@@ -1027,7 +1040,7 @@ class FocusManager {
         this._focusedElement = element;
 
         // NOW modify the DOM (Dirty the layout)
-        this._focusedElement.classList.add('focused');
+        this._focusedElement.classList.add(this._focusClassOf(this._focusedElement));
 
         // Add generic .focused-row to parent settings items to highlight the whole row
         const newSettingItem = this._focusedElement.closest('.setting-item');
