@@ -40,6 +40,8 @@ class HeroCarousel {
         this._timer = null;
         this._container = null;
         this._isFocused = false;
+        // Where D-pad focus is ('hero' | 'row' | 'other'), null without focus (touch/pointer)
+        this._focusZone = null;
         const savedInterval = storage.getItem('pref:heroCarouselInterval');
         this._autoScrollInterval = savedInterval ? parseInt(savedInterval, 10) : 8000; // Default 8s
         this._hideTimeoutId = null;
@@ -570,7 +572,7 @@ class HeroCarousel {
                 }
             } else {
                 // Resume timer if user just tapped without swiping
-                this._startAutoScroll();
+                this._updateAutoRotate();
             }
 
             isSwipingHorizontal = false;
@@ -580,7 +582,7 @@ class HeroCarousel {
         const onTouchCancel = () => {
             isSwipingHorizontal = false;
             swipeDeltaX = 0;
-            this._startAutoScroll();
+            this._updateAutoRotate();
         };
 
         this._touchHandlers = { onTouchStart, onTouchMove, onTouchEnd, onTouchCancel };
@@ -607,11 +609,16 @@ class HeroCarousel {
         // Focus and Blur handling via section change events
         // since native focus is disabled in FocusManager.
         this._onFocusChanged = (element) => {
+            const zone = this._focusZoneOf(element);
+            const zoneChanged = zone !== this._focusZone;
+            this._focusZone = zone;
             const isMe = element === this._container;
             if (isMe && !this._isFocused) {
                 this._handleFocus();
             } else if (!isMe && this._isFocused) {
                 this._handleBlur();
+            } else if (zoneChanged) {
+                this._updateAutoRotate();
             }
         };
         eventBus.on('focus:changed', this._onFocusChanged);
@@ -717,8 +724,13 @@ class HeroCarousel {
             });
         }
 
-        // Start auto-scroll
-        this._startAutoScroll();
+        // Start auto-scroll (if the Auto-Rotate setting allows it where focus is)
+        this._focusZone = this._focusZoneOf(focusManager.getFocused());
+        if (this._shouldRotate()) {
+            this._startAutoScroll();
+        } else {
+            this._updateAutoRotate();
+        }
 
         // =========================================================================
         // Dynamic Visual Weight Adaptation for Hero Logos
@@ -1112,6 +1124,7 @@ class HeroCarousel {
 
         // Bypassed if carousel is currently suspended off-screen
         if (this._isVisible === false) return;
+        this._setRotationPaused(false);
 
         // Reset the visual progress bar to stay in sync with the JS timer ONLY
         // when restarting on an already-active dot (e.g. re-focusing carousel).
@@ -1185,7 +1198,7 @@ class HeroCarousel {
                 return;
             }
 
-            if (this._isFocused || !this._timer) {
+            if (this._shouldRotate() && (this._isFocused || !this._timer)) {
                 this._startAutoScroll();
             }
         }, delayMs);
@@ -2135,7 +2148,11 @@ class HeroCarousel {
 
         // Restart timer on slide switch without stripping/re-adding .active on the
         // brand-new dot 40ms later, preventing a duplicate indicator width transition.
-        this._startAutoScroll({ resetIndicator: false });
+        if (this._shouldRotate()) {
+            this._startAutoScroll({ resetIndicator: false });
+        } else {
+            this._setRotationPaused(true);
+        }
 
         if (typeof markPerfOperation === 'function') markPerfOperation('HeroCarousel.goTo:deferredScheduled');
     }
@@ -2158,12 +2175,18 @@ class HeroCarousel {
      */
     _handleFocus() {
         this._isFocused = true;
+        this._focusZone = 'hero';
         this._container.classList.add('hero-focused');
 
         // Clean up any pending deferred scroll listener
         if (this._scrollFinishHandler) {
             eventBus.off('scroll:finished', this._scrollFinishHandler);
             this._scrollFinishHandler = null;
+        }
+
+        if (!this._shouldRotate()) {
+            this._updateAutoRotate();
+            return;
         }
 
         // If an active vertical scroll animation is in flight (e.g. smooth scrolling from
@@ -2321,8 +2344,70 @@ class HeroCarousel {
             this._scrollFinishHandler = null;
         }
 
-        // Pause the timer — don't advance slides while user is elsewhere
-        this._stopAutoScroll();
+        // Pause or keep the timer depending on the Auto-Rotate setting
+        this._updateAutoRotate();
+    }
+
+    /**
+     * Where an element sits for the Auto-Rotate setting.
+     * @param {Element|null} element - Newly focused element
+     * @returns {'hero'|'row'|'other'|null} null when nothing has D-pad focus
+     * @private
+     */
+    _focusZoneOf(element) {
+        if (!element || !this._container) return null;
+        if (element === this._container || this._container.contains(element)) return 'hero';
+        const row = typeof element.closest === 'function' ? element.closest('section.media-row') : null;
+        const rows = document.getElementById('home-rows');
+        if (row && rows && row === rows.querySelector('section.media-row')) return 'row';
+        return 'other';
+    }
+
+    /**
+     * True when slides should switch by themselves right now
+     * (Settings > Home > Hero Carousel > Auto-Rotate).
+     * @returns {boolean}
+     * @private
+     */
+    _shouldRotate() {
+        const mode = storage.getItem('pref:heroCarouselAutoRotate') || 'hero';
+        if (mode === 'never' || this._isVisible === false) return false;
+        // Touch and pointer devices have no D-pad focus: keep rotating as before
+        if (mode === 'visible' || this._focusZone === null) return true;
+        if (mode === 'row') return this._focusZone === 'row';
+        if (mode === 'heroOrRow') return this._focusZone === 'hero' || this._focusZone === 'row';
+        return this._focusZone === 'hero';
+    }
+
+    /**
+     * Starts or pauses the timer after focus moved. A start waits for the
+     * scroll to settle (see _schedulePostScrollAutoStart); a pause leaves the
+     * progress indicator empty instead of filling towards a switch that won't come.
+     * @private
+     */
+    _updateAutoRotate() {
+        if (!this._container) return;
+        if (!this._shouldRotate()) {
+            this._stopAutoScroll();
+            this._setRotationPaused(true);
+            return;
+        }
+        if (!this._timer && !this._postScrollAutoStartTimerId) {
+            this._schedulePostScrollAutoStart(200);
+        }
+    }
+
+    /**
+     * @param {boolean} paused
+     * @private
+     */
+    _setRotationPaused(paused) {
+        if (!this._container || this._container.classList.contains('hero-rotation-paused') === paused) return;
+        if (paused) {
+            this._container.classList.add('hero-rotation-paused');
+        } else {
+            this._container.classList.remove('hero-rotation-paused');
+        }
     }
 }
 

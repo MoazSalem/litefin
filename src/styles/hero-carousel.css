@@ -715,6 +715,13 @@
     animation: heroProgress var(--indicator-duration, 8s) linear;
 }
 
+/* Rotation paused (Auto-Rotate setting, or focus elsewhere): keep the active
+   bar empty instead of filling towards a switch that will not happen. */
+.hero-carousel-container.hero-rotation-paused .hero-dot.active .hero-dot-progress {
+    -webkit-animation: none;
+    animation: none;
+}
+
 /* 
  * Disabled Indicator Animation
  * When the setting is off, the progress bar is simply shown at 100% scale
