@@ -68,7 +68,11 @@ const STORAGE_KEYS = {
 
     // --- Server names map ---
     /** Maps serverUrl -> serverName for displaying friendlier names in saved servers */
-    SERVER_NAMES: 'litefin:serverNames'
+    SERVER_NAMES: 'litefin:serverNames',
+
+    // --- Server info map ---
+    /** Maps serverUrl -> /System/Info/Public payload for optimistic session restores */
+    SERVER_INFO_MAP: 'litefin:serverInfoMap'
 };
 
 /**
@@ -320,6 +324,21 @@ class AuthManager {
         // Arm ApiClient with the saved credentials
         api.setServer(serverUrl);
         api.setAuth(session.accessToken, session.userId);
+
+        // Restore cached server:info synchronously so api.isEmby() / isJF12Plus()
+        // and stream URL builders work immediately during optimistic boot.
+        try {
+            const rawInfoMap = storage.getItem(STORAGE_KEYS.SERVER_INFO_MAP);
+            if (rawInfoMap) {
+                const infoMap = JSON.parse(rawInfoMap);
+                if (infoMap[serverUrl]) {
+                    state.set('server:info', infoMap[serverUrl]);
+                }
+            }
+        } catch (e) {
+            log.warn('Failed to restore cached server:info:', e);
+        }
+
         log.info('API configured with saved credentials');
 
         // =====================================================================
@@ -435,6 +454,7 @@ class AuthManager {
                         .getPublicInfo()
                         .then((info) => {
                             state.set('server:info', info);
+                            this._saveServerInfo(api.serverUrl, info);
                         })
                         .catch((e) => log.warn(`Failed to fetch server info on attempt ${attempt}:`, e));
 
@@ -576,6 +596,17 @@ class AuthManager {
             .getCurrentUser({ timeout: 3500 })
             .then((user) => {
                 log.info('Background token validation succeeded:', user?.Name);
+
+                // Refresh server:info in the background so server type/version stays
+                // current and existing installs without cached serverInfoMap self-heal.
+                api.getPublicInfo({ timeout: 3500 })
+                    .then((info) => {
+                        if (info) {
+                            state.set('server:info', info);
+                            this._saveServerInfo(api.serverUrl, info);
+                        }
+                    })
+                    .catch((e) => log.debug('Background server info refresh failed:', e));
 
                 // Commit updated user details to persistent storage
                 this._saveSession({
@@ -772,6 +803,7 @@ class AuthManager {
                 state.set('server:connected', true);
                 state.set('server:offline', false);
                 state.set('server:info', info);
+                this._saveServerInfo(serverUrl, info);
 
                 eventBus.emit('auth:serverConnected', info);
 
@@ -1660,6 +1692,27 @@ class AuthManager {
         const map = this._loadAllServerSessions();
         map[serverUrl] = sessions;
         storage.setItem(STORAGE_KEYS.SERVER_SESSIONS, JSON.stringify(map));
+    }
+
+    /**
+     * Persist /System/Info/Public metadata per serverUrl so optimistic session
+     * restores know the server type (Emby vs Jellyfin) and version before any
+     * network requests complete.
+     *
+     * @param {string} serverUrl
+     * @param {Object} info
+     * @private
+     */
+    _saveServerInfo(serverUrl, info) {
+        if (!serverUrl || !info) return;
+        try {
+            const raw = storage.getItem(STORAGE_KEYS.SERVER_INFO_MAP);
+            const map = raw ? JSON.parse(raw) : {};
+            map[serverUrl] = info;
+            storage.setItem(STORAGE_KEYS.SERVER_INFO_MAP, JSON.stringify(map));
+        } catch (e) {
+            log.warn('Failed to persist server:info map:', e);
+        }
     }
 
     /**
