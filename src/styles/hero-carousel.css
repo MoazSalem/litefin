@@ -1979,3 +1979,27 @@ html[data-layout-quirks="c26"] .hero-content {
 }
 
 
+/*
+ * Pre-baked immersive-performance hero (see HeroCarousel._bakeBackdrop): the side,
+ * bottom and fill fades are drawn into canvas pixels, so the per-frame CSS masks
+ * are dropped once a slide is baked. Kept last so it wins over the mask rules.
+ */
+.hero-carousel-container.immersive-performance .hero-item.hero-item--baked,
+.hero-carousel-container.immersive-performance .hero-item .hero-backdrop.hero-backdrop--baked,
+.hero-carousel-container.immersive-performance .hero-fill--baked .hero-blurhash-fill-canvas {
+    -webkit-mask-image: none;
+    mask-image: none;
+}
+
+.hero-backdrop--baked > .hero-backdrop-img {
+    visibility: hidden;
+}
+
+.hero-backdrop-baked {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
