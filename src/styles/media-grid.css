@@ -12,7 +12,9 @@
 
 /* Base 5-column flex-wrap grid container (compatible with Chrome < 57 / Tizen) */
 .person-grid {
+    display: -webkit-flex;
     display: flex;
+    -webkit-flex-wrap: wrap;
     flex-wrap: wrap;
     padding: 16px 60px 0px 60px;
     width: 100%;
@@ -22,12 +24,14 @@
 
 .person-grid .media-card {
     /* 5 items per row with 12px horizontal gutters */
+    width: -webkit-calc(20% - 26px) !important;
     width: calc(20% - 26px) !important;
     margin-right: 12px !important;
     margin-left: 12px !important;
     margin-bottom: 24px !important;
+    -webkit-flex: none !important;
     flex: none !important;
-    max-width: unset !important;
+    max-width: none !important;
     min-width: 0 !important;
     background: transparent;
     border: 3px solid transparent;
@@ -64,6 +68,7 @@
 
 /* Landscape grid modifier (16:9 ratio, 3 items per row) */
 .person-grid.landscape-grid .media-card {
+    width: -webkit-calc(33.33% - 26px) !important;
     width: calc(33.33% - 26px) !important;
     margin-right: 12px !important;
     margin-left: 12px !important;
@@ -72,4 +77,39 @@
 .person-grid.landscape-grid .card-image {
     height: 0 !important;
     padding-bottom: 56.25% !important;
+}
+
+/*
+ * Ultra-Legacy (Tizen 2.x / Chrome < 47):
+ * Older WebKit lacks reliable flex-wrap and calc() inside <button>.
+ * Use inline-block cards with fixed pixel dimensions so images cannot
+ * trigger layout expansion or reflows after loading.
+ */
+html[data-layout-tier="ultra-legacy"] .person-grid {
+    display: block !important;
+}
+
+html[data-layout-tier="ultra-legacy"] .person-grid .media-card {
+    display: inline-block !important;
+    vertical-align: top !important;
+    width: 240px !important;
+    max-width: 240px !important;
+    margin: 0 12px 24px 12px !important;
+}
+
+html[data-layout-tier="ultra-legacy"] .person-grid .card-image {
+    width: 100% !important;
+    height: 360px !important;
+    padding-bottom: 0 !important;
+    overflow: hidden !important;
+}
+
+html[data-layout-tier="ultra-legacy"] .person-grid.landscape-grid .media-card {
+    width: 400px !important;
+    max-width: 400px !important;
+}
+
+html[data-layout-tier="ultra-legacy"] .person-grid.landscape-grid .card-image {
+    height: 225px !important;
+    padding-bottom: 0 !important;
 }
