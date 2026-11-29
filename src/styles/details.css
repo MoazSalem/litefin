@@ -55,8 +55,6 @@
      */
     --jf-background-rgb: 16, 16, 16;
     --jf-card-bg: rgba(20, 20, 25, 0.75);
-    --jf-border-radius: 8px;
-    --jf-border-radius-lg: 12px;
 }
 
 .details-backdrop {
