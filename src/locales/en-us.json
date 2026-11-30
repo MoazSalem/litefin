@@ -567,6 +567,8 @@
     "HeroCarouselVignetteDescription": "Adjust the darkness of the text contrast vignette behind hero titles for maximum readability.",
     "HeroCarouselZoom": "Enable Background Motion",
     "HeroCarouselZoomDescription": "Enable the slow background motion effect on the hero carousel backdrops.",
+    "HeroCarouselFocusGlow": "Focus Glow",
+    "HeroCarouselFocusGlowDescription": "Show an accent glow over the hero carousel when it is focused. Turning it off makes moving to the hero smoother on slower TVs.",
     "HeroImageQuality": "Hero Background Quality",
     "HeroImageQualityDescription": "Set the image quality specifically for hero backgrounds. Lower quality can improve performance.",
     "HeroStyle": "Hero Style",

@@ -532,6 +532,14 @@
     display: none !important;
 }
 
+/*
+ * Focus Glow off (Settings > Home > Hero Carousel). Showing the full-size glow
+ * re-rasterizes the whole hero on the TV CPU (~100 ms on every focus on Tizen 9).
+ */
+.hero-carousel-container.no-focus-glow::after {
+    display: none !important;
+}
+
 /* ============================================================================
    Banner mode
    ============================================================================ */
