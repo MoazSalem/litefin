@@ -653,6 +653,7 @@ export function buildProviderHref(source, rating, context = {}) {
 
         // Content type formatting helpers
         const contentType = String(context?.contentType || '').toLowerCase();
+        const isTvContent = ['show', 'series', 'season', 'episode'].indexOf(contentType) !== -1;
         const seasonNumber = context?.seasonNumber;
         const episodeNumber = context?.episodeNumber;
 
@@ -763,8 +764,8 @@ export function buildProviderHref(source, rating, context = {}) {
             if (normalizedUrl.indexOf('/movie/') === 0 || normalizedUrl.indexOf('/tv/') === 0) {
                 return `https://www.metacritic.com${normalizedUrl}`;
             }
-            // Infer route prefix from media content type
-            const prefix = (contentType === 'show' || contentType === 'series') ? '/tv' : '/movie';
+            // Infer route prefix from media content type (seasons and episodes also live under /tv/)
+            const prefix = isTvContent ? '/tv' : '/movie';
             return `https://www.metacritic.com${prefix}${normalizedUrl}`;
         }
 
@@ -862,8 +863,7 @@ export function buildProviderHref(source, rating, context = {}) {
             // mdblist.com has /movie/<IMDb id> and /show/<IMDb id> (both redirect to the title's page);
             // /item/ is not a page. Seasons and episodes link to their show (the IDs are the show's).
             if (imdbId) {
-                const isTv = ['show', 'series', 'season', 'episode'].indexOf(contentType) !== -1;
-                const kind = isTv ? 'show' : 'movie';
+                const kind = isTvContent ? 'show' : 'movie';
                 return `https://mdblist.com/${kind}/${String(imdbId).trim()}`;
             }
             return null;

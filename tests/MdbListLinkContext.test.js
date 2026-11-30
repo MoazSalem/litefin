@@ -88,7 +88,15 @@ test('Rating links for a season and an episode open the show’s season and epis
     assert.equal(href('trakt', {}, SEASON, SHOW_IDS), 'https://trakt.tv/shows/tt0903747/seasons/2');
     assert.equal(href('tmdb', {}, EPISODE, SHOW_IDS), 'https://www.themoviedb.org/tv/1396/season/2/episode/5');
     assert.equal(href('trakt', {}, EPISODE, SHOW_IDS), 'https://trakt.tv/shows/tt0903747/seasons/2/episodes/5');
-    // mdblist.com has no season or episode pages: the show's page
+    // Metacritic and mdblist.com have no season or episode pages: link to the show's TV page
+    assert.equal(
+        href('metacritic', { url: '/breaking-bad' }, SEASON, SHOW_IDS),
+        'https://www.metacritic.com/tv/breaking-bad'
+    );
+    assert.equal(
+        href('metacritic', { url: '/breaking-bad' }, EPISODE, SHOW_IDS),
+        'https://www.metacritic.com/tv/breaking-bad'
+    );
     assert.equal(href('mdblist', {}, SEASON, SHOW_IDS), 'https://mdblist.com/show/tt0903747');
     assert.equal(href('mdblist', {}, EPISODE, SHOW_IDS), 'https://mdblist.com/show/tt0903747');
 });
