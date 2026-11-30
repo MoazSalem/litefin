@@ -859,8 +859,12 @@ export function buildProviderHref(source, rating, context = {}) {
                 if (s.indexOf('http://') === 0 || s.indexOf('https://') === 0) return s;
                 if (s.indexOf('/') === 0) return `https://mdblist.com${s}`;
             }
+            // mdblist.com has /movie/<IMDb id> and /show/<IMDb id> (both redirect to the title's page);
+            // /item/ is not a page. Seasons and episodes link to their show (the IDs are the show's).
             if (imdbId) {
-                return `https://mdblist.com/item/${String(imdbId).trim()}`;
+                const isTv = ['show', 'series', 'season', 'episode'].indexOf(contentType) !== -1;
+                const kind = isTv ? 'show' : 'movie';
+                return `https://mdblist.com/${kind}/${String(imdbId).trim()}`;
             }
             return null;
         }

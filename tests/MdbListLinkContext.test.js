@@ -80,6 +80,7 @@ test('Rating links for a series open TV pages', () => {
         'https://www.metacritic.com/tv/breaking-bad'
     );
     assert.equal(href('imdb', {}, SERIES, SHOW_IDS), 'https://www.imdb.com/title/tt0903747/');
+    assert.equal(href('mdblist', {}, SERIES, SHOW_IDS), 'https://mdblist.com/show/tt0903747');
 });
 
 test('Rating links for a season and an episode open the show’s season and episode pages', () => {
@@ -87,13 +88,17 @@ test('Rating links for a season and an episode open the show’s season and epis
     assert.equal(href('trakt', {}, SEASON, SHOW_IDS), 'https://trakt.tv/shows/tt0903747/seasons/2');
     assert.equal(href('tmdb', {}, EPISODE, SHOW_IDS), 'https://www.themoviedb.org/tv/1396/season/2/episode/5');
     assert.equal(href('trakt', {}, EPISODE, SHOW_IDS), 'https://trakt.tv/shows/tt0903747/seasons/2/episodes/5');
+    // mdblist.com has no season or episode pages: the show's page
+    assert.equal(href('mdblist', {}, SEASON, SHOW_IDS), 'https://mdblist.com/show/tt0903747');
+    assert.equal(href('mdblist', {}, EPISODE, SHOW_IDS), 'https://mdblist.com/show/tt0903747');
 });
 
-test('Rating links for a movie are unchanged', () => {
+test('Rating links for a movie', () => {
     const ids = { imdb: 'tt0137523', tmdb: 550 };
     assert.equal(href('tmdb', {}, MOVIE, ids), 'https://www.themoviedb.org/movie/550');
     assert.equal(href('trakt', {}, MOVIE, ids), 'https://trakt.tv/movies/tt0137523');
     assert.equal(href('metacritic', { url: '/fight-club' }, MOVIE, ids), 'https://www.metacritic.com/movie/fight-club');
+    assert.equal(href('mdblist', {}, MOVIE, ids), 'https://mdblist.com/movie/tt0137523');
 });
 
 // ----------------------------------------------------------------------------
