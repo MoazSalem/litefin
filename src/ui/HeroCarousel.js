@@ -155,6 +155,7 @@ class HeroCarousel {
         // Reuse cached layout configuration flags
         const isCompact = this._isCompact;
         const isZoomEnabled = this._isZoomEnabled;
+        const isFocusGlow = storage.getItem('pref:heroCarouselFocusGlow') !== 'false';
         const isAnimationEnabled = this._isAnimationEnabled;
         const isBlurhashFill = this._isBlurhashFill;
         const intervalInSeconds = (this._autoScrollInterval / 1000).toFixed(1) + 's';
@@ -187,7 +188,7 @@ class HeroCarousel {
         // Use indicator-${indicatorStyle} to switch between lines, dots, or progress pills
         return `
             <div id="hero-carousel-container" 
-                 class="hero-carousel-container ${carouselStyle} indicator-${indicatorStyle} ${isCompact ? 'compact' : ''} ${isZoomEnabled ? 'with-zoom' : ''} ${isBlurhashFill ? 'with-blurhash-fill' : ''} ${!isAnimationEnabled ? 'no-indicator-animation' : ''} focusable" 
+                 class="hero-carousel-container ${carouselStyle} indicator-${indicatorStyle} ${isCompact ? 'compact' : ''} ${isZoomEnabled ? 'with-zoom' : ''} ${isBlurhashFill ? 'with-blurhash-fill' : ''} ${!isAnimationEnabled ? 'no-indicator-animation' : ''} ${isFocusGlow ? '' : 'no-focus-glow'} focusable" 
                  style="--indicator-duration: ${intervalInSeconds}"
                  data-focus-class="hero-focused"
                  tabindex="0">
