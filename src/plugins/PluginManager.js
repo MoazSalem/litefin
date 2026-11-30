@@ -416,6 +416,8 @@ class PluginManager {
     notifyPageUnload(pageId) {
         this._currentPage = null;
         for (const [id, entry] of this._plugins) {
+            // Drop the reference to the unmounted page so detached DOM elements aren't retained
+            entry.loadedPage = null;
             if (!entry.enabled) continue;
             try {
                 if (typeof entry.plugin.onPageUnload === 'function') {
@@ -648,6 +650,7 @@ class PluginManager {
         this._plugins.clear();
 
         serverPluginClient.reset();
+        this._currentPage = null;
         this._initialized = false;
         this._readyPromise = new Promise((resolve) => {
             this._resolveReady = resolve;

@@ -121,3 +121,25 @@ test('A plugin that already had the page (it mounted while init() was loading ot
     await pm.init({ api: {} });
     assert.deepEqual(pageLoads, ['details']);
 });
+
+test('notifyPageUnload clears loadedPage and destroy clears _currentPage across re-init', async () => {
+    const { pm, pageLoads } = setup();
+    const pageEl = { isConnected: true };
+
+    await pm.init({ api: {} });
+    pm.notifyPageLoad('details', pageEl);
+    assert.equal(pageLoads.length, 1);
+    assert.ok(pm.getPlugin('fake').loadedPage);
+
+    pm.notifyPageUnload('details');
+    assert.equal(pm.getPlugin('fake').loadedPage, null);
+
+    // Mount a page (simulating a persistent container element) before destroy()
+    pm.notifyPageLoad('home', { isConnected: true });
+    assert.equal(pageLoads.length, 2);
+
+    pm.destroy();
+    await pm.init({ api: {} });
+    // Re-init after destroy must not replay the pre-destroy page
+    assert.equal(pageLoads.length, 2);
+});
