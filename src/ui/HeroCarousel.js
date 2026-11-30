@@ -1705,8 +1705,9 @@ class HeroCarousel {
             // Dispatch slides strictly one slide every 400ms via progressive queue
             this._startPreloadQueue(queue);
 
-            // Ambient BlurHash fills are decoded ONLY for the active slide;
-            // non-active slides must never run expensive CPU BlurHash pixel generation.
+            // Ambient BlurHash fills: the active slide, then the neighbours in this
+            // window (~1 ms each on Tizen 9), so switching slides shows the colours
+            // at once instead of black for a second.
             const isBlurhashFill =
                 this._isBlurhashFill !== null
                     ? this._isBlurhashFill
@@ -1716,6 +1717,12 @@ class HeroCarousel {
                 const slides = this._slideItems || this._container.querySelectorAll('.hero-item');
                 if (slides && slides[this._currentIndex]) {
                     this._decodeBlurhashFill(slides[this._currentIndex]);
+                }
+                const wrapIndex = this._currentIndex === 0 ? count - 1 : this._currentIndex === count - 1 ? 0 : -1;
+                for (let i = 0; i < count; i++) {
+                    if (i !== this._currentIndex && ((i >= start && i <= end) || i === wrapIndex) && slides[i]) {
+                        this._decodeBlurhashFill(slides[i], true);
+                    }
                 }
             }
         }, delay, 2500);
@@ -2519,15 +2526,19 @@ class HeroCarousel {
      *
      * @private
      * @param {HTMLElement} itemElement - Hero slide container (.hero-item)
+     * @param {boolean} [preload=false] - Decode an inactive slide ahead of time
      */
-    _decodeBlurhashFill(itemElement) {
+    _decodeBlurhashFill(itemElement, preload = false) {
         if (!itemElement) return;
 
-        // Never decode BlurHash canvases for inactive slides.
-        // Canvas operations on inactive slides burn hundreds of milliseconds of TV CPU.
-        const activeSlide = this._slideItems ? this._slideItems[this._currentIndex] : null;
-        if (activeSlide && itemElement !== activeSlide) return;
-        if (itemElement.classList && !itemElement.classList.contains('active')) return;
+        // Inactive slides are only decoded from the idle slide preload: a 32x18
+        // fill decodes in ~1 ms on Tizen 9, and decoding it ahead of time keeps a
+        // switched-to slide from showing black for a second before its colours.
+        if (!preload) {
+            const activeSlide = this._slideItems ? this._slideItems[this._currentIndex] : null;
+            if (activeSlide && itemElement !== activeSlide) return;
+            if (itemElement.classList && !itemElement.classList.contains('active')) return;
+        }
 
         // Locate the blurhash fill canvas element within this slide
         const canvas = itemElement.querySelector('.hero-blurhash-fill-canvas');
@@ -2547,7 +2558,7 @@ class HeroCarousel {
                 idleGate.runWhenIdle(
                     () => {
                         if (canvas.dataset) delete canvas.dataset.decodeDeferred;
-                        this._decodeBlurhashFill(itemElement);
+                        this._decodeBlurhashFill(itemElement, preload);
                     },
                     600,
                     0
