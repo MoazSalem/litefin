@@ -15,7 +15,8 @@ import {
     getMdbProviderInfo,
     normalizeWebClientSettings,
     filterAndOrderRatings,
-    buildProviderHref
+    buildProviderHref,
+    buildLinkContext
 } from './ratingsFormatter.js';
 
 export default {
@@ -138,9 +139,10 @@ export default {
      * @param {string} itemId - Jellyfin item ID
      * @param {string} [imdbId] - Optional IMDb ID if already known
      * @param {boolean} [includeAwards=true] - Whether to fetch awards metadata
+     * @param {Object} [item] - The Jellyfin item, if the caller has it (saves fetching it for rating links)
      * @returns {Promise<{ ratings: Array, badges: Array, features: Object|null, settings: Object, imdbId: string, context: Object }|null>}
      */
-    async getItemMetadata(itemId, imdbId = null, includeAwards = true) {
+    async getItemMetadata(itemId, imdbId = null, includeAwards = true, item = null) {
         // Fast no-op if the server plugin endpoints were marked unavailable
         if (this._isServerAvailable === false) {
             return null;
@@ -179,26 +181,27 @@ export default {
             const filteredRatings = filterAndOrderRatings(rawRatings, settings);
 
             // 3. Resolve IMDb and TMDb identifiers for awards and deep-link navigation
-            let finalImdbId = imdbId || data?.ids?.imdb || data?.ids?.Imdb || null;
-            let finalTmdbId = data?.ids?.tmdb || data?.ids?.Tmdb || null;
-            let itemInfo = null;
+            const cachedIds = {
+                imdb: data?.ids?.imdb || data?.ids?.Imdb || null,
+                tmdb: data?.ids?.tmdb || data?.ids?.Tmdb || null
+            };
+            let finalImdbId = imdbId || cachedIds.imdb;
+            let itemInfo = item && item.Id === itemId ? item : null;
 
-            // Determine if full item info from Jellyfin is required
+            // Determine if full item info from Jellyfin is required. Rating links always need it:
+            // the item type decides between movie and TV pages (see buildLinkContext).
             const awardsAllowed = includeAwards && settings.awards.enabled && this._awardsEnabledOnServer !== false;
-            const needsItemInfo = (!finalImdbId && awardsAllowed) || ((!finalImdbId || !finalTmdbId) && settings.clickable);
+            const needsItemInfo = !itemInfo && ((!finalImdbId && awardsAllowed) || settings.clickable);
 
             if (needsItemInfo) {
                 try {
                     itemInfo = await this.api.getItem(itemId);
-                    if (!finalImdbId) {
-                        finalImdbId = itemInfo?.ProviderIds?.Imdb || itemInfo?.ProviderIds?.imdb || null;
-                    }
-                    if (!finalTmdbId) {
-                        finalTmdbId = itemInfo?.ProviderIds?.Tmdb || itemInfo?.ProviderIds?.tmdb || null;
-                    }
                 } catch (e) {
                     this.log.warn('Could not fetch item info from Jellyfin for metadata request:', e);
                 }
+            }
+            if (!finalImdbId && itemInfo) {
+                finalImdbId = itemInfo.ProviderIds?.Imdb || itemInfo.ProviderIds?.imdb || null;
             }
 
             // 4. Fetch awards if allowed and user wants awards
@@ -226,19 +229,7 @@ export default {
             }
 
             // Assemble structured metadata context for external provider page resolution
-            const context = {
-                ids: {
-                    imdb: finalImdbId,
-                    tmdb: finalTmdbId
-                },
-                contentType: itemInfo?.Type
-                    ? (itemInfo.Type === 'Series' ? 'show' : itemInfo.Type.toLowerCase())
-                    : 'movie',
-                seasonNumber: itemInfo?.Type === 'Episode'
-                    ? itemInfo?.ParentIndexNumber
-                    : (itemInfo?.Type === 'Season' ? itemInfo?.IndexNumber : null),
-                episodeNumber: itemInfo?.Type === 'Episode' ? itemInfo?.IndexNumber : null
-            };
+            const context = buildLinkContext(itemInfo, cachedIds);
 
             return {
                 ratings: filteredRatings,

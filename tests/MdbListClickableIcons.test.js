@@ -144,9 +144,9 @@ test('buildProviderHref correctly resolves Letterboxd and other providers', () =
     const kinopoiskHref = buildProviderHref('kinopoisk', { url: '361' }, {});
     assert.equal(kinopoiskHref, 'https://www.kinopoisk.ru/film/361/');
 
-    // MDBList
+    // MDBList (mdblist.com has /movie/<IMDb id> and /show/<IMDb id>; /item/ is a 404)
     const mdbHref = buildProviderHref('mdblist', {}, { ids: { imdb: 'tt0137523' } });
-    assert.equal(mdbHref, 'https://mdblist.com/item/tt0137523');
+    assert.equal(mdbHref, 'https://mdblist.com/movie/tt0137523');
 });
 
 test('MDBList plugin HTML rendering creates non-focusable clickable links only when clickable setting is true, unifying icon and score as 1 entry', () => {
