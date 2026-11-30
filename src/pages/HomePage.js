@@ -4481,9 +4481,9 @@ class HomePage extends Page {
         try {
             const enrichItem = async (item, index) => {
                 if (!item || item._mdbMetadata || mdblist.plugin._isServerAvailable === false) return;
-                // Prefer ProviderIds.Imdb to avoid extra API calls; skip awards for carousel performance
+                // Prefer ProviderIds.Imdb and pass the item to avoid extra API calls; skip awards for carousel performance
                 const imdbId = item.ProviderIds?.Imdb || item.ProviderIds?.imdb;
-                const meta = await mdblist.plugin.getItemMetadata(item.Id, imdbId, false);
+                const meta = await mdblist.plugin.getItemMetadata(item.Id, imdbId, false, item);
                 if (meta) {
                     item._mdbMetadata = meta;
                     // Only update the DOM of the currently active hero slide if its metadata changed
