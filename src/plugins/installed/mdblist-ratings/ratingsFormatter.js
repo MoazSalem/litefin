@@ -585,6 +585,50 @@ export function normalizeLeadingSlash(p) {
 }
 
 /**
+ * Builds the context buildProviderHref needs: which kind of page to link to, the IDs, and the
+ * season and episode numbers.
+ *
+ * The type comes from the Jellyfin item, because MDBList's cached data doesn't include it
+ * (Jellyfin Web's WebUiInjector also reads it from the item). Without the type, every item
+ * was linked as a movie, so TMDb, Trakt and Metacritic links for shows, seasons and episodes
+ * opened a different title or a "not found" page.
+ *
+ * Season and episode links need the show's IDs. MDBList caches the show's IDs for seasons and
+ * episodes; a season's or episode's own provider IDs are not the show's, so they are not used.
+ *
+ * @param {Object|null} item - Jellyfin item (Type, IndexNumber, ParentIndexNumber, ProviderIds), or null if unknown
+ * @param {Object} [cachedIds] - IDs from MDBList's cache: { imdb, tmdb }
+ * @returns {{ ids: { imdb: string|null, tmdb: (string|number|null) }, contentType: string, seasonNumber: (number|null), episodeNumber: (number|null) }}
+ */
+export function buildLinkContext(item, cachedIds = {}) {
+    const present = (v) => (v === undefined || v === null || v === '' ? null : v);
+    const type = item && item.Type ? String(item.Type) : '';
+
+    let contentType = 'movie';
+    if (type === 'Series') contentType = 'show';
+    else if (type === 'Season') contentType = 'season';
+    else if (type === 'Episode') contentType = 'episode';
+
+    const isPartOfShow = contentType === 'season' || contentType === 'episode';
+    const ownIds = (!isPartOfShow && item && item.ProviderIds) || {};
+    const cached = cachedIds || {};
+
+    let seasonNumber = null;
+    if (contentType === 'episode') seasonNumber = present(item.ParentIndexNumber);
+    else if (contentType === 'season') seasonNumber = present(item.IndexNumber);
+
+    return {
+        ids: {
+            imdb: present(cached.imdb) || present(ownIds.Imdb) || present(ownIds.imdb),
+            tmdb: present(cached.tmdb) || present(ownIds.Tmdb) || present(ownIds.tmdb)
+        },
+        contentType,
+        seasonNumber,
+        episodeNumber: contentType === 'episode' ? present(item.IndexNumber) : null
+    };
+}
+
+/**
  * Resolves an external provider page URL for a given rating item and metadata context.
  * Faithfully mirrors the URL resolver implementation in Jellyfin Web Client WebUiInjector.
  *
