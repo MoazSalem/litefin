@@ -5011,6 +5011,9 @@ export default class OSDController extends Component {
         if (e.secondarySubtitleStreamIndex !== undefined) {
             this._currentSecondarySubtitleIndex = e.secondarySubtitleStreamIndex;
         }
+
+        // Re-evaluate HDR/Dolby Vision OSD theme whenever active media streams change
+        this.updateHdrTheme();
     }
 
     _resetSeekHold(released = true) {

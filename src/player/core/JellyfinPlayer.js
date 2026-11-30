@@ -4540,8 +4540,8 @@ export class JellyfinPlayer extends EventEmitter {
        HDR DETECTION UTILITY
        =========================================================================
        Determines if the currently loaded/playing media source contains a video
-       stream in High Dynamic Range (HDR). Checks the video stream properties
-       which are parsed dynamically from the Jellyfin media metadata.
+       stream in High Dynamic Range (HDR) or Dolby Vision (DoVi). Checks stream
+       and item metadata across Jellyfin and Emby server schemas.
        ========================================================================= */
     isCurrentMediaHDR() {
         // Retrieve the selected active media source
@@ -4559,19 +4559,81 @@ export class JellyfinPlayer extends EventEmitter {
         }
 
         // ---------------------------------------------------------------------
-        // Check 1: Coarse range description (e.g. HDR vs SDR)
+        // Check 1: Coarse range description (e.g. HDR, DOVI, DolbyVision, HLG)
         // ---------------------------------------------------------------------
         const videoRange = (videoStream.VideoRange || '').toUpperCase();
-        if (videoRange.includes('HDR')) {
+        if (
+            videoRange.includes('HDR') ||
+            videoRange.includes('DOVI') ||
+            videoRange.includes('DOLBY') ||
+            videoRange.includes('HLG')
+        ) {
             return true;
         }
 
         // ---------------------------------------------------------------------
-        // Check 2: Fine-grained Range Type (e.g., HDR10, HDR10Plus, DOVI, HLG)
-        // Ensure we filter out explicit 'SDR' values
+        // Check 2: Fine-grained range types across Jellyfin & Emby fields
+        // Filter out explicit non-HDR / unknown sentinel values
         // ---------------------------------------------------------------------
-        const videoRangeType = (videoStream.VideoRangeType || '').toUpperCase();
-        if (videoRangeType && videoRangeType !== 'SDR') {
+        const rangeCandidates = [
+            videoStream.VideoRangeType,
+            videoStream.ExtendedVideoRangeType,
+            videoStream.ExtendedVideoType
+        ];
+        for (const candidate of rangeCandidates) {
+            const normalized = (candidate || '').toUpperCase();
+            if (
+                normalized &&
+                normalized !== 'SDR' &&
+                normalized !== 'NONE' &&
+                normalized !== 'UNKNOWN'
+            ) {
+                return true;
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // Check 3: Dedicated Dolby Vision metadata & codec/profile indicators
+        // Covers DoVi Profile 5/7/8 streams where VideoRange may be reported as
+        // SDR or omitted by the server's media probe.
+        // ---------------------------------------------------------------------
+        if (videoStream.VideoDoViTitle) {
+            return true;
+        }
+
+        const codec = (videoStream.Codec || '').toLowerCase();
+        if (codec.startsWith('dv')) {
+            return true;
+        }
+
+        const descriptorString = `${videoStream.Profile || ''} ${videoStream.Title || ''} ${videoStream.DisplayTitle || ''}`.toLowerCase();
+        if (
+            descriptorString.includes('dolby vision') ||
+            descriptorString.includes('dovi') ||
+            descriptorString.includes('hdr10') ||
+            descriptorString.includes('hlg')
+        ) {
+            return true;
+        }
+
+        // ---------------------------------------------------------------------
+        // Check 4: Color transfer characteristics (PQ / HLG)
+        // ---------------------------------------------------------------------
+        const colorTransfer = (videoStream.ColorTransfer || '').toLowerCase();
+        if (colorTransfer === 'smpte2084' || colorTransfer === 'arib-std-b67') {
+            return true;
+        }
+
+        // ---------------------------------------------------------------------
+        // Check 5: Top-level item fallback metadata
+        // ---------------------------------------------------------------------
+        const itemRange = `${this._currentItem?.VideoRange || ''} ${this._currentItem?.VideoRangeType || ''}`.toUpperCase();
+        if (
+            itemRange.includes('HDR') ||
+            itemRange.includes('DOVI') ||
+            itemRange.includes('DOLBY') ||
+            itemRange.includes('HLG')
+        ) {
             return true;
         }
 

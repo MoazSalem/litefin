@@ -2439,10 +2439,13 @@ html[data-layout-tier="ultra-legacy"] .osd-controls-right > *:not(.hidden) {
    OSD HDR Darker White Overrides
    ----------------------------------------------------------------------------
    Overrides bright white text, headers, icons, and muted elements with dark grey (#a9a9a9).
-   Prevents eye strain in high-brightness HDR modes.
+   Prevents eye strain in high-brightness HDR/Dolby Vision modes.
+   Applied to both .player-osd and document.body so all popups, toasts, and
+   body-mounted overlays inherit the softened palette universally.
    Note: --osd-slider-progress is intentionally preserved so user/theme seek bar colors remain untouched.
    ============================================================================ */
-.player-osd.hdr-darker-white {
+.player-osd.hdr-darker-white,
+body.hdr-darker-white {
     /* Mute default white text color variables for high dynamic range */
     --osd-text-color: #a9a9a9 !important;
     /* Soften seek bar thumb background handle */
@@ -2511,6 +2514,69 @@ body.hdr-darker-white .track-menu-overlay .track-option:not(.focused):not(.selec
 }
 body.hdr-darker-white .track-menu-overlay .track-menu-title {
     color: #a9a9a9 !important;
+}
+
+/* ============================================================================
+   Universal HDR Darker White Overrides for All Popups, HUDs & Overlays
+   ----------------------------------------------------------------------------
+   Covers transient action HUDs (stealth mode), hold indicators, SyncPlay
+   notifications, playback info / offset popups, UpNext, lock overlay,
+   reconnection HUD, confirmation/description modals, and diagnostics.
+   ============================================================================ */
+.player-osd.hdr-darker-white .osd-stealth-hud-pill,
+.player-osd.hdr-darker-white .osd-hold-indicator,
+body.hdr-darker-white .lock-overlay,
+body.hdr-darker-white .reconnect-card,
+body.hdr-darker-white .upnext-dialog,
+body.hdr-darker-white .confirm-exit-modal {
+    border-color: rgba(169, 169, 169, 0.18) !important;
+}
+
+.player-osd.hdr-darker-white .osd-stealth-hud-pill,
+.player-osd.hdr-darker-white .osd-stealth-text,
+.player-osd.hdr-darker-white .osd-hold-label,
+.player-osd.hdr-darker-white .osd-syncplay-notification-glass,
+.player-osd.hdr-darker-white #osdPlaybackInfoOverlay,
+.player-osd.hdr-darker-white .playback-info-close,
+.player-osd.hdr-darker-white .pi-value,
+.player-osd.hdr-darker-white #osdOffsetOverlay,
+.player-osd.hdr-darker-white .osd-offset-close,
+.player-osd.hdr-darker-white .osd-badge,
+.player-osd.hdr-darker-white .lyric-line.current,
+.player-osd.hdr-darker-white .track-option.speed-unsupported:focus .track-label-text,
+.player-osd.hdr-darker-white .track-option.speed-unsupported.selected .track-label-text,
+body.hdr-darker-white .lock-icon-inner,
+body.hdr-darker-white .lock-title,
+body.hdr-darker-white .lock-subtitle,
+body.hdr-darker-white .reconnect-title,
+body.hdr-darker-white .reconnect-status,
+body.hdr-darker-white .upnext-dialog,
+body.hdr-darker-white .upnext-dialog h3,
+body.hdr-darker-white .upnext-dialog p,
+body.hdr-darker-white .upnext-dialog span,
+body.hdr-darker-white .upnext-dialog .upnext-btn:not(:focus):not(.focused),
+body.hdr-darker-white .confirm-exit-header h2,
+body.hdr-darker-white .confirm-exit-message,
+body.hdr-darker-white .description-modal h2,
+body.hdr-darker-white .description-modal p,
+body.hdr-darker-white .error-title,
+body.hdr-darker-white .error-message,
+body.hdr-darker-white .performance-overlay,
+body.hdr-darker-white .performance-overlay * {
+    color: #a9a9a9 !important;
+}
+
+.player-osd.hdr-darker-white .osd-stealth-icon-wrap svg,
+.player-osd.hdr-darker-white .osd-syncplay-notification-glass svg,
+body.hdr-darker-white .lock-icon-inner svg,
+body.hdr-darker-white .performance-overlay svg {
+    fill: #a9a9a9 !important;
+    color: #a9a9a9 !important;
+}
+
+.player-osd.hdr-darker-white .osd-hold-ring-bg,
+body.hdr-darker-white .lock-progress-bg {
+    stroke: rgba(169, 169, 169, 0.2) !important;
 }
 .resume-profiles-overlay {
     position: fixed;
