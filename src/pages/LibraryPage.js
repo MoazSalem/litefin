@@ -3313,6 +3313,7 @@ class LibraryPage extends Page {
             const effectiveColumns = this._resolveDynamicGridColumns(effectiveMode);
 
             grid.style.setProperty('--grid-columns', effectiveColumns);
+            grid.dataset.gridColumns = effectiveColumns;
 
             // Compute card width minus margins to feed ImageService parameters
             const containerWidth = grid.clientWidth || 1720;
@@ -3322,6 +3323,7 @@ class LibraryPage extends Page {
         } else {
             grid.classList.remove('mode-dynamic');
             grid.style.removeProperty('--grid-columns');
+            delete grid.dataset.gridColumns;
         }
 
         if (!items || items.length === 0) {
@@ -3573,6 +3575,11 @@ class LibraryPage extends Page {
             }
         }
         grid.innerHTML = rowsHtml;
+
+        // Ultra-Legacy engines lack native CSS variables (--grid-columns) and may
+        // drop unprefixed calc() on dynamic cards. Stamp explicit pixel widths
+        // before measuring rowHeight so initial layout and pooling agree.
+        this._applyUltraLegacyCardWidths(grid.querySelectorAll('.media-card'));
 
         // Eagerly measure row step geometry while initial DOM elements are fresh
         const rowHeight = this._measureGridRowHeight(grid, columns) || (isListView ? 132 : 380);
@@ -4047,8 +4054,31 @@ class LibraryPage extends Page {
      * @param {boolean} [eagerLoad=false] - If true, immediately triggers image fetch
      * =========================================================================
      */
+    /**
+     * Stamps explicit pixel widths on dynamic-mode cards for ultra-legacy
+     * runtimes that lack native CSS custom properties (--grid-columns) or
+     * reliable calc() support. No-op on modern/legacy tiers.
+     * @param {NodeList|HTMLElement[]} cards
+     * @private
+     */
+    _applyUltraLegacyCardWidths(cards) {
+        if (!cards || !cards.length) return;
+        if (document.documentElement.getAttribute('data-layout-tier') !== 'ultra-legacy') return;
+        if (this.state.gridMode !== 'dynamic' || this.state.viewMode === 'list') return;
+
+        const cardWidth = this.state._gridRenderContext?.cardWidth;
+        if (!cardWidth || cardWidth <= 0) return;
+
+        for (let i = 0; i < cards.length; i++) {
+            cards[i].style.width = `${cardWidth}px`;
+            cards[i].style.marginRight = '20px';
+        }
+    }
+
     _hookGridCards(newCards, eagerLoad = false) {
         if (!newCards || !newCards.length) return;
+
+        this._applyUltraLegacyCardWidths(newCards);
 
         // Skip lazy loading when in direct/paginated mode (< 60 items)
         const skipLazy = !this.state.isInfinite && this.state.limit < 60;
