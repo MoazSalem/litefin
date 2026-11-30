@@ -430,6 +430,59 @@ html[data-theme-mode="paper"] [data-layout-sidebar="floating-island"] .sidebar:h
 }
 
 /* --------------------------------------------------------------------------
+ * FLOATING LIBRARIES POPOVER (#sidebar-sub-libraries)
+ * On Paper, give the floating popover a warm parchment surface with sepia
+ * ink items and crisp accent-contrast text/icons on focus or hover.
+ * -------------------------------------------------------------------------- */
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries {
+    background: var(--jf-card-bg, #f9f3e6) !important;
+    background-color: var(--jf-card-bg, #f9f3e6) !important;
+    border: 1px solid rgba(51, 42, 31, 0.16) !important;
+    box-shadow: 0 12px 36px rgba(80, 60, 35, 0.22) !important;
+}
+
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item,
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item .item-text {
+    color: var(--light-ink) !important;
+}
+
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item .item-icon {
+    color: var(--light-ink-soft) !important;
+}
+
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item.active {
+    background: rgba(51, 42, 31, 0.09) !important;
+    color: var(--light-ink) !important;
+}
+
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item.active .item-icon {
+    color: var(--light-ink) !important;
+}
+
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item:focus,
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item.focused,
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item:hover {
+    background: var(--jf-accent, #8a5a33) !important;
+    color: var(--jf-accent-content-color, #ffffff) !important;
+}
+
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item:focus .item-text,
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item.focused .item-text,
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item:hover .item-text,
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item:focus .item-icon,
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item.focused .item-icon,
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item:hover .item-icon,
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item:focus .item-icon svg,
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item.focused .item-icon svg,
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item:hover .item-icon svg,
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item:focus .item-icon svg path,
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item.focused .item-icon svg path,
+html[data-theme-mode="paper"] #main-sidebar #sidebar-sub-libraries .library-item:hover .item-icon svg path {
+    color: var(--jf-accent-content-color, #ffffff) !important;
+    fill: currentColor !important;
+}
+
+/* --------------------------------------------------------------------------
  * HOME HERO CAROUSEL
  * The hero vignette scrim and typography are tuned for dark canvases. On
  * Paper the scrim flips to a pale parchment wash so ink typography stays
@@ -531,20 +584,53 @@ html[data-theme-mode="paper"] .details-rich-meta.focused {
 }
 
 /* ========================================================================
-   Media row cards (modern/expanded/modern-posters) — title & subtitle text
-   renders below the poster directly on the light canvas, so the hardcoded
-   whites must be re-inked.
+   Media row cards (modern/expanded/modern-posters/expanding) — title &
+   subtitle text renders below the poster directly on the light canvas, so
+   the hardcoded whites must be re-inked. Note: [data-layout-media-rows]
+   lives on <html> itself, so it must be attached directly to html[...].
+   Inside-card overlays (.card-info.inside) stay white over dark scrims.
    ======================================================================== */
-html[data-theme-mode="paper"] [data-layout-media-rows="modern"] .media-card .card-title,
-html[data-theme-mode="paper"] [data-layout-media-rows="expanded"] .media-card .card-title,
-html[data-theme-mode="paper"] [data-layout-media-rows="modern-posters"] .media-card .card-title {
+html[data-theme-mode="paper"][data-layout-media-rows="modern"] .media-card .card-title,
+html[data-theme-mode="paper"][data-layout-media-rows="expanded"] .media-card .card-title,
+html[data-theme-mode="paper"][data-layout-media-rows="modern-posters"] .media-card .card-title,
+html[data-theme-mode="paper"][data-layout-media-rows="expanding"] .media-card .card-info:not(.inside) .card-title,
+html[data-theme-mode="paper"][data-layout-media-rows="expanding"] .media-card:focus .card-info:not(.inside) .card-title,
+html[data-theme-mode="paper"][data-layout-media-rows="expanding"] .media-card.focused .card-info:not(.inside) .card-title,
+html[data-theme-mode="paper"][data-layout-media-rows="expanding"] .media-card:hover .card-info:not(.inside) .card-title {
     color: var(--light-ink-strong) !important;
 }
 
-html[data-theme-mode="paper"] [data-layout-media-rows="modern"] .media-card .card-subtitle,
-html[data-theme-mode="paper"] [data-layout-media-rows="expanded"] .media-card .card-subtitle,
-html[data-theme-mode="paper"] [data-layout-media-rows="modern-posters"] .media-card .card-subtitle {
+html[data-theme-mode="paper"][data-layout-media-rows="modern"] .media-card .card-subtitle,
+html[data-theme-mode="paper"][data-layout-media-rows="expanded"] .media-card .card-subtitle,
+html[data-theme-mode="paper"][data-layout-media-rows="modern-posters"] .media-card .card-subtitle,
+html[data-theme-mode="paper"][data-layout-media-rows="expanding"] .media-card .card-info:not(.inside) .card-subtitle,
+html[data-theme-mode="paper"][data-layout-media-rows="expanding"] .media-card:focus .card-info:not(.inside) .card-subtitle,
+html[data-theme-mode="paper"][data-layout-media-rows="expanding"] .media-card.focused .card-info:not(.inside) .card-subtitle,
+html[data-theme-mode="paper"][data-layout-media-rows="expanding"] .media-card:hover .card-info:not(.inside) .card-subtitle {
     color: var(--light-ink-soft) !important;
+}
+
+/* ========================================================================
+   Episode list row cards (Season / Details pages) — season.css falls back
+   to a dark rgba(15, 15, 20, 0.65) surface via --jf-card-bg-darker, which
+   renders sepia ink unreadable. Switch to warm parchment cards.
+   ======================================================================== */
+html[data-theme-mode="paper"] .episode-row-card {
+    background: rgba(250, 245, 234, 0.88) !important;
+    border: 1px solid rgba(51, 42, 31, 0.14) !important;
+    box-shadow: 0 2px 10px rgba(80, 60, 35, 0.1);
+}
+
+html[data-theme-mode="paper"] .episode-row-card:focus,
+html[data-theme-mode="paper"] .episode-row-card.focused,
+html[data-theme-mode="paper"] .episode-row-card:hover {
+    background: #fdf9f0 !important;
+    box-shadow: 0 6px 20px rgba(80, 60, 35, 0.18);
+}
+
+html[data-theme-mode="paper"] .episode-action-btn.active {
+    background: var(--light-ink) !important;
+    color: #fdf9f0 !important;
 }
 
 /* ========================================================================
