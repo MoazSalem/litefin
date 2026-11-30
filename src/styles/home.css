@@ -273,8 +273,17 @@ html[data-device-type="tv"] .row-items-track .media-card .card-image {
     transition: none !important;
 }
 
-html[data-device-type="tv"]:not([data-disable-card-scaling="true"]) .row-items-track .media-card {
+/* Also with card scaling off: without its own layer a focus change re-rasters the
+   whole row (and re-decodes its card images). */
+html[data-device-type="tv"] .row-items-track .media-card {
     will-change: transform;
+}
+
+/* An unscaled focused card never overlaps its neighbours, so it needs no z-index;
+   raising it restacked the row on every D-pad move. */
+html[data-device-type="tv"][data-disable-card-scaling="true"] .row-items-track .media-card.focused,
+html[data-device-type="tv"][data-disable-card-scaling="true"] .row-items-track .media-card:focus {
+    z-index: auto !important;
 }
 
 .media-card .card-image {
