@@ -1229,6 +1229,21 @@ class HeroCarousel {
         }
 
         // --------------------------------------------------------------------
+        // Restart only the fill. Removing .active from the dot also shrank the
+        // pill to a dot and grew it back, which flickered on every restart.
+        // --------------------------------------------------------------------
+        const progress =
+            typeof currentDot.querySelector === 'function' ? currentDot.querySelector('.hero-dot-progress') : null;
+        if (progress && progress.style) {
+            progress.style.animation = 'none';
+            this._indicatorTimeoutId = setTimeout(() => {
+                this._indicatorTimeoutId = null;
+                progress.style.animation = '';
+            }, 40);
+            return;
+        }
+
+        // --------------------------------------------------------------------
         // Stop current animation immediately by removing the active class
         // --------------------------------------------------------------------
         currentDot.classList.remove('active');
