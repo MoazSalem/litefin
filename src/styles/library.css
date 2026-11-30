@@ -623,6 +623,14 @@ html[data-layout-tier="ultra-legacy"] .virtual-grid-row .media-card {
     padding: 16px 12px 0 12px; /* Increased padding for breathable metadata */
 }
 
+/* TV: keep every grid card on its own layer. Without it the whole grid is one big
+   layer that Tizen re-rasterizes (re-decoding the card images) for every row that
+   scrolls into view, and the main thread waits ~20 ms per frame for that raster.
+   The grid is virtualized, so only the rendered cards get a layer. */
+html[data-device-type="tv"] .library-grid .media-card {
+    will-change: transform;
+}
+
 /* Ensure images and fallbacks use the larger 'LG' radius for a modern feel */
 .library-grid .media-card .card-image {
     position: relative;
