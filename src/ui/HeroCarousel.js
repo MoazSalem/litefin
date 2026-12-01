@@ -1988,7 +1988,7 @@ class HeroCarousel {
      * @param {HTMLImageElement} img
      * @private
      */
-    _bakeBackdrop(backdrop, img) {
+    _bakeBackdrop(backdrop, img, fromIdle = false) {
         if (!this._canBake() || typeof document === 'undefined' || typeof backdrop.querySelector !== 'function') {
             return;
         }
@@ -2006,6 +2006,23 @@ class HeroCarousel {
             setTimeout(() => this._container && this._bakeBackdrop(backdrop, img), 600);
             return;
         }
+        // Inactive slides are baked when the user is idle: drawImage decodes the image on
+        // the main thread (30-45 ms per slide on Tizen 9), which stalled Home's first frames.
+        const slide = backdrop.parentNode;
+        if (!fromIdle && slide && slide.classList && !slide.classList.contains('active')) {
+            if (!backdrop._bakeQueued) {
+                backdrop._bakeQueued = true;
+                idleGate.runWhenIdle(
+                    () => {
+                        backdrop._bakeQueued = false;
+                        if (this._container) this._bakeBackdrop(backdrop, img, true);
+                    },
+                    800,
+                    0
+                );
+            }
+            return;
+        }
 
         const boxW = backdrop.clientWidth;
         const boxH = backdrop.clientHeight;
@@ -2018,7 +2035,9 @@ class HeroCarousel {
         try {
             // object-fit: cover with the <img>'s object-position, at the image's own scale
             const cover = Math.max(boxW / img.naturalWidth, boxH / img.naturalHeight);
-            const k = Math.min(1, 1 / cover);
+            // Up to the screen's device pixels, never above the image's own resolution
+            const dpr = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
+            const k = Math.min(dpr, 1 / cover);
             const w = Math.max(1, Math.round(boxW * k));
             const h = Math.max(1, Math.round(boxH * k));
             const pos = (getComputedStyle(img).objectPosition || '50% 50%').split(' ').map((v) => {
