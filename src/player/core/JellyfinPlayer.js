@@ -4641,6 +4641,68 @@ export class JellyfinPlayer extends EventEmitter {
         return false;
     }
 
+    /* =========================================================================
+       DOLBY VISION DETECTION UTILITY
+       =========================================================================
+       Determines if the currently loaded/playing media source specifically
+       uses Dolby Vision (DoVi). Used to apply stronger OSD/toast dimming
+       since Dolby Vision UI compositors map SDR overlay luminance higher
+       than standard HDR10 on TV panels.
+       ========================================================================= */
+    isCurrentMediaDolbyVision() {
+        // Retrieve the selected active media source
+        const mediaSource = this.getCurrentMediaSource();
+        if (!mediaSource) {
+            return false;
+        }
+
+        // Locate the primary video stream within the streams list
+        const videoStream = (mediaSource.MediaStreams || []).find(s => s.Type === 'Video');
+        if (!videoStream) {
+            return false;
+        }
+
+        // ---------------------------------------------------------------------
+        // Check 1: Explicit DoVi metadata title or codec prefix (dvhe/dvh1/etc.)
+        // ---------------------------------------------------------------------
+        if (videoStream.VideoDoViTitle) {
+            return true;
+        }
+
+        const codec = (videoStream.Codec || '').toLowerCase();
+        if (codec.startsWith('dv')) {
+            return true;
+        }
+
+        // ---------------------------------------------------------------------
+        // Check 2: Range & extended range fields across Jellyfin and Emby
+        // ---------------------------------------------------------------------
+        const rangeStrings = [
+            videoStream.VideoRange,
+            videoStream.VideoRangeType,
+            videoStream.ExtendedVideoRangeType,
+            videoStream.ExtendedVideoType,
+            this._currentItem?.VideoRange,
+            this._currentItem?.VideoRangeType
+        ];
+        for (const val of rangeStrings) {
+            const upper = (val || '').toUpperCase();
+            if (upper.includes('DOVI') || upper.includes('DOLBY')) {
+                return true;
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // Check 3: Profile / Title / DisplayTitle fallback descriptors
+        // ---------------------------------------------------------------------
+        const descriptorString = `${videoStream.Profile || ''} ${videoStream.Title || ''} ${videoStream.DisplayTitle || ''}`.toLowerCase();
+        if (descriptorString.includes('dolby vision') || descriptorString.includes('dovi')) {
+            return true;
+        }
+
+        return false;
+    }
+
     // ========================================================================
     // Fullscreen
     // ========================================================================

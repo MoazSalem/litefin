@@ -2446,14 +2446,33 @@ html[data-layout-tier="ultra-legacy"] .osd-controls-right > *:not(.hidden) {
    ============================================================================ */
 .player-osd.hdr-darker-white,
 body.hdr-darker-white {
+    /* Base dimmed white tokens for standard HDR10/HLG playback */
+    --hdr-dimmed-color: #a9a9a9;
+    --hdr-dimmed-border: rgba(169, 169, 169, 0.18);
+    --hdr-dimmed-badge-bg: rgba(169, 169, 169, 0.1);
+    --hdr-dimmed-badge-border: rgba(169, 169, 169, 0.3);
+    --hdr-dimmed-ring-bg: rgba(169, 169, 169, 0.2);
+
     /* Mute default white text color variables for high dynamic range */
-    --osd-text-color: #a9a9a9 !important;
+    --osd-text-color: var(--hdr-dimmed-color) !important;
     /* Soften seek bar thumb background handle */
-    --osd-thumb-bg: #a9a9a9 !important;
+    --osd-thumb-bg: var(--hdr-dimmed-color) !important;
     /* Mute primary container text fallback */
-    --jf-text-primary: #a9a9a9 !important;
+    --jf-text-primary: var(--hdr-dimmed-color) !important;
     /* Adjust unfilled track background to subtle dark grey */
     --osd-slider-bg: rgba(169, 169, 169, 0.3) !important;
+}
+
+/* Dolby Vision UI compositors map SDR overlay luminance higher than HDR10;
+   step down the dimmed grey further so DV OSD and toasts match HDR10 comfort. */
+.player-osd.hdr-darker-white.dovi-darker-white,
+body.hdr-darker-white.dovi-darker-white {
+    --hdr-dimmed-color: #808080;
+    --hdr-dimmed-border: rgba(128, 128, 128, 0.22);
+    --hdr-dimmed-badge-bg: rgba(128, 128, 128, 0.12);
+    --hdr-dimmed-badge-border: rgba(128, 128, 128, 0.32);
+    --hdr-dimmed-ring-bg: rgba(128, 128, 128, 0.22);
+    --osd-slider-bg: rgba(128, 128, 128, 0.3) !important;
 }
 
 .player-osd.hdr-darker-white .osd-time,
@@ -2483,37 +2502,37 @@ body.hdr-darker-white {
 .player-osd.hdr-darker-white .setting-description,
 .player-osd.hdr-darker-white .track-option:not(.focused):not(.selected),
 .player-osd.hdr-darker-white .osd-btn:not(:focus):not(.focused):not(.magic-hover):not(.active) {
-    color: #a9a9a9 !important;
+    color: var(--hdr-dimmed-color, #a9a9a9) !important;
 }
 
 .player-osd.hdr-darker-white .osd-btn:not(:focus):not(.focused):not(.magic-hover):not(.active) svg,
 .player-osd.hdr-darker-white .osd-btn:not(:focus):not(.focused):not(.magic-hover):not(.active) .osd-icon {
-    fill: #a9a9a9 !important;
-    color: #a9a9a9 !important;
+    fill: var(--hdr-dimmed-color, #a9a9a9) !important;
+    color: var(--hdr-dimmed-color, #a9a9a9) !important;
 }
 
 /* HDR overrides for body-level track-menu-overlay elements
    (track menus are appended to document.body, not inside .player-osd) */
 body.hdr-darker-white .track-menu-overlay .track-option:not(.focused):not(.selected) {
-    color: #a9a9a9 !important;
+    color: var(--hdr-dimmed-color, #a9a9a9) !important;
 }
 body.hdr-darker-white .track-menu-overlay .track-option:not(.focused):not(.selected) svg {
-    fill: #a9a9a9 !important;
-    color: #a9a9a9 !important;
+    fill: var(--hdr-dimmed-color, #a9a9a9) !important;
+    color: var(--hdr-dimmed-color, #a9a9a9) !important;
 }
 body.hdr-darker-white .track-menu-overlay .track-option:not(.focused):not(.selected) .track-badge {
-    color: #a9a9a9 !important;
-    border-color: rgba(169, 169, 169, 0.3) !important;
-    background: rgba(169, 169, 169, 0.1) !important;
+    color: var(--hdr-dimmed-color, #a9a9a9) !important;
+    border-color: var(--hdr-dimmed-badge-border, rgba(169, 169, 169, 0.3)) !important;
+    background: var(--hdr-dimmed-badge-bg, rgba(169, 169, 169, 0.1)) !important;
 }
 body.hdr-darker-white .track-menu-overlay .track-option:not(.focused):not(.selected) .track-option-secondary,
 body.hdr-darker-white .track-menu-overlay .track-option:not(.focused):not(.selected) .track-badges,
 body.hdr-darker-white .track-menu-overlay .track-option:not(.focused):not(.selected) .sub-setting-label,
 body.hdr-darker-white .track-menu-overlay .track-option:not(.focused):not(.selected) .sub-setting-value {
-    color: #a9a9a9 !important;
+    color: var(--hdr-dimmed-color, #a9a9a9) !important;
 }
 body.hdr-darker-white .track-menu-overlay .track-menu-title {
-    color: #a9a9a9 !important;
+    color: var(--hdr-dimmed-color, #a9a9a9) !important;
 }
 
 /* ============================================================================
@@ -2529,7 +2548,7 @@ body.hdr-darker-white .lock-overlay,
 body.hdr-darker-white .reconnect-card,
 body.hdr-darker-white .upnext-dialog,
 body.hdr-darker-white .confirm-exit-modal {
-    border-color: rgba(169, 169, 169, 0.18) !important;
+    border-color: var(--hdr-dimmed-border, rgba(169, 169, 169, 0.18)) !important;
 }
 
 .player-osd.hdr-darker-white .osd-stealth-hud-pill,
@@ -2563,20 +2582,20 @@ body.hdr-darker-white .error-title,
 body.hdr-darker-white .error-message,
 body.hdr-darker-white .performance-overlay,
 body.hdr-darker-white .performance-overlay * {
-    color: #a9a9a9 !important;
+    color: var(--hdr-dimmed-color, #a9a9a9) !important;
 }
 
 .player-osd.hdr-darker-white .osd-stealth-icon-wrap svg,
 .player-osd.hdr-darker-white .osd-syncplay-notification-glass svg,
 body.hdr-darker-white .lock-icon-inner svg,
 body.hdr-darker-white .performance-overlay svg {
-    fill: #a9a9a9 !important;
-    color: #a9a9a9 !important;
+    fill: var(--hdr-dimmed-color, #a9a9a9) !important;
+    color: var(--hdr-dimmed-color, #a9a9a9) !important;
 }
 
 .player-osd.hdr-darker-white .osd-hold-ring-bg,
 body.hdr-darker-white .lock-progress-bg {
-    stroke: rgba(169, 169, 169, 0.2) !important;
+    stroke: var(--hdr-dimmed-ring-bg, rgba(169, 169, 169, 0.2)) !important;
 }
 .resume-profiles-overlay {
     position: fixed;

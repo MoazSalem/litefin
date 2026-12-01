@@ -32,6 +32,22 @@ const createClassList = () => {
     return {
         add: (...cls) => cls.forEach((c) => set.add(c)),
         remove: (...cls) => cls.forEach((c) => set.delete(c)),
+        toggle: (c, force) => {
+            if (force === undefined) {
+                if (set.has(c)) {
+                    set.delete(c);
+                    return false;
+                }
+                set.add(c);
+                return true;
+            }
+            if (force) {
+                set.add(c);
+            } else {
+                set.delete(c);
+            }
+            return Boolean(force);
+        },
         contains: (c) => set.has(c)
     };
 };
@@ -76,6 +92,19 @@ function checkHdr(videoStream, item = null) {
     return JellyfinPlayer.prototype.isCurrentMediaHDR.call(mockPlayer);
 }
 
+function checkDovi(videoStream, item = null) {
+    const mockPlayer = {
+        _currentMediaSource: {
+            MediaStreams: videoStream ? [{ Type: 'Video', ...videoStream }] : []
+        },
+        _currentItem: item,
+        getCurrentMediaSource() {
+            return this._currentMediaSource;
+        }
+    };
+    return JellyfinPlayer.prototype.isCurrentMediaDolbyVision.call(mockPlayer);
+}
+
 test('isCurrentMediaHDR detects standard HDR and all Dolby Vision metadata variants', () => {
     // Standard HDR10 / HLG
     assert.equal(checkHdr({ VideoRange: 'HDR' }), true);
@@ -112,22 +141,50 @@ test('isCurrentMediaHDR detects standard HDR and all Dolby Vision metadata varia
     assert.equal(checkHdr({ VideoRange: '', Codec: 'hevc' }), false);
 });
 
-test('OSDController.updateHdrTheme toggles hdr-darker-white on both OSD element and document.body', () => {
+test('isCurrentMediaDolbyVision distinguishes Dolby Vision from HDR10/HLG/SDR', () => {
+    assert.equal(checkDovi({ VideoRange: 'DolbyVision' }), true);
+    assert.equal(checkDovi({ VideoRangeType: 'DOVIWithHDR10' }), true);
+    assert.equal(checkDovi({ VideoRange: 'SDR', ExtendedVideoType: 'DolbyVision' }), true);
+    assert.equal(checkDovi({ VideoRange: 'SDR', VideoDoViTitle: 'Dolby Vision Profile 8.1' }), true);
+    assert.equal(checkDovi({ VideoRange: 'SDR', Codec: 'dvh1' }), true);
+
+    assert.equal(checkDovi({ VideoRange: 'HDR', VideoRangeType: 'HDR10' }), false);
+    assert.equal(checkDovi({ VideoRange: 'HDR', VideoRangeType: 'HLG' }), false);
+    assert.equal(checkDovi({ VideoRange: 'SDR', VideoRangeType: 'SDR' }), false);
+});
+
+test('OSDController.updateHdrTheme toggles hdr-darker-white and dovi-darker-white on OSD and body', () => {
     storageMap.clear();
     PlayerSettings.set('osdHdrDarkerWhite', true);
 
     const mockOsd = {
         _osdEl: { classList: createClassList() },
-        _player: { isCurrentMediaHDR: () => true }
+        _player: {
+            isCurrentMediaHDR: () => true,
+            isCurrentMediaDolbyVision: () => false
+        }
     };
 
+    // Standard HDR10: hdr-darker-white only
     OSDController.prototype.updateHdrTheme.call(mockOsd);
     assert.equal(mockOsd._osdEl.classList.contains('hdr-darker-white'), true);
     assert.equal(document.body.classList.contains('hdr-darker-white'), true);
+    assert.equal(mockOsd._osdEl.classList.contains('dovi-darker-white'), false);
+    assert.equal(document.body.classList.contains('dovi-darker-white'), false);
 
-    // Switching to SDR removes the class from both targets
+    // Dolby Vision: both hdr-darker-white and dovi-darker-white
+    mockOsd._player.isCurrentMediaDolbyVision = () => true;
+    OSDController.prototype.updateHdrTheme.call(mockOsd);
+    assert.equal(mockOsd._osdEl.classList.contains('hdr-darker-white'), true);
+    assert.equal(document.body.classList.contains('hdr-darker-white'), true);
+    assert.equal(mockOsd._osdEl.classList.contains('dovi-darker-white'), true);
+    assert.equal(document.body.classList.contains('dovi-darker-white'), true);
+
+    // Switching to SDR removes both classes from both targets
     mockOsd._player.isCurrentMediaHDR = () => false;
     OSDController.prototype.updateHdrTheme.call(mockOsd);
     assert.equal(mockOsd._osdEl.classList.contains('hdr-darker-white'), false);
     assert.equal(document.body.classList.contains('hdr-darker-white'), false);
+    assert.equal(mockOsd._osdEl.classList.contains('dovi-darker-white'), false);
+    assert.equal(document.body.classList.contains('dovi-darker-white'), false);
 });
