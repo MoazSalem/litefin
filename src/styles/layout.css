@@ -321,6 +321,25 @@ html[data-layout-tier="ultra-legacy"] .header-nav > *:last-child {
     display: none !important;
 }
 
+/* Engines with content-visibility keep the hidden page's style and layout, so
+   showing it again on Back is a repaint instead of a full restyle + relayout
+   of every element (display:none throws both away). */
+@supports (content-visibility: hidden) {
+    /* Out of the flow but with the same box (width/margins untouched, e.g. the
+       Home page's sidebar overlap), so the kept layout stays valid.
+       !important: .home-page forces position: relative !important. */
+    #page-container > .page.page-suspended {
+        display: flex !important;
+        position: absolute !important;
+        top: 0 !important;
+        left: 0;
+        height: 100%;
+        visibility: hidden;
+        content-visibility: hidden;
+        pointer-events: none;
+    }
+}
+
 /* Page loading styles moved to base.css */
 .page.loading .page-content>*:not(.page-loading) {
     opacity: 0;

@@ -1212,6 +1212,7 @@ class LibraryPage extends Page {
         // so that returning does not leave the collection incomplete.
         if (!this._onAppHidden) {
             this._onAppHidden = () => {
+                if (this._suspended) return;
                 const focused = focusManager.getFocused();
                 const sectionId = focusManager.getSectionForElement(focused);
                 const focusItemId = focused?.dataset?.itemId || focused?.id || null;
@@ -1223,6 +1224,7 @@ class LibraryPage extends Page {
         // Re-affirm active focus when returning to foreground / waking from sleep
         if (!this._onAppVisible) {
             this._onAppVisible = () => {
+                if (this._suspended) return;
                 const current = focusManager.getFocused();
                 if (!current || !document.contains(current)) {
                     this._setupFocus();
@@ -1341,6 +1343,15 @@ class LibraryPage extends Page {
         if (char) parts.push(`char:${char}`);
         if (this.params.page) parts.push(`page:${this.params.page}`);
         return parts.join(':');
+    }
+
+    /**
+     * The library stays alive behind details/person/season pages so Back is
+     * instant (follows the library cache preference, like today's Back restore).
+     * @returns {boolean}
+     */
+    canKeepAlive() {
+        return !this._isDestroyed && storage.getItem('pref:disableLibraryCache') !== 'true';
     }
 
     _saveState(focusSectionId, focusItemId) {
@@ -3849,7 +3860,7 @@ class LibraryPage extends Page {
             eventBus.off('focus:changed', this._onGridFocusChanged);
         }
         this._onGridFocusChanged = (element) => {
-            if (!element || !grid.contains(element)) return;
+            if (this._suspended || !element || !grid.contains(element)) return;
             if (!element.classList.contains('media-card')) return;
 
             // Direct D-pad focus takes precedence over manual scroll tracking
@@ -5668,7 +5679,7 @@ class LibraryPage extends Page {
         ) {
             const onScrollFinish = () => {
                 eventBus.off('scroll:finished', onScrollFinish);
-                if (!this._isDestroyed && !this._isLoadingMore) {
+                if (!this._isDestroyed && !this._suspended && !this._isLoadingMore) {
                     this._loadNextInfiniteBatch(true);
                 }
             };
@@ -5784,7 +5795,7 @@ class LibraryPage extends Page {
             ) {
                 const onScrollFinish = () => {
                     eventBus.off('scroll:finished', onScrollFinish);
-                    if (!this._isDestroyed) {
+                    if (!this._isDestroyed && !this._suspended) {
                         this._scheduleLibraryIdlePrefetch(200);
                     }
                 };
