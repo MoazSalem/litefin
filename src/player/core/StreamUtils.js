@@ -895,29 +895,14 @@ export function doesAudioTrackRequireDirectStream(mediaSource, audioStreamIndex,
         backendType === 'webos' ||
         (!backendType && typeof platformInfo !== 'undefined' && Boolean(platformInfo.isWebOS));
 
-    // With Force DTS on webOS, an unplayable default track (e.g. TrueHD) must not force a remux
-    // of a DTS track: the DTS bitstream is selected natively once the default is in place.
-    const targetCodec = (targetStream.Codec || '').toLowerCase();
-    const isForcedDtsTarget = isWebOSActive &&
-        (targetCodec.includes('dts') || targetCodec === 'dca') &&
-        PlayerSettings.get('enableDts') === 'enable';
-    if (physicalDefaultStream && !isForcedDtsTarget &&
+    // On non-webOS HTML5 backends without native track switching, an unplayable
+    // physical default track still requires server remuxing so the browser does
+    // not fail to open the default stream. On webOS, the hardware demuxer drops
+    // unplayable tracks from video.audioTracks and lets native selection pick any
+    // natively playable target (AC-3, E-AC-3, AAC, forced DTS, etc.) directly.
+    if (physicalDefaultStream && !isWebOSActive &&
         !isAudioTrackNativelyPlayable(physicalDefaultStream, mediaSource, backendType)) {
-        const defaultCodec = (physicalDefaultStream.Codec || '').toLowerCase();
-        // A compatible E-AC-3 track can be selected natively even when the
-        // MKV's default E-AC-3 track exceeds the configured channel limit.
-        const canTryNativeSelection =
-            isWebOSActive &&
-            (mediaSource.Container || '').toLowerCase() === 'mkv' &&
-            targetCodec === 'eac3' &&
-            defaultCodec === targetCodec &&
-            physicalDefaultStream.Channels > targetStream.Channels &&
-            isAudioTrackNativelyPlayable(
-                { ...physicalDefaultStream, Channels: targetStream.Channels },
-                mediaSource,
-                backendType
-            );
-        if (!canTryNativeSelection) return true;
+        return true;
     }
 
     // If the requested track matches the container's physical default track,

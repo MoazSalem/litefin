@@ -10,7 +10,9 @@ globalThis.localStorage = {
     clear: () => storageMap.clear()
 };
 globalThis.document = {
-    createElement: () => ({ canPlayType: () => '' }),
+    createElement: () => ({
+        canPlayType: (mime) => (/ac-3|ec-3|mp4a/i.test(String(mime)) ? 'probably' : '')
+    }),
     addEventListener: () => {},
     removeEventListener: () => {}
 };
@@ -77,7 +79,7 @@ test('forced DTS on webOS: a TrueHD default track does not force a remux of DTS'
     PlayerSettings.set('enableTrueHd', 'auto');
     PlayerSettings.set('enableDts', 'enable');
     assert.equal(doesAudioTrackRequireDirectStream(truehdDefault, 2, 'webos'), false, 'forced DTS: DirectPlay');
-    assert.equal(doesAudioTrackRequireDirectStream(truehdDefault, 3, 'webos'), true, 'AC-3 still remuxes past an unplayable default');
+    assert.equal(doesAudioTrackRequireDirectStream(truehdDefault, 3, 'webos'), false, 'AC-3 DirectPlays on webOS past an unplayable default');
     PlayerSettings.set('enableDts', 'auto');
     assert.equal(doesAudioTrackRequireDirectStream(truehdDefault, 2, 'webos'), true, 'Auto DTS still remuxes');
 });
