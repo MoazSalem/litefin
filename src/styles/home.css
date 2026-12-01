@@ -274,9 +274,15 @@ html[data-device-type="tv"] .row-items-track .media-card .card-image {
 }
 
 /* Also with card scaling off: without its own layer a focus change re-rasters the
-   whole row (and re-decodes its card images). */
-html[data-device-type="tv"] .row-items-track .media-card {
-    will-change: transform;
+   whole row (and re-decodes its card images).
+   Only on engines from ~2021 on (content-visibility = Chromium 85+: Tizen 6.5+,
+   webOS 22+): one layer per card costs GPU memory that older TVs (64-128 MB)
+   do not have, so they keep the upstream behaviour. Low VRAM mode removes the
+   layers everywhere. */
+@supports (content-visibility: hidden) {
+    html[data-device-type="tv"] .row-items-track .media-card {
+        will-change: transform;
+    }
 }
 
 /* An unscaled focused card never overlaps its neighbours, so it needs no z-index;

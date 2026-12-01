@@ -626,9 +626,12 @@ html[data-layout-tier="ultra-legacy"] .virtual-grid-row .media-card {
 /* TV: keep every grid card on its own layer. Without it the whole grid is one big
    layer that Tizen re-rasterizes (re-decoding the card images) for every row that
    scrolls into view, and the main thread waits ~20 ms per frame for that raster.
-   The grid is virtualized, so only the rendered cards get a layer. */
-html[data-device-type="tv"] .library-grid .media-card {
-    will-change: transform;
+   The grid is virtualized, so only the rendered cards get a layer.
+   Only on ~2021+ engines (Chromium 85+), like the Home row cards (home.css). */
+@supports (content-visibility: hidden) {
+    html[data-device-type="tv"] .library-grid .media-card {
+        will-change: transform;
+    }
 }
 
 /* Ensure images and fallbacks use the larger 'LG' radius for a modern feel */
