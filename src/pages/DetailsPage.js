@@ -4023,19 +4023,22 @@ class DetailsPage extends Page {
             // on the /Shows/NextUp endpoint, so we fall back to querying the first
             // unplayed episode of the series via /Items, which matches NextUp logic.
             if (api.isEmby()) {
-                // Fetch the oldest unplayed episode of this series.
-                response = await api.getItems({
+                // Fetch the oldest unplayed episode of this series, or allow watched episodes when rewatching is enabled.
+                const embyParams = {
                     ParentId: seriesId,
                     Recursive: true,
                     IncludeItemTypes: 'Episode',
                     Limit: 1,
-                    Filters: 'IsUnplayed',
                     SortBy: 'ParentIndexNumber,IndexNumber',
                     // Request all necessary fields for rendering the next up card.
                     // Include SeriesPrimaryImageTag for reliable fallback to the series poster if thumbnails are missing.
                     // CriticRating is appended when card rating badges are enabled.
                     Fields: `Overview,RunTimeTicks,CommunityRating,PremiereDate,IndexNumber,ParentIndexNumber,SeriesPrimaryImageTag,SeriesThumbImageTag,ParentThumbImageTag,BackdropImageTags,ParentBackdropImageTags${storage.getItem('pref:cardRatingsEnabled') === 'true' ? ',CriticRating' : ''}`
-                });
+                };
+                if (!PlayerSettings.get('enableRewatchingInNextUp')) {
+                    embyParams.Filters = 'IsUnplayed';
+                }
+                response = await api.getItems(embyParams);
             } else {
                 // For Jellyfin, use the standard NextUp endpoint which filters by SeriesId correctly.
                 response = await api.getNextUp({ SeriesId: seriesId, Limit: 1 });
@@ -5818,17 +5821,20 @@ class DetailsPage extends Page {
                         let nextUp;
                         if (api.isEmby()) {
                             // On Emby, /Shows/NextUp does not filter by SeriesId.
-                            // We fetch the oldest unplayed episode of the series via /Items instead.
-                            nextUp = await api.getItems({
+                            // Fetch the oldest unplayed episode via /Items, or omit the unplayed filter when rewatching is enabled.
+                            const embyParams = {
                                 ParentId: this._item.Id,
                                 Recursive: true,
                                 IncludeItemTypes: 'Episode',
                                 Limit: 1,
-                                Filters: 'IsUnplayed',
                                 SortBy: 'ParentIndexNumber,IndexNumber',
                                 // Include SeriesPrimaryImageTag for complete artwork fallback chains
                                 Fields: 'SeriesPrimaryImageTag,SeriesThumbImageTag,ParentThumbImageTag,BackdropImageTags,ParentBackdropImageTags'
-                            });
+                            };
+                            if (!PlayerSettings.get('enableRewatchingInNextUp')) {
+                                embyParams.Filters = 'IsUnplayed';
+                            }
+                            nextUp = await api.getItems(embyParams);
                         } else {
                             // On Jellyfin, query next up directly using SeriesId parameter.
                             nextUp = await api.getNextUp({ SeriesId: this._item.Id, Limit: 1 });

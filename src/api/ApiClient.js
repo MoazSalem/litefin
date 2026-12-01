@@ -19,6 +19,7 @@ import { customHeaders } from '../utils/CustomHeaders.js';
 // Centralized platform info utility
 import { platformInfo } from '../utils/PlatformInfo.js';
 import { idleGate } from '../utils/IdleGate.js';
+import { PlayerSettings } from '../utils/PlayerSettings.js';
 
 const log = logger.create('ApiClient');
 
@@ -1733,6 +1734,8 @@ export class ApiClient {
         const defaults = {
             UserId: this._userId,
             Limit: 24,
+            // Include already-watched episodes in Next Up when the user enabled rewatching.
+            EnableRewatching: Boolean(PlayerSettings.get('enableRewatchingInNextUp')),
             // Request essential item metadata for next-up episode presentation.
             // Includes SeriesPrimaryImageTag so landscape cards can fall back to the series poster if needed.
             // Includes MediaSources, MediaStreams, and tags for audio/video badges and spoiler handling.

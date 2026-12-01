@@ -942,9 +942,13 @@ class HomePage extends Page {
                     // Retrieve configured mark as watched threshold fraction and percentage
                     const thresholdFraction = PlayerSettings.getWatchedThresholdFraction();
                     const watchedThresholdPct = Math.round(thresholdFraction * 100);
+                    const enableRewatching = Boolean(PlayerSettings.get('enableRewatchingInNextUp'));
 
-                    // Pass watched threshold percentage to server companion plugin query parameters
+                    // Pass watched threshold percentage and rewatching preference to companion plugin
                     mergedParams.watchedThreshold = watchedThresholdPct;
+                    if (enableRewatching) {
+                        mergedParams.enableRewatching = true;
+                    }
 
                     // Calculate cutoff threshold timestamp if a positive limit is enforced
                     let cutoffIso = null;
@@ -980,8 +984,8 @@ class HomePage extends Page {
                                 // Reconcile against recent authoritative playback stop state
                                 this._reconcileItemPlaybackState(item);
 
-                                // Exclude items already marked as watched/played
-                                if (item.UserData?.Played) {
+                                // Exclude items already marked as watched/played unless rewatching in Next Up is enabled
+                                if (item.UserData?.Played && !enableRewatching) {
                                     return false;
                                 }
 
@@ -1081,8 +1085,8 @@ class HomePage extends Page {
                             // Reconcile against recent authoritative playback stop state
                             this._reconcileItemPlaybackState(item);
 
-                            // Drop items already watched or completed
-                            if (item.UserData?.Played) return false;
+                            // Drop items already watched or completed unless rewatching in Next Up is enabled
+                            if (item.UserData?.Played && !enableRewatching) return false;
 
                             // Filter out next-up items that have already been partially played,
                             // as those are already accounted for in the continue watching row list.
@@ -1261,6 +1265,7 @@ class HomePage extends Page {
                     const res = await (preflight || api.getNextUp(params));
                     if (!res?.Items?.length) return null;
 
+                    const enableRewatching = Boolean(PlayerSettings.get('enableRewatchingInNextUp'));
                     const filtered = res.Items.filter((item) => {
                         // Defensive guard: Drop non-playable container folders (e.g. Season/Series)
                         if (!item || item.Type === 'Season' || item.Type === 'Series' || item.IsFolder) return false;
@@ -1268,8 +1273,8 @@ class HomePage extends Page {
                         // Reconcile against recent authoritative playback stop state
                         this._reconcileItemPlaybackState(item);
 
-                        // Drop items already watched or completed
-                        if (item.UserData?.Played) return false;
+                        // Drop items already watched or completed unless rewatching in Next Up is enabled
+                        if (item.UserData?.Played && !enableRewatching) return false;
 
                         const position = item.UserData?.PlaybackPositionTicks || 0;
                         return position === 0;

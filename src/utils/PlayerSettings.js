@@ -718,6 +718,17 @@ const DEFAULTS = {
     // Up Next dialog trigger point mode ('default', 'time_fallback', 'seconds_20', 'seconds_30')
     nextUpTriggerMode: 'default',
 
+    /**
+     * =========================================================================
+     * ENABLE REWATCHING IN NEXT UP
+     * =========================================================================
+     * Controls whether episodes already marked as watched/played are included
+     * in Next Up queries (Home, Details, QuickPlay, and the companion plugin's
+     * merged row). Mirrors Jellyfin Web's enableRewatchingInNextUp option.
+     * =========================================================================
+     */
+    enableRewatchingInNextUp: true,
+
     // Show trickplay (sprite-sheet) thumbnail previews when scrubbing through videos.
     // Disable to skip all trickplay calculations and image fetches entirely.
     enableTrickplay: true,

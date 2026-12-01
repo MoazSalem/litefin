@@ -102,6 +102,10 @@ export function fireHomeRowPrefetch(userId) {
             const daysLimit = isNaN(maxDays) ? 365 : maxDays;
             const mergedParams = { limit: homeRowLimit };
             mergedParams.watchedThreshold = Math.round(PlayerSettings.getWatchedThresholdFraction() * 100);
+            // Forward the rewatching preference so the companion plugin includes watched Next Up episodes when enabled.
+            if (PlayerSettings.get('enableRewatchingInNextUp')) {
+                mergedParams.enableRewatching = true;
+            }
             if (daysLimit > 0) {
                 const cutoff = new Date();
                 cutoff.setDate(cutoff.getDate() - daysLimit);

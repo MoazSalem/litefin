@@ -11,6 +11,7 @@ import { PlayerSettings } from '../../../utils/PlayerSettings.js';
 import { platformInfo } from '../../../utils/PlatformInfo.js';
 import { i18n } from '../../../utils/i18n.js';
 import { logger } from '../../../utils/Logger.js';
+import { state } from '../../../core/StateManager.js';
 import { getDeviceCapabilities, clearCapabilitiesCache } from '../../../api/DeviceProfile.js';
 
 const log = logger.create('PlayerTab');
@@ -322,6 +323,7 @@ export class PlayerTab {
                 )}</div></div>
 
                 <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="PlayNextUpDialog">${i18n.t('PlayNextUpDialog') || 'Show Up Next dialog'}</span><span class="setting-description" data-i18n="PlayNextUpDialogDescription">${i18n.t('PlayNextUpDialogDescription') || 'Show the countdown dialog for the next episode before the current one ends'}</span></div><div class="setting-control"><button class="toggle-switch ${PlayerSettings.get('enableNextUpDialog') ? 'active' : ''}" id="toggle-next-up-dialog" data-setting="enableNextUpDialog" tabindex="0"></button></div></div>
+                <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="EnableRewatchingNextUp">${i18n.t('EnableRewatchingNextUp') || 'Enable rewatching in Next Up & Queue'}</span><span class="setting-description" data-i18n="EnableRewatchingNextUpHelp">${i18n.t('EnableRewatchingNextUpHelp') || "Enable showing already watched episodes in 'Next Up' sections and the playback queue."}</span></div><div class="setting-control"><button class="toggle-switch ${PlayerSettings.get('enableRewatchingInNextUp') ? 'active' : ''}" id="toggle-enable-rewatching-nextup" data-setting="enableRewatchingInNextUp" tabindex="0"></button></div></div>
                 <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="LabelNextUpTriggerMode">${i18n.t('LabelNextUpTriggerMode') || 'Up Next Trigger Point'}</span><span class="setting-description" data-i18n="NextUpTriggerModeDescription">${i18n.t('NextUpTriggerModeDescription') || 'Choose when the next episode card should appear.'}</span></div><div class="setting-control">${this._drop(
                     'next-up-dialog-trigger-select',
                     [
@@ -526,6 +528,10 @@ export class PlayerTab {
                 btn.classList.toggle('active', nextValue);
                 if (CLEAR_CAPS_KEYS.has(settingKey)) {
                     clearCapabilitiesCache();
+                }
+                if (settingKey === 'enableRewatchingInNextUp') {
+                    // Invalidate cached Home page so Next Up rows reflect the updated rewatching preference
+                    state.delete('home:pageCache');
                 }
                 log.info(`Player setting changed: ${settingKey} = ${nextValue}`);
             });

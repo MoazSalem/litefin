@@ -5658,14 +5658,16 @@ export default class OSDController extends Component {
 
             // Populate the next item from the queue
             const nextItem = playQueue.peekNext();
-            if (nextItem) {
+            // Do not prompt already-watched episodes in Up Next unless rewatching is enabled
+            const allowRewatch = Boolean(PlayerSettings.get('enableRewatchingInNextUp'));
+            if (nextItem && (allowRewatch || !nextItem.UserData?.Played)) {
                 this.upNextDialog.setNextItem(nextItem);
                 const secondsRemaining = Math.ceil(timeRemainingTicks / TICKS_PER_SECOND);
                 this.upNextDialog.updateCountdown(secondsRemaining);
                 this.toggleUpNext(true);
                 log.debug(`[UpNext] Showing dialog. ${secondsRemaining}s remaining.`);
             } else {
-                // Queue check passed but peekNext() returned null — don't spam
+                // Queue check passed but peekNext() returned null or a watched episode — don't spam
                 this._upNextShown = false;
             }
         }

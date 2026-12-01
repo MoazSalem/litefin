@@ -381,6 +381,8 @@
     "EnablePlayerCursorDescription": "Allow cursor/mouse interaction within the player (clicking to pause, waking the OSD on move).",
     "EnableRecommendationRows": "Enable Recommendation Rows in Home Screen",
     "EnableRecommendationRowsDescription": "Display personalized recommendations based on viewing history and favorites.",
+    "EnableRewatchingNextUp": "Enable rewatching in Next Up & Queue",
+    "EnableRewatchingNextUpHelp": "Enable showing already watched episodes in 'Next Up' sections and the playback queue.",
     "EnableScreenLock": "Playback Screen Lock",
     "EnableScreenLockDescription": "Enable a screen and input lock button in the player overlay.",
     "EnableSeekAcceleration": "Accelerate Seek Speed",
