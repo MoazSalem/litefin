@@ -17,6 +17,7 @@ import { state } from './StateManager.js';
 import { navigationState } from './NavigationState.js';
 import { logger } from '../utils/Logger.js';
 import { pluginManager } from '../plugins/PluginManager.js';
+import { storage } from '../utils/StorageService.js';
 
 const log = logger.create('Router');
 
@@ -74,6 +75,7 @@ class Router {
      */
     _mayKeep(page, destPath) {
         if (!page || typeof page.canKeepAlive !== 'function' || !page.canKeepAlive()) return false;
+        if (storage.getItem('pref:disableKeepAlive') === 'true') return false;
         return KEEP_ALIVE_DESTINATIONS.some((prefix) => destPath === prefix || destPath.startsWith(prefix + '/'));
     }
 
