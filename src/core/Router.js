@@ -23,6 +23,7 @@ const log = logger.create('Router');
 
 // Sub-pages a page may stay alive behind (Back then shows it again instantly)
 const KEEP_ALIVE_DESTINATIONS = [
+    '/player',
     '/details',
     '/person',
     '/series',
@@ -74,7 +75,7 @@ class Router {
      * @private
      */
     _mayKeep(page, destPath) {
-        if (!page || typeof page.canKeepAlive !== 'function' || !page.canKeepAlive()) return false;
+        if (!page || typeof page.canKeepAlive !== 'function' || !page.canKeepAlive(destPath)) return false;
         if (storage.getItem('pref:disableKeepAlive') === 'true') return false;
         return KEEP_ALIVE_DESTINATIONS.some((prefix) => destPath === prefix || destPath.startsWith(prefix + '/'));
     }
@@ -427,8 +428,19 @@ class Router {
                 const isKeptDestination = KEEP_ALIVE_DESTINATIONS.some(
                     (prefix) => path === prefix || path.startsWith(prefix + '/')
                 );
-                if (!this._isBackNavigation && !isKeptDestination) {
-                    this.dropKeptPages();
+                if (!this._isBackNavigation) {
+                    if (!isKeptDestination) {
+                        this.dropKeptPages();
+                    } else {
+                        // Each kept page decides whether it may stay behind this destination
+                        // (e.g. Home stays through playback, the library grid does not)
+                        const stay = [];
+                        for (const entry of this._keptPages) {
+                            if (entry.page.canKeepAlive(path)) stay.push(entry);
+                            else entry.page.destroy();
+                        }
+                        this._keptPages = stay;
+                    }
                 }
 
                 // Add to history as an object with path and state

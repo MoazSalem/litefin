@@ -1350,7 +1350,9 @@ class LibraryPage extends Page {
      * instant (follows the library cache preference, like today's Back restore).
      * @returns {boolean}
      */
-    canKeepAlive() {
+    canKeepAlive(destPath = '') {
+        // Not through playback: played state and progress in the grid would go stale
+        if (destPath.indexOf('/player') === 0) return false;
         return !this._isDestroyed && storage.getItem('pref:disableLibraryCache') !== 'true';
     }
 

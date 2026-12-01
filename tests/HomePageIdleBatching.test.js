@@ -80,13 +80,17 @@ test('HomePage: Deferred batch prefetch is gated behind idleGate', () => {
         '_loadNextDeferredBatch must listen for scroll:finished when animating'
     );
 
-    // Verify destroy cancels idle prefetch task
-    const destroyIdx = source.indexOf('destroy()');
-    assert.ok(destroyIdx !== -1, 'destroy must exist');
+    // Verify destroy (and suspend, via the shared helper) cancels the idle prefetch task
+    const destroyIdx = source.indexOf('onDestroyed() {');
+    assert.ok(destroyIdx !== -1, 'onDestroyed must exist');
+    const destroyBody = source.slice(destroyIdx, destroyIdx + 2500);
+    assert.ok(destroyBody.includes('this._cancelBackgroundWork()'), 'onDestroyed must cancel background work');
 
-    const destroyBody = source.slice(destroyIdx, destroyIdx + 600);
+    const helperIdx = source.indexOf('_cancelBackgroundWork() {');
+    assert.ok(helperIdx !== -1, '_cancelBackgroundWork must exist');
+    const helperBody = source.slice(helperIdx, helperIdx + 2500);
     assert.ok(
-        destroyBody.includes('idleGate.cancel(this._homeIdlePrefetchTask)'),
+        helperBody.includes('idleGate.cancel(this._homeIdlePrefetchTask)'),
         'destroy must cancel any pending _homeIdlePrefetchTask'
     );
 });

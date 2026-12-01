@@ -104,6 +104,33 @@ const IMAGE_PREWARM_PER_ROW = 10;
 const PAGE_CACHE_TTL = 24 * 60 * 60 * 1000;
 
 /**
+ * Whether two row item lists would render the same cards (ids, order and the
+ * user data that cards show: progress, played, favourite, unplayed count).
+ * @param {Array} a
+ * @param {Array} b
+ * @returns {boolean}
+ */
+function sameRowItems(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+        const x = a[i] || {};
+        const y = b[i] || {};
+        if (x.Id !== y.Id) return false;
+        const ux = x.UserData || {};
+        const uy = y.UserData || {};
+        if (
+            ux.PlaybackPositionTicks !== uy.PlaybackPositionTicks ||
+            ux.Played !== uy.Played ||
+            ux.IsFavorite !== uy.IsFavorite ||
+            ux.UnplayedItemCount !== uy.UnplayedItemCount
+        ) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * Number of initial rows to load eagerly on first render before deferring the rest
  * to scroll/idle. Sliced directly from descriptors in the user's custom layout order.
  * 3 rows covers the immediately visible viewport on a 1080p/4K TV without over-fetching.
@@ -404,8 +431,19 @@ class HomePage extends Page {
      * Follows the Home cache preference: with caching off, Back rebuilds fresh.
      * @returns {boolean}
      */
-    canKeepAlive() {
-        return this._isMounted && storage.getItem('pref:homeScreenCache') !== 'false';
+    canKeepAlive(destPath = '') {
+        if (!this._isMounted || storage.getItem('pref:homeScreenCache') === 'false') return false;
+        if (destPath.indexOf('/player') === 0) {
+            // Through playback only where a hidden page costs nothing to keep
+            // (content-visibility: no style, layout, paint or layers while hidden)
+            // and never in Low VRAM mode.
+            const cheapToHide =
+                typeof CSS !== 'undefined' &&
+                typeof CSS.supports === 'function' &&
+                CSS.supports('content-visibility', 'hidden');
+            return cheapToHide && document.documentElement.getAttribute('data-low-vram') !== 'true';
+        }
+        return true;
     }
 
     /**
@@ -418,15 +456,170 @@ class HomePage extends Page {
     }
 
     onSuspend() {
-        // Free HTTP slots for the next page, like onDestroyed does
+        // Free HTTP slots for the next page, like onDestroyed does, and start no
+        // background work while hidden (playback needs the network and the CPU)
         imageCache.cancel();
         if (this._hero) this._hero._stopAutoScroll();
-        if (!this._wasPageCached && this._rowRegistry && this._rowRegistry.size > 0) {
+        this._cancelBackgroundWork();
+        if (this._rowRegistry && this._rowRegistry.size > 0) {
             try {
                 this._cacheHomeState();
             } catch (err) {
                 log.warn('Failed to cache home state on suspend:', err);
             }
+        }
+
+        // Other pages mark Home out of date by deleting or replacing its page cache
+        // (playback stop, played/favourite changes in Details, library scans). Watch
+        // for that while hidden; with no cache to watch, refresh on return anyway.
+        this._staleWhileHidden = !state.get('home:pageCache');
+        this._onHiddenCacheChange = () => {
+            this._staleWhileHidden = true;
+        };
+        state.subscribe('home:pageCache', this._onHiddenCacheChange);
+        this._onHiddenPlaybackStop = () => {
+            this._staleWhileHidden = true;
+        };
+        eventBus.on('player:stopped', this._onHiddenPlaybackStop);
+    }
+
+    onResume() {
+        this._stopWatchingWhileHidden();
+        if (this._staleWhileHidden) {
+            this._staleWhileHidden = false;
+            // Show the page at once, then bring changed rows up to date in place
+            this._softRefreshRows().catch((err) => log.warn('Home refresh after return failed', err));
+        }
+    }
+
+    /** @private */
+    _stopWatchingWhileHidden() {
+        if (this._onHiddenCacheChange) {
+            state.unsubscribe('home:pageCache', this._onHiddenCacheChange);
+            this._onHiddenCacheChange = null;
+        }
+        if (this._onHiddenPlaybackStop) {
+            eventBus.off('player:stopped', this._onHiddenPlaybackStop);
+            this._onHiddenPlaybackStop = null;
+        }
+    }
+
+    /**
+     * Re-fetch the rendered rows and re-render only the rows whose content changed
+     * (items, order, progress, played/favourite state). Used when a kept Home comes
+     * back after playback or after changes made elsewhere: the page appears at once
+     * with its focus and scroll, and changed rows update in place a moment later.
+     * @private
+     */
+    async _softRefreshRows() {
+        if (this._softRefreshing) return;
+        this._softRefreshing = true;
+        try {
+            const descriptors = this._getRowDescriptors();
+            const byId = new Map(descriptors.map((d) => [d.id, d]));
+            const rowIds = Array.from(this._rowRegistry.keys());
+            for (const id of rowIds) {
+                const desc = byId.get(id);
+                const entry = this._rowRegistry.get(id);
+                if (!desc || !entry) continue;
+                let items;
+                try {
+                    items = await desc.fetchFn();
+                } catch (err) {
+                    log.warn(`Refresh of row "${id}" failed`, err);
+                    continue;
+                }
+                if (!this._isMounted || this._suspended) return;
+                const current = this._rowRegistry.get(id);
+                if (!current || sameRowItems(current.virtualRow.items, items || [])) continue;
+                this._replaceRow(desc, current, items || []);
+            }
+            this._savePageCache();
+        } finally {
+            this._softRefreshing = false;
+        }
+    }
+
+    /**
+     * Swap a rendered row's content, keeping focus on the same item (or the nearest
+     * card when that item left the row). An empty result removes the row.
+     * @private
+     */
+    _replaceRow(desc, entry, items) {
+        const sectionName = `home-row-${desc.id}`;
+        const focused = focusManager.getFocused();
+        const hadFocus = !!(focused && entry.sectionEl.contains(focused));
+        const focusedId = hadFocus ? focused.dataset.itemId : null;
+        const focusedIdx = hadFocus ? parseInt(focused.dataset.virtualIndex, 10) || 0 : -1;
+        const container = this.$('#home-rows');
+
+        this._rowRegistry.delete(desc.id);
+        this._virtualRows = this._virtualRows.filter((v) => v !== entry.virtualRow);
+
+        if (!items.length) {
+            const prev = entry.sectionEl.previousElementSibling;
+            const next = entry.sectionEl.nextElementSibling;
+            focusManager.unregister(sectionName);
+            entry.sectionEl.remove();
+            for (const neighbour of [prev, next]) {
+                if (neighbour && neighbour.dataset && neighbour.dataset.rowId && container) {
+                    this._relinkAdjacentSections(container, neighbour, neighbour.dataset.rowId);
+                }
+            }
+            if (hadFocus) {
+                const target =
+                    (next && next.dataset && next.dataset.rowId) || (prev && prev.dataset && prev.dataset.rowId);
+                if (target) focusManager.setActiveSection(`home-row-${target}`, true);
+            }
+            return;
+        }
+
+        this._renderRow(desc, items);
+        const fresh = this._rowRegistry.get(desc.id);
+        if (hadFocus && fresh) {
+            let idx = focusedId ? items.findIndex((it) => it && it.Id === focusedId) : -1;
+            if (idx < 0) idx = Math.max(0, Math.min(focusedIdx, items.length - 1));
+            const node = fresh.virtualRow.focusByIndex(idx);
+            if (node) focusManager.focusElement(node, { instantScroll: true });
+        }
+    }
+
+    /**
+     * Cancel idle prefetch, image pre-warm, cache and network prefetch timers.
+     * @private
+     */
+    _cancelBackgroundWork() {
+        if (this._homeIdlePrefetchTask) {
+            idleGate.cancel(this._homeIdlePrefetchTask);
+            this._homeIdlePrefetchTask = null;
+        }
+        if (this._homeIdlePrefetchTimer) {
+            clearTimeout(this._homeIdlePrefetchTimer);
+            this._homeIdlePrefetchTimer = null;
+        }
+        if (this._eagerCacheTimer) {
+            clearTimeout(this._eagerCacheTimer);
+            this._eagerCacheTimer = null;
+        }
+        if (this._deferredCacheTask) {
+            idleGate.cancel(this._deferredCacheTask);
+            this._deferredCacheTask = null;
+        }
+        if (this._rowPrewarmTasks && this._rowPrewarmTasks.length > 0) {
+            for (let i = 0; i < this._rowPrewarmTasks.length; i++) {
+                idleGate.cancel(this._rowPrewarmTasks[i]);
+            }
+            this._rowPrewarmTasks = [];
+        }
+        if (this._networkPrefetchTimer) {
+            clearTimeout(this._networkPrefetchTimer);
+            this._networkPrefetchTimer = null;
+        }
+        if (this._networkPrefetchStaggerTimers && this._networkPrefetchStaggerTimers.length > 0) {
+            for (let i = 0; i < this._networkPrefetchStaggerTimers.length; i++) {
+                clearTimeout(this._networkPrefetchStaggerTimers[i]);
+            }
+            this._networkPrefetchStaggerTimers = [];
         }
     }
 
@@ -487,30 +680,8 @@ class HomePage extends Page {
             this._homeSentinelObserver.disconnect();
             this._homeSentinelObserver = null;
         }
-        if (this._homeIdlePrefetchTask) {
-            idleGate.cancel(this._homeIdlePrefetchTask);
-            this._homeIdlePrefetchTask = null;
-        }
-        if (this._homeIdlePrefetchTimer) {
-            clearTimeout(this._homeIdlePrefetchTimer);
-            this._homeIdlePrefetchTimer = null;
-        }
-
-        if (this._eagerCacheTimer) {
-            clearTimeout(this._eagerCacheTimer);
-            this._eagerCacheTimer = null;
-        }
-
-        if (this._deferredCacheTask) {
-            idleGate.cancel(this._deferredCacheTask);
-            this._deferredCacheTask = null;
-        }
-        if (this._rowPrewarmTasks && this._rowPrewarmTasks.length > 0) {
-            for (let i = 0; i < this._rowPrewarmTasks.length; i++) {
-                idleGate.cancel(this._rowPrewarmTasks[i]);
-            }
-            this._rowPrewarmTasks = [];
-        }
+        this._cancelBackgroundWork();
+        this._stopWatchingWhileHidden();
 
         // Clean up modal trap popped listener
         if (this._onTrapPopped) {
@@ -518,17 +689,6 @@ class HomePage extends Page {
             this._onTrapPopped = null;
         }
 
-        // Clean up asynchronous deferred prefetch timers and flags
-        if (this._networkPrefetchTimer) {
-            clearTimeout(this._networkPrefetchTimer);
-            this._networkPrefetchTimer = null;
-        }
-        if (this._networkPrefetchStaggerTimers && this._networkPrefetchStaggerTimers.length > 0) {
-            for (let i = 0; i < this._networkPrefetchStaggerTimers.length; i++) {
-                clearTimeout(this._networkPrefetchStaggerTimers[i]);
-            }
-            this._networkPrefetchStaggerTimers = [];
-        }
         this._pendingScrollFinishedBatch = false;
         this._autoFocusOnLoad = false;
         this._setSentinelLoading(false);

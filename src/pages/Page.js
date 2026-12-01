@@ -229,9 +229,10 @@ class Page extends Component {
 
     /**
      * Whether the router may keep this page alive when leaving it for a sub-page.
+     * @param {string} [destPath] - Destination path (without query)
      * @returns {boolean}
      */
-    canKeepAlive() {
+    canKeepAlive(destPath) {
         return false;
     }
 

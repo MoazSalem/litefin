@@ -550,8 +550,8 @@ class LibraryPage extends Page {
         return false;
     }
 
-    canKeepAlive() {
-        return !!(this._realInstance && this._realInstance.el && this._realInstance.canKeepAlive());
+    canKeepAlive(destPath) {
+        return !!(this._realInstance && this._realInstance.el && this._realInstance.canKeepAlive(destPath));
     }
 
     suspend() {
@@ -868,8 +868,8 @@ class AsyncPageProxy extends Page {
         return false;
     }
 
-    canKeepAlive() {
-        return !!(this._realInstance && this._realInstance.el && this._realInstance.canKeepAlive());
+    canKeepAlive(destPath) {
+        return !!(this._realInstance && this._realInstance.el && this._realInstance.canKeepAlive(destPath));
     }
 
     isKeepAliveFresh() {
