@@ -316,6 +316,11 @@ html[data-layout-tier="ultra-legacy"] .header-nav > *:last-child {
     contain: layout paint style;
 }
 
+/* Page kept alive by the router behind a sub-page (see Page.suspend) */
+.page.page-suspended {
+    display: none !important;
+}
+
 /* Page loading styles moved to base.css */
 .page.loading .page-content>*:not(.page-loading) {
     opacity: 0;

@@ -88,6 +88,8 @@ class Page extends Component {
         if (this.container && this.container.id === 'page-container') {
             const stalePages = this.container.querySelectorAll('.page');
             stalePages.forEach((staleEl) => {
+                // Pages kept alive by the router (hidden, see suspend()) are not stale
+                if (staleEl.classList.contains('page-suspended')) return;
                 if (staleEl !== this.el && staleEl.parentNode) {
                     staleEl.parentNode.removeChild(staleEl);
                 }
@@ -218,6 +220,91 @@ class Page extends Component {
     setActiveSection(...args) {
         focusManager.setActiveSection(...args);
     }
+
+    // ========================================================================
+    // Keep-alive (see Router): a page can stay mounted but hidden while a
+    // sub-page (details, person, season, ...) is open, so Back shows it again
+    // instantly — same DOM, layers, focus and scroll — instead of rebuilding.
+    // ========================================================================
+
+    /**
+     * Whether the router may keep this page alive when leaving it for a sub-page.
+     * @returns {boolean}
+     */
+    canKeepAlive() {
+        return false;
+    }
+
+    /**
+     * Hide the page and detach it from navigation without destroying it.
+     */
+    suspend() {
+        if (this._suspended || !this.el) return;
+        this._suspended = true;
+        this._suspendedAt = Date.now();
+
+        // Remember focus and scroll, then take the page's sections out of the
+        // focus manager (a new page may register sections with the same names).
+        const focused = focusManager.getFocused();
+        this._resumeFocus = focused && this.el.contains(focused) ? focused : null;
+        this._savedSections = [];
+        for (const name of this._focusSections) {
+            const config = focusManager.getSectionConfig(name);
+            if (!config) continue;
+            this._savedSections.push({
+                name,
+                config: { ...config },
+                memory: focusManager._focusMemory ? focusManager._focusMemory.get(name) : undefined
+            });
+        }
+        for (const entry of this._savedSections) {
+            focusManager.unregister(entry.name);
+        }
+        const scroller = this.el.querySelector('.page-content');
+        this._resumeScroll = scroller ? { el: scroller, top: scroller.scrollTop } : null;
+
+        lazyLoader.clearContainer(this.el);
+        this.onSuspend();
+        this.el.classList.add('page-suspended');
+    }
+
+    /**
+     * Show a suspended page again and give focus back where it was.
+     */
+    resume() {
+        if (!this._suspended || !this.el) return;
+        this.el.classList.remove('page-suspended');
+        this._suspended = false;
+
+        for (const entry of this._savedSections || []) {
+            if (!document.contains(entry.config.container)) continue;
+            focusManager.register(entry.name, entry.config.container, entry.config);
+            if (entry.memory !== undefined && focusManager._focusMemory) {
+                focusManager._focusMemory.set(entry.name, entry.memory);
+            }
+        }
+        this._savedSections = null;
+
+        if (this._resumeScroll && document.contains(this._resumeScroll.el)) {
+            this._resumeScroll.el.scrollTop = this._resumeScroll.top;
+        }
+        lazyLoader.observe(this.el);
+        this.onResume();
+
+        const target = this._resumeFocus;
+        this._resumeFocus = null;
+        if (target && document.contains(target)) {
+            focusManager.focusElement(target, { skipScroll: true });
+        } else if (this._focusSections.length) {
+            focusManager.setActiveSection(this._focusSections[0], true);
+        }
+    }
+
+    /** Hook: pause timers / background work while hidden. */
+    onSuspend() {}
+
+    /** Hook: restart what onSuspend paused. */
+    onResume() {}
 
     /**
      * Clean up the page

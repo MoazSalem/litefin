@@ -854,6 +854,27 @@ class AsyncPageProxy extends Page {
         return false;
     }
 
+    canKeepAlive() {
+        return !!(this._realInstance && this._realInstance.el && this._realInstance.canKeepAlive());
+    }
+
+    isKeepAliveFresh() {
+        return !!(
+            this._realInstance &&
+            (typeof this._realInstance.isKeepAliveFresh !== 'function' || this._realInstance.isKeepAliveFresh())
+        );
+    }
+
+    suspend() {
+        this._suspended = true;
+        if (this._realInstance) this._realInstance.suspend();
+    }
+
+    resume() {
+        this._suspended = false;
+        if (this._realInstance) this._realInstance.resume();
+    }
+
     destroy() {
         this._isDestroyed = true;
         if (this._realInstance && typeof this._realInstance.destroy === 'function') {

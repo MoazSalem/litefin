@@ -344,7 +344,7 @@ class HomePage extends Page {
          * @type {Function|null}
          */
         this._onTrapPopped = () => {
-            if (!this._isMounted) return;
+            if (!this._isMounted || this._suspended) return;
 
             // First priority: run deferred focus restoration if it was blocked during page load
             if (typeof this._pendingFocusRestore === 'function') {
@@ -397,6 +397,37 @@ class HomePage extends Page {
 
         // Kick off the progressive render pipeline
         this._startRenderPipeline();
+    }
+
+    /**
+     * Home stays alive behind sub-pages (details, library, ...) so Back is instant.
+     * Follows the Home cache preference: with caching off, Back rebuilds fresh.
+     * @returns {boolean}
+     */
+    canKeepAlive() {
+        return this._isMounted && storage.getItem('pref:homeScreenCache') !== 'false';
+    }
+
+    /**
+     * True when a kept-alive Home is still fresh enough to show again
+     * (same rule as the page cache it replaces).
+     * @returns {boolean}
+     */
+    isKeepAliveFresh() {
+        return !!this._suspendedAt && Date.now() - this._suspendedAt < PAGE_CACHE_TTL;
+    }
+
+    onSuspend() {
+        // Free HTTP slots for the next page, like onDestroyed does
+        imageCache.cancel();
+        if (this._hero) this._hero._stopAutoScroll();
+        if (!this._wasPageCached && this._rowRegistry && this._rowRegistry.size > 0) {
+            try {
+                this._cacheHomeState();
+            } catch (err) {
+                log.warn('Failed to cache home state on suspend:', err);
+            }
+        }
     }
 
     /**
