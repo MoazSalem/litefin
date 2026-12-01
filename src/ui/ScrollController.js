@@ -1106,7 +1106,14 @@ class ScrollController {
         const { xs, vs } = this._cameraTrajectory(ch, running, cur, target, dur, 'vertical');
         this._pauseImagePrewarm();
         const layers = [];
-        for (let i = 0; i < container.children.length; i++) layers.push(container.children[i]);
+        for (let i = 0; i < container.children.length; i++) {
+            const child = container.children[i];
+            // Hidden children have nothing to move (the page error box is display:none
+            // in CSS until Page.showError sets an inline display)
+            if (child.style.display === 'none') continue;
+            if (child.classList.contains('page-error') && child.style.display !== 'block') continue;
+            layers.push(child);
+        }
         cameraAnimator.glide(
             ch,
             layers,
