@@ -4063,15 +4063,22 @@ class LibraryPage extends Page {
      */
     _applyUltraLegacyCardWidths(cards) {
         if (!cards || !cards.length) return;
-        if (document.documentElement.getAttribute('data-layout-tier') !== 'ultra-legacy') return;
+        const tier = document.documentElement.getAttribute('data-layout-tier');
+        const hasNativeCssVars =
+            typeof window !== 'undefined' &&
+            window.CSS &&
+            typeof window.CSS.supports === 'function' &&
+            window.CSS.supports('(--a: 0)');
+        if (tier !== 'ultra-legacy' && hasNativeCssVars) return;
         if (this.state.gridMode !== 'dynamic' || this.state.viewMode === 'list') return;
 
         const cardWidth = this.state._gridRenderContext?.cardWidth;
         if (!cardWidth || cardWidth <= 0) return;
 
         for (let i = 0; i < cards.length; i++) {
-            cards[i].style.width = `${cardWidth}px`;
-            cards[i].style.marginRight = '20px';
+            // Use 'important' to override .library-grid.mode-dynamic .media-card's !important calc() width
+            cards[i].style.setProperty('width', `${cardWidth}px`, 'important');
+            cards[i].style.setProperty('margin-right', '20px', 'important');
         }
     }
 
