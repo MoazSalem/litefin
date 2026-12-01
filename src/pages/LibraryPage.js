@@ -1561,6 +1561,11 @@ class LibraryPage extends Page {
             cancelAnimationFrame(this._gridEvalFrameId);
             this._gridEvalFrameId = null;
         }
+        if (this._cancelDeferredGridSync) {
+            this._cancelDeferredGridSync();
+            this._cancelDeferredGridSync = null;
+            this._deferredGridSync = null;
+        }
 
         // Cancel background idle prefetch timer so pending fetches do not fire after page unmount
         if (this._libraryIdlePrefetchTimer) {
@@ -4436,6 +4441,8 @@ class LibraryPage extends Page {
         const items = this.state.items;
         const columns = this.state._gridColumns;
         if (!grid || !items || !items.length || !columns) return;
+        // A deferred re-centering always uses the latest position
+        if (this._deferredGridSync) this._deferredGridSync = [currentRow, targetItemIndex];
 
         // Synchronize real-time Alphabet Rail button indicator
         this._updateAlphaPickerActiveLetter(currentRow, items, columns, targetItemIndex);
@@ -4519,8 +4526,22 @@ class LibraryPage extends Page {
         // Incremental recycling for continuous scrolling and step-by-step D-pad navigation
         let domChanged = false;
 
+        // While content is gliding, rebuild only the rows needed now (the screen
+        // around the focus plus the next press); the rest of the re-centering waits
+        // until the glide ends. Rebuilding off-screen rows mid-glide forced a heavy
+        // main-thread frame into the motion on every press (TV: repeated frames).
+        let limitDownStart = idealStartRow;
+        let limitUpStart = idealStartRow;
+        const gliding = scrollController.isAnimating;
+        if (gliding) {
+            const NEEDED_BELOW = 4;
+            const NEEDED_ABOVE = 2;
+            limitDownStart = Math.min(idealStartRow, startRow + Math.max(0, currentRow + NEEDED_BELOW - endRow));
+            limitUpStart = Math.max(idealStartRow, startRow - Math.max(0, startRow - (currentRow - NEEDED_ABOVE)));
+        }
+
         // Navigate DOWN: recycle top rows to the bottom
-        while (startRow < idealStartRow && endRow < totalRows - 1) {
+        while (startRow < limitDownStart && endRow < totalRows - 1) {
             const topRow = grid.firstElementChild;
             if (!topRow || !topRow.classList.contains('virtual-grid-row')) break;
 
@@ -4547,7 +4568,7 @@ class LibraryPage extends Page {
         }
 
         // Navigate UP: recycle bottom rows to the top
-        while (startRow > idealStartRow && startRow > 0) {
+        while (startRow > limitUpStart && startRow > 0) {
             const bottomRow = grid.lastElementChild;
             if (!bottomRow || !bottomRow.classList.contains('virtual-grid-row')) break;
 
@@ -4594,6 +4615,21 @@ class LibraryPage extends Page {
             focusManager.invalidateCache('library-grid');
             // Schedule speculative lookahead image pre-warming after the navigation frame
             this._schedulePreWarm(endRow + 1, 1);
+        }
+
+        // Finish the re-centering once nothing moves (latest position wins)
+        if (startRow !== idealStartRow) {
+            this._deferredGridSync = [currentRow, targetItemIndex];
+            if (!this._cancelDeferredGridSync) {
+                this._cancelDeferredGridSync = scrollController.whenIdle(() => {
+                    this._cancelDeferredGridSync = null;
+                    const pending = this._deferredGridSync;
+                    this._deferredGridSync = null;
+                    if (pending && !this._suspended && this.$('#library-grid')) {
+                        this._syncVirtualGrid(pending[0], pending[1]);
+                    }
+                });
+            }
         }
     }
 
