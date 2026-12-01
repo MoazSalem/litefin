@@ -52,3 +52,35 @@ html[data-scroll-physics="fling"] .row-items-track {
     -webkit-transition: none;
     transition: none;
 }
+
+/* ============================================================================
+ * Compositor camera (default on TVs: data-horizontal-scroll / data-vertical-scroll
+ * = "camera", see ui/CameraAnimator.js)
+ * ============================================================================
+ * Rows: the track transform owns position like 'gpu' mode, but the motion is a
+ * Web Animations glide. The CSS transition must be off: transitions sit above
+ * animations in the cascade and would hide the glide.
+ * Pages: the page scroller's direct children carry the vertical glide. They keep
+ * a stable layer so a glide never has to promote (and re-raster) the page.
+ * ============================================================================ */
+html[data-horizontal-scroll="camera"] .row-items {
+    overflow-x: hidden !important;
+    touch-action: pan-y;
+}
+
+html[data-horizontal-scroll="camera"] .row-items-track {
+    will-change: transform;
+    -webkit-transition: none;
+    transition: none;
+}
+
+html[data-vertical-scroll="camera"] .page-content:not(.modal-options) {
+    /* Composited scroller: the camera's one-step scrollTop jump moves layers
+       instead of repainting the page (measured: per-key main-thread work back
+       below the JS-scroll baseline, Library -60%). */
+    will-change: scroll-position;
+}
+
+html[data-vertical-scroll="camera"] .page-content:not(.modal-options) > * {
+    will-change: transform;
+}

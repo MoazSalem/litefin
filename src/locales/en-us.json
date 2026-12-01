@@ -1358,6 +1358,7 @@
     "ScrollModeCurrent": "Normal (Old)",
     "ScrollModeGpu": "Fast (GPU Accelerated)",
     "ScrollModeInstant": "Instant (No Animation)",
+    "ScrollModeCamera": "Smooth (Compositor)",
     "ScrollModeNative": "Smooth (Native)",
     "ScrollPhysics": "Scroll Physics Engine",
     "ScrollPhysicsChase": "Chase (Continuous Follow)",

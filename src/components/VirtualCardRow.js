@@ -519,8 +519,7 @@ export class VirtualCardRow {
              * In GPU mode, hardware CSS translate3d owns position on .row-items-track.
              * Defaults to 'native' (Smooth) across all targets.
              */
-            const horizontalScrollMode =
-                storage.getItem('pref:horizontalScrollMode') || 'native';
+            const horizontalScrollMode = scrollController.getHorizontalScrollMode();
 
             if (horizontalScrollMode === 'native') {
                 requestAnimationFrame(() => {
@@ -673,7 +672,9 @@ export class VirtualCardRow {
         this._updateWindow(clamped);
 
         const scrollMode = scrollController.getHorizontalScrollMode();
-        if (scrollMode === 'gpu') {
+        if (scrollMode === 'camera') {
+            scrollController.glideTrackTo(this.track, targetScroll);
+        } else if (scrollMode === 'gpu') {
             // GPU mode: transform owns position — same writer ScrollController uses
             const isRtl = document.documentElement.dir === 'rtl';
             const transformValue = isRtl
