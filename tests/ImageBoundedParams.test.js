@@ -121,3 +121,23 @@ test('ImageService: square artwork keeps a 1:1 height bound', () => {
     assert.equal(square.maxWidth, 388);
     assert.equal(square.maxHeight, 388);
 });
+
+test('ImageService: full-screen artwork is never wider than the screen', () => {
+    storage.setItem('pref:imageQuality', 'ultra');
+    storage.removeItem('pref:detailsImageQuality');
+    storage.setItem('pref:heroImageQuality', 'ultra');
+    window.screen = { width: 1920, height: 1080 };
+    window.devicePixelRatio = 1;
+    try {
+        assert.equal(imageService.getParams('details-backdrop').maxWidth, 1920, '1080p TV: 2880 is capped');
+        assert.equal(imageService.getParams('hero-immersive').maxWidth, 1920, 'hero capped too');
+        window.devicePixelRatio = 2;
+        assert.equal(imageService.getParams('details-backdrop').maxWidth, 2880, 'HiDPI screen keeps the preset');
+        storage.setItem('pref:imageQuality', 'low');
+        window.devicePixelRatio = 1;
+        assert.equal(imageService.getParams('backdrop').maxWidth < 1920, true, 'smaller presets are untouched');
+    } finally {
+        delete window.screen;
+        delete window.devicePixelRatio;
+    }
+});
