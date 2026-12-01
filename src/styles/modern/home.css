@@ -39,7 +39,8 @@ html[data-media-rows-family="modern"] .row-title {
 /* Focus hint for the row title when a card in it is focused */
 html[data-media-rows-family="modern"] .media-row:focus-within .row-title {
     transform: translateX(4px);
-    color: #fff;
+    /* Preserve theme-aware primary text color on both dark and light canvases */
+    color: var(--jf-text-primary, #fff);
 }
 
 /* =========================================================================
