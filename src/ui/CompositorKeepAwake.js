@@ -12,7 +12,7 @@
  * app: Home sideways 13.6% -> 5.5%, "Swap throttled" 280 -> 9).
  *
  * A 2 px, nearly transparent element moves by one pixel on the compositor. It
- * runs from the first key press until KEEP_AWAKE_MS without input, never on
+ * runs from app start and every key press until KEEP_AWAKE_MS without input, never on
  * the player (video frames must not be held up by UI frames), and stops while
  * the app is hidden. pref:compositorKeepAwake=false turns it off.
  * ============================================================================
@@ -20,7 +20,9 @@
 import { eventBus } from '../core/EventBus.js';
 import { storage } from '../utils/StorageService.js';
 
-const KEEP_AWAKE_MS = 30000;
+// The first press after the keep-awake stopped stutters again (seen on the TV after
+// 30 s), so it lasts long; a TV is mains powered and the frames are tiny.
+const KEEP_AWAKE_MS = 10 * 60 * 1000;
 
 class CompositorKeepAwake {
     constructor() {
@@ -32,6 +34,7 @@ class CompositorKeepAwake {
         this._onKey = () => this._poke();
         this._onVisibility = () => {
             if (document.hidden) this._stop();
+            else this._poke();
         };
     }
 
@@ -45,7 +48,9 @@ class CompositorKeepAwake {
         eventBus.on('router:navigate', (e) => {
             this._route = (e && e.path) || '';
             if (this._isPlayer()) this._stop();
+            else this._poke();
         });
+        this._poke();
     }
 
     _isPlayer() {
@@ -53,7 +58,12 @@ class CompositorKeepAwake {
     }
 
     _poke() {
-        if (storage.getItem('pref:compositorKeepAwake') === 'false' || this._isPlayer() || document.hidden) {
+        if (
+            storage.getItem('pref:compositorKeepAwake') === 'false' ||
+            this._isPlayer() ||
+            document.hidden ||
+            !document.body
+        ) {
             this._stop();
             return;
         }
