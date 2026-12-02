@@ -16,6 +16,7 @@ import { fileURLToPath } from 'url';
 import { execSync } from 'child_process';
 import archiver from 'archiver';
 import process from 'process';
+import { resolvePluginVersion } from './plugin-version.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -124,6 +125,14 @@ const TIER_CONFIGS = {
 // Check for beta release mode via CLI flag (--beta) or environment variable (IS_BETA)
 const isBeta = args.includes('--beta') || process.env.IS_BETA === 'true';
 
+// Four-part version the plugin is published with (assembly, meta.json and manifest all
+// carry the same one); beta builds add their build number (see plugin-version.mjs)
+const pluginVersion = resolvePluginVersion(version, {
+    isBeta,
+    tagName: process.env.TAG_NAME || process.env.GITHUB_REF_NAME,
+    buildNumber: process.env.PLUGIN_BUILD_NUMBER
+});
+
 // Parse target tier from CLI flag (--tier=...) or positional arguments
 const tierArg = args.find((a) => a.startsWith('--tier='));
 let tier = tierArg ? tierArg.replace('--tier=', '').trim().toLowerCase() : '';
@@ -159,7 +168,7 @@ if (!changelog) {
 }
 
 console.log(`\n======================================================`);
-console.log(` Packaging ${currentConfig.name} Plugin v${version}`);
+console.log(` Packaging ${currentConfig.name} Plugin v${pluginVersion}`);
 console.log(` Tier: ${tier} (Webpack Target: ${currentConfig.webpackConfig})`);
 console.log(` GUID: ${currentConfig.guid}`);
 console.log(`======================================================\n`);
@@ -211,7 +220,7 @@ if (fs.existsSync(publishDir)) {
 
 try {
     execSync(
-        `dotnet publish "${csprojPath}" -c Release -o "${publishDir}" -p:Version=${version} -p:AssemblyVersion=${assemblyVersion} -p:FileVersion=${assemblyVersion} -p:PluginGuid=${pluginGuid} -p:PluginName="${pluginName}" -p:PluginDescription="${currentConfig.description}"`,
+        `dotnet publish "${csprojPath}" -c Release -o "${publishDir}" -p:Version=${pluginVersion} -p:AssemblyVersion=${pluginVersion} -p:FileVersion=${pluginVersion} -p:PluginGuid=${pluginGuid} -p:PluginName="${pluginName}" -p:PluginDescription="${currentConfig.description}"`,
         {
             cwd: rootDir,
             stdio: 'inherit'
@@ -262,7 +271,7 @@ const meta = {
     imageUrl: 'https://raw.githubusercontent.com/MoazSalem/litefin/development/assets/icon_oblong.png',
     targetAbi: '10.10.0.0',
     timestamp: timestamp,
-    version: version,
+    version: pluginVersion,
     status: 'Active',
     autoUpdate: true,
     assemblies: ['Litefin.Web.dll']
@@ -344,7 +353,7 @@ if (!pluginEntry) {
 }
 
 // Remove any existing version entry for this exact version to ensure idempotence
-pluginEntry.versions = (pluginEntry.versions || []).filter((v) => v.version !== version);
+pluginEntry.versions = (pluginEntry.versions || []).filter((v) => v.version !== pluginVersion);
 
 // Resolve release tag name for download URL (uses CI tag if present, else fallback to version tag)
 const releaseTag = process.env.TAG_NAME || process.env.GITHUB_REF_NAME;
@@ -357,7 +366,7 @@ const targetRepo = process.env.PLUGIN_REPO || process.env.GITHUB_REPOSITORY || '
 // Compile Version Manifest Entry
 // ----------------------------------------------------------------------------
 const versionEntry = {
-    version: version,
+    version: pluginVersion,
     changelog: changelog,
     targetAbi: '10.10.0.0',
     sourceUrl: `https://github.com/${targetRepo}/releases/download/${tagForUrl}/${zipName}`,
