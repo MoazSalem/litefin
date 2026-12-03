@@ -937,7 +937,9 @@ export class ExoVideoPlayer {
                 resolve(detail.selected);
             };
             const onCues = ({ detail }) => {
-                if (detail.requestId === requestId) this.onEvent({ type: 'subtitlechange', data: { text: detail.text } });
+                if (detail.requestId === requestId) {
+                    this.onEvent({ type: 'subtitlechange', data: { text: detail.text, position: detail.position } });
+                }
             };
             const cancel = () => {
                 window.removeEventListener('exoplayer://text-track-result', onResult);

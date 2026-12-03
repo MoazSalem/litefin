@@ -68,6 +68,11 @@ test('Android direct play renders the selected embedded text without a Jellyfin 
     assert.equal(await manager.setPrimaryTrack(4), 'embedded_native');
     manager.handleEmbeddedSubtitleEvent({ text: 'Embedded dialogue' });
     assert.equal(cues.at(-1), 'Embedded dialogue');
+    const positioned = [];
+    manager._onPrimaryCue = cue => positioned.push(cue);
+    manager.handleEmbeddedSubtitleEvent({ text: 'Top dialogue', position: 'top' });
+    assert.equal(positioned.at(-1).position, 'top');
+    manager._onPrimaryCue = cue => cues.push(cue.text);
     assert.equal(selections[0], track);
     await manager.setPrimaryTrack(-1);
     assert.equal(selections.at(-1), null);

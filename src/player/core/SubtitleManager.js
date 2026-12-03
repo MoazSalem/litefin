@@ -473,10 +473,12 @@ export default class SubtitleManager {
         // Only handle if primary delivery is embedded native
         if (this._primaryDelivery !== DeliveryMethod.EMBEDDED_NATIVE) return;
 
-        // Clean text and extract position if present
+        // Clean text and extract position if present (prefer backend-supplied position when provided)
         if (data && data.text) {
             const rawText = data.text;
-            const position = SubtitleParser._detectPosition('', rawText);
+            const position = (data.position === 'top' || data.position === 'bottom')
+                ? data.position
+                : SubtitleParser._detectPosition('', rawText);
             data.text = SubtitleParser._cleanText(rawText);
             data.position = position;
             data.cues = [{

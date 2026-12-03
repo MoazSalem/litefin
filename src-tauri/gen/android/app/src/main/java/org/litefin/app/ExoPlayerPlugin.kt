@@ -18,6 +18,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.VideoSize
@@ -594,9 +595,21 @@ class ExoPlayerPlugin(private val activity: Activity) : Plugin(activity) {
             it.mediaTrackGroup == selection.mediaTrackGroup && it.isTrackSelected(selection.trackIndices[0])
           } != false) return
         val text = cueGroup.cues.mapNotNull { it.text?.toString() }.joinToString("\n")
+        // Preserve Media3 top-positioning (e.g. converted {\an8} or VTT line:0)
+        // since Media3 strips alignment tags when populating cue.text.
+        val isTop = cueGroup.cues.any { cue ->
+          cue.text != null && (
+            (cue.line != Cue.DIMEN_UNSET && (
+              (cue.lineType == Cue.LINE_TYPE_FRACTION && cue.line < 0.5f) ||
+              (cue.lineType == Cue.LINE_TYPE_NUMBER && cue.line >= 0f && cue.line < 10f)
+            )) ||
+            (cue.line == Cue.DIMEN_UNSET && cue.lineAnchor == Cue.ANCHOR_TYPE_START)
+          )
+        }
         dispatchNativeEvent("exoplayer://text-cues", JSObject().apply {
           put("requestId", id)
           put("text", text)
+          put("position", if (isTop) "top" else "bottom")
         })
       }
 
