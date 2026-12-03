@@ -341,6 +341,18 @@ class Sidebar extends Component {
         };
         eventBus.on('jellyfinHelper:statusResolved', this._onJellyfinHelperStatusResolved);
 
+        // React immediately when the user toggles JellyfinHelper in Settings -> Plugins
+        this._onJellyfinHelperPluginToggled = () => {
+            this._applySidebarLayout();
+            focusManager.invalidateCache('sidebar');
+            this._updateFloatingIslandGeometry();
+            if (pluginManager.isEnabled('jellyfin-helper')) {
+                this._updateJellyfinHelperVisibility();
+            }
+        };
+        eventBus.on('jellyfin-helper:enabled', this._onJellyfinHelperPluginToggled);
+        eventBus.on('jellyfin-helper:disabled', this._onJellyfinHelperPluginToggled);
+
         // ---------------------------------------------------------------------
         // FLOATING ISLAND GEOMETRY RESIZE LISTENER
         // ---------------------------------------------------------------------
@@ -536,6 +548,11 @@ class Sidebar extends Component {
 
         if (this._onJellyfinHelperStatusResolved) {
             eventBus.off('jellyfinHelper:statusResolved', this._onJellyfinHelperStatusResolved);
+        }
+
+        if (this._onJellyfinHelperPluginToggled) {
+            eventBus.off('jellyfin-helper:enabled', this._onJellyfinHelperPluginToggled);
+            eventBus.off('jellyfin-helper:disabled', this._onJellyfinHelperPluginToggled);
         }
 
         if (this._onLogoSettingsChanged) {
