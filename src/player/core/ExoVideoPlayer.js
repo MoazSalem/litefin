@@ -918,7 +918,8 @@ export class ExoVideoPlayer {
 
         const requestId = ++nextTextRequestId;
         const mime = { subrip: 'application/x-subrip', srt: 'application/x-subrip',
-            webvtt: 'text/vtt', vtt: 'text/vtt', mov_text: 'application/x-quicktime-tx3g' }[track?.Codec?.toLowerCase()];
+            webvtt: 'text/vtt', vtt: 'text/vtt', mov_text: 'application/x-quicktime-tx3g',
+            tx3g: 'application/x-quicktime-tx3g' }[track?.Codec?.toLowerCase()];
         if (!mime) {
             try {
                 bridge.selectTextTrack(requestId, '', '', '', false);

@@ -268,7 +268,7 @@ export default class SubtitleManager {
         const track = this._findSubtitleTrack(streamIndex);
         return this._backendType === 'exoplayer' && this._playMethod === 'DirectPlay' &&
             Boolean(this._selectNativeText && track && !track.IsExternal && !track.IsExternalUrl &&
-                ['subrip', 'srt', 'webvtt', 'vtt', 'mov_text'].includes(track.Codec?.toLowerCase()));
+                ['subrip', 'srt', 'webvtt', 'vtt', 'mov_text', 'tx3g'].includes(track.Codec?.toLowerCase()));
     }
 
     /**
@@ -282,7 +282,9 @@ export default class SubtitleManager {
         this._clearPrimary();
         const nativeLoad = {};
         this._nativePrimaryLoad = nativeLoad;
-        if (!this.canTryNativeText(streamIndex)) {
+        const burnIn = PlayerSettings.get('subtitleBurnIn');
+        // Clear any prior native text selection once if we won't try native text for this track
+        if (burnIn === 'all' || !this.canTryNativeText(streamIndex)) {
             this._selectNativeText?.(null);
         }
 
@@ -296,9 +298,7 @@ export default class SubtitleManager {
         // VOBSUB). Text tracks (ASS, SRT, VTT) are still served as External
         // files, so our ASSRenderer must still handle them — do NOT suppress.
         // =====================================================================
-        const burnIn = PlayerSettings.get('subtitleBurnIn');
         if (burnIn === 'all') {
-            this._selectNativeText?.(null);
             log.info(`Primary subtitle suppressed — server burn-in is active (mode: ${burnIn})`);
             this._onDeliveryChange({ primary: DeliveryMethod.NONE });
             return DeliveryMethod.NONE;

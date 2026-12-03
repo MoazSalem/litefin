@@ -2300,7 +2300,7 @@ export class JellyfinPlayer extends EventEmitter {
                 mediaAttachments: mediaSource.MediaAttachments || [],
                 // Use the resolved _backendType string so SubtitleManager knows
                 // whether it should attempt embedded-native subtitle routing
-                // (Tizen only) or always defer to external text/ASS/PGS paths.
+                // (Tizen / Android ExoPlayer) or defer to external text/ASS/PGS paths.
                 backendType: this._backendType,
                 selectNativeText: backend?.selectNativeTextTrack?.bind(backend),
                 videoElement: (backend && backend.getVideoElement) ? backend.getVideoElement() : null,
