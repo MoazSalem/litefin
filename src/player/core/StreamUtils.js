@@ -515,9 +515,11 @@ export function resolveSubtitleStream(mediaSource, options = {}) {
         return 1;
     };
 
+    const isExternalStream = (s) => Boolean(s?.IsExternal || s?.IsExternalUrl);
+
     subtitleStreams.sort((a, b) => {
-        const aExt = !!a.IsExternal;
-        const bExt = !!b.IsExternal;
+        const aExt = isExternalStream(a);
+        const bExt = isExternalStream(b);
         if (aExt !== bExt) return aExt ? -1 : 1;
         const aPriority = getCodecPriority(a.Codec);
         const bPriority = getCodecPriority(b.Codec);
@@ -596,7 +598,7 @@ export function resolveSubtitleStream(mediaSource, options = {}) {
         const pickBySourcePreference = (tracks) => {
             if (tracks.length === 0) return undefined;
             const preferred = tracks.filter(
-                (s) => Boolean(s.IsExternal || s.IsExternalUrl) === preferExternal
+                (s) => isExternalStream(s) === preferExternal
             );
             return (
                 preferred.find((s) => s.IsDefault) ||
@@ -618,7 +620,7 @@ export function resolveSubtitleStream(mediaSource, options = {}) {
         // When external subtitles are preferred and no prefLang track matched,
         // fall back to an untagged/undetermined external track.
         if (!best && preferExternal) {
-            const externalStreams = subtitleStreams.filter((s) => s.IsExternal);
+            const externalStreams = subtitleStreams.filter(isExternalStream);
             best = externalStreams.find((s) => {
                 const lang = (s.Language || '').toLowerCase();
                 return !lang || lang === 'und' || lang === 'unknown' || lang === 'none';
