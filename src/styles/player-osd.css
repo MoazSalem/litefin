@@ -2467,12 +2467,12 @@ body.hdr-darker-white {
    step down the dimmed grey further so DV OSD and toasts match HDR10 comfort. */
 .player-osd.hdr-darker-white.dovi-darker-white,
 body.hdr-darker-white.dovi-darker-white {
-    --hdr-dimmed-color: #808080;
-    --hdr-dimmed-border: rgba(128, 128, 128, 0.22);
-    --hdr-dimmed-badge-bg: rgba(128, 128, 128, 0.12);
-    --hdr-dimmed-badge-border: rgba(128, 128, 128, 0.32);
-    --hdr-dimmed-ring-bg: rgba(128, 128, 128, 0.22);
-    --osd-slider-bg: rgba(128, 128, 128, 0.3) !important;
+    --hdr-dimmed-color: #595959;
+    --hdr-dimmed-border: rgba(89, 89, 89, 0.25);
+    --hdr-dimmed-badge-bg: rgba(89, 89, 89, 0.14);
+    --hdr-dimmed-badge-border: rgba(89, 89, 89, 0.35);
+    --hdr-dimmed-ring-bg: rgba(89, 89, 89, 0.25);
+    --osd-slider-bg: rgba(89, 89, 89, 0.32) !important;
 }
 
 .player-osd.hdr-darker-white .osd-time,
