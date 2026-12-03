@@ -580,14 +580,18 @@ html[data-theme-mode="classic-light"] .scroll-arrow:hover {
 html[data-theme-mode="classic-light"] .player-osd,
 html[data-theme-mode="classic-light"] .osd-main,
 html[data-theme-mode="classic-light"] .track-menu-overlay,
+html[data-theme-mode="classic-light"] .track-menu,
 html[data-theme-mode="classic-light"] .chapters-modal-overlay,
 html[data-theme-mode="classic-light"] .queue-modal-overlay,
 html[data-theme-mode="classic-light"] .confirm-exit-overlay,
 html[data-theme-mode="classic-light"] .player-media-info-overlay,
 html[data-theme-mode="classic-light"] .player-subtitle-download-overlay,
-html[data-theme-mode="classic-light"] .description-modal-overlay,
+html.player-active[data-theme-mode="classic-light"] .description-modal-overlay,
 html[data-theme-mode="classic-light"] .resume-profiles-overlay,
+html[data-theme-mode="classic-light"] .syncplay-menu-overlay,
+html[data-theme-mode="classic-light"] .syncplay-menu,
 html[data-theme-mode="classic-light"] .osd-modal,
+html[data-theme-mode="classic-light"] .lyrics-modal,
 html[data-theme-mode="classic-light"] .chapters-modal,
 html[data-theme-mode="classic-light"] .queue-modal,
 html[data-theme-mode="classic-light"] .confirm-exit-modal,
@@ -595,6 +599,19 @@ html[data-theme-mode="classic-light"] .player-error,
 html[data-theme-mode="classic-light"] .reconnect-card,
 html[data-theme-mode="classic-light"] .upnext-dialog,
 html[data-theme-mode="classic-light"] .subtitle-overlay {
+    /* Restore dark overlay & modal surfaces so menus stay dark over video */
+    --jf-overlay-bg-rgb: 10, 10, 14;
+    --jf-overlay-bg: rgba(10, 10, 14, 0.9);
+    --jf-background: #101014;
+    --jf-background-alt: #18181e;
+    --jf-card-bg: #1c1c22;
+    --jf-surface: #18181e;
+    --jf-input-bg: rgba(255, 255, 255, 0.08);
+    --jf-input-border: rgba(255, 255, 255, 0.16);
+    --jf-button-bg: rgba(255, 255, 255, 0.1);
+    --jf-divider: rgba(255, 255, 255, 0.1);
+
+    /* Restore crisp white text & control tokens inside dark player surfaces */
     --osd-text-color: #ffffff;
     --osd-btn-hover: rgba(255, 255, 255, 0.1);
     --jf-text-primary: rgba(255, 255, 255, 0.95);

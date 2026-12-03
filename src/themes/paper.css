@@ -660,14 +660,18 @@ html[data-theme-mode="paper"] .scroll-arrow:hover {
 html[data-theme-mode="paper"] .player-osd,
 html[data-theme-mode="paper"] .osd-main,
 html[data-theme-mode="paper"] .track-menu-overlay,
+html[data-theme-mode="paper"] .track-menu,
 html[data-theme-mode="paper"] .chapters-modal-overlay,
 html[data-theme-mode="paper"] .queue-modal-overlay,
 html[data-theme-mode="paper"] .confirm-exit-overlay,
 html[data-theme-mode="paper"] .player-media-info-overlay,
 html[data-theme-mode="paper"] .player-subtitle-download-overlay,
-html[data-theme-mode="paper"] .description-modal-overlay,
+html.player-active[data-theme-mode="paper"] .description-modal-overlay,
 html[data-theme-mode="paper"] .resume-profiles-overlay,
+html[data-theme-mode="paper"] .syncplay-menu-overlay,
+html[data-theme-mode="paper"] .syncplay-menu,
 html[data-theme-mode="paper"] .osd-modal,
+html[data-theme-mode="paper"] .lyrics-modal,
 html[data-theme-mode="paper"] .chapters-modal,
 html[data-theme-mode="paper"] .queue-modal,
 html[data-theme-mode="paper"] .confirm-exit-modal,
@@ -675,6 +679,19 @@ html[data-theme-mode="paper"] .player-error,
 html[data-theme-mode="paper"] .reconnect-card,
 html[data-theme-mode="paper"] .upnext-dialog,
 html[data-theme-mode="paper"] .subtitle-overlay {
+    /* Restore dark overlay & modal surfaces so menus stay dark over video */
+    --jf-overlay-bg-rgb: 10, 10, 14;
+    --jf-overlay-bg: rgba(10, 10, 14, 0.9);
+    --jf-background: #101014;
+    --jf-background-alt: #18181e;
+    --jf-card-bg: #1c1c22;
+    --jf-surface: #18181e;
+    --jf-input-bg: rgba(255, 255, 255, 0.08);
+    --jf-input-border: rgba(255, 255, 255, 0.16);
+    --jf-button-bg: rgba(255, 255, 255, 0.1);
+    --jf-divider: rgba(255, 255, 255, 0.1);
+
+    /* Restore crisp white text & control tokens inside dark player surfaces */
     --osd-text-color: #ffffff;
     --osd-btn-hover: rgba(255, 255, 255, 0.1);
     --jf-text-primary: rgba(255, 255, 255, 0.95);
