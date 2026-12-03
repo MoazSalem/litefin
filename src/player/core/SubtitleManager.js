@@ -216,6 +216,7 @@ export default class SubtitleManager {
         // high-fidelity ASS subtitle styling via LibassWasmRenderer and FontLoader.
         this._mediaAttachments = context.mediaAttachments || [];
         this._backendType = context.backendType;
+        this._selectNativeText = context.selectNativeText;
         // Verify that videoElement is a genuine HTMLVideoElement.
         // Proxy elements (like ExoVideoPlayer's surface placeholder <div>) must not
         // be passed to subtitle engines expecting real HTML5 media playback events.
@@ -263,9 +264,15 @@ export default class SubtitleManager {
     // Primary Subtitle
     // ========================================================================
 
+    canTryNativeText(streamIndex) {
+        const track = this._findSubtitleTrack(streamIndex);
+        return this._backendType === 'exoplayer' && this._playMethod === 'DirectPlay' &&
+            Boolean(this._selectNativeText && track && !track.IsExternal && !track.IsExternalUrl &&
+                ['subrip', 'srt', 'webvtt', 'vtt', 'mov_text', 'tx3g'].includes(track.Codec?.toLowerCase()));
+    }
+
     /**
-     * Set the primary subtitle track. Determines the best delivery method
-     * and sets up rendering accordingly.
+     * Set the primary subtitle track and configure its renderer.
      *
      * @param {number} streamIndex - Jellyfin subtitle stream index (-1 to disable)
      * @returns {Promise<string>} The delivery method chosen
@@ -273,6 +280,13 @@ export default class SubtitleManager {
     async setPrimaryTrack(streamIndex) {
         // Clear any existing primary subtitle
         this._clearPrimary();
+        const nativeLoad = {};
+        this._nativePrimaryLoad = nativeLoad;
+        const burnIn = PlayerSettings.get('subtitleBurnIn');
+        // Clear any prior native text selection once if we won't try native text for this track
+        if (burnIn === 'all' || !this.canTryNativeText(streamIndex)) {
+            this._selectNativeText?.(null);
+        }
 
         // =====================================================================
         // Burn-in guard: only suppress client rendering when the user has chosen
@@ -284,7 +298,6 @@ export default class SubtitleManager {
         // VOBSUB). Text tracks (ASS, SRT, VTT) are still served as External
         // files, so our ASSRenderer must still handle them — do NOT suppress.
         // =====================================================================
-        const burnIn = PlayerSettings.get('subtitleBurnIn');
         if (burnIn === 'all') {
             log.info(`Primary subtitle suppressed — server burn-in is active (mode: ${burnIn})`);
             this._onDeliveryChange({ primary: DeliveryMethod.NONE });
@@ -306,6 +319,16 @@ export default class SubtitleManager {
         }
 
         this._primaryTrack = track;
+
+        if (this.canTryNativeText(streamIndex)) {
+            this._primaryDelivery = DeliveryMethod.EMBEDDED_NATIVE;
+            const selected = await this._selectNativeText(track);
+            if (this._nativePrimaryLoad !== nativeLoad) return DeliveryMethod.NONE;
+            if (selected) {
+                this._onDeliveryChange({ primary: DeliveryMethod.EMBEDDED_NATIVE, track });
+                return DeliveryMethod.EMBEDDED_NATIVE;
+            }
+        }
 
         // Determine how to deliver this subtitle
         const delivery = this._determineDeliveryMethod(track);
@@ -450,10 +473,12 @@ export default class SubtitleManager {
         // Only handle if primary delivery is embedded native
         if (this._primaryDelivery !== DeliveryMethod.EMBEDDED_NATIVE) return;
 
-        // Clean text and extract position if present
+        // Clean text and extract position if present (prefer backend-supplied position when provided)
         if (data && data.text) {
             const rawText = data.text;
-            const position = SubtitleParser._detectPosition('', rawText);
+            const position = (data.position === 'top' || data.position === 'bottom')
+                ? data.position
+                : SubtitleParser._detectPosition('', rawText);
             data.text = SubtitleParser._cleanText(rawText);
             data.position = position;
             data.cues = [{
@@ -1390,6 +1415,12 @@ export default class SubtitleManager {
             return;
         }
 
+        const loadKey = slot === 'primary' ? '_primaryTextLoad' : '_secondaryTextLoad';
+        const load = {};
+        this[loadKey] = load;
+        const isCurrent = () => !this._isDestroyed && this[loadKey] === load &&
+            (slot === 'primary' ? this._primaryTrack : this._secondaryTrack) === track;
+
         try {
             // Build the subtitle URL — Jellyfin converts to VTT on the fly
             const url = MediaHelper.getSubtitleUrl(
@@ -1401,7 +1432,6 @@ export default class SubtitleManager {
                 'vtt'  // Request VTT format; server transcodes from any source format
             );
 
-            log.debug(`Fetching ${slot} subtitle (${track.Codec}): ${url}`);
 
             // ================================================================
             // Fetch the subtitle VTT text from server asynchronously
@@ -1418,24 +1448,14 @@ export default class SubtitleManager {
             // this slot has been changed during the fetch, abort immediately.
             // This prevents out-of-order responses from overwriting the correct cues.
             // ================================================================
-            if (this._isDestroyed) return;
-            if (slot === 'primary' && this._primaryTrack !== track) {
-                log.info(`[SubtitleManager] Aborting cue parse for ${slot}: track has changed`);
-                return;
-            }
-            if (slot === 'secondary' && this._secondaryTrack !== track) {
-                log.info(`[SubtitleManager] Aborting cue parse for ${slot}: track has changed`);
-                return;
-            }
+            if (!isCurrent()) return;
 
             const cues = SubtitleParser.parse(text);
 
             // ================================================================
             // Re-verify track validity after the CPU-heavy parsing step
             // ================================================================
-            if (this._isDestroyed) return;
-            if (slot === 'primary' && this._primaryTrack !== track) return;
-            if (slot === 'secondary' && this._secondaryTrack !== track) return;
+            if (!isCurrent()) return;
 
             // Store parsed cues in the correct slot and compute maximum cue duration
             // for fast O(1)/O(log N) overlapping interval searches during playback
@@ -1459,8 +1479,7 @@ export default class SubtitleManager {
             // Only log and clear if the track is still current for this slot.
             // If the track changed, we don't care about errors from the stale request.
             // ================================================================
-            const isCurrent = slot === 'primary' ? (this._primaryTrack === track) : (this._secondaryTrack === track);
-            if (!this._isDestroyed && isCurrent) {
+            if (isCurrent()) {
                 log.error(`Failed to fetch/parse ${slot} subtitle:`, err ? (err.name + ': ' + err.message + '\n' + err.stack) : err);
 
                 // Clear cues on failure
@@ -1681,6 +1700,7 @@ export default class SubtitleManager {
      * @private
      */
     _clearPrimary() {
+        this._nativePrimaryLoad = null;
         const wasActive = this._primaryTrack !== null;
 
         this._primaryTrack = null;
