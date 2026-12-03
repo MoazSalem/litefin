@@ -1,0 +1,401 @@
+/**
+ * ============================================================================
+ * Litefin - JellyfinHelper Discovery Page Styles
+ * ============================================================================
+ * Responsive 10-foot TV, desktop, tablet, and mobile layout for JellyfinHelper's
+ * personalized Seerr & Trakt Discovery view.
+ * ============================================================================
+ */
+
+.jfh-discovery-page {
+    min-height: 100%;
+}
+
+.jfh-discovery-content {
+    padding: var(--page-padding-top, 28px) var(--page-padding-x, 36px) 48px;
+    max-width: 1600px;
+    margin: 0 auto;
+}
+
+/* Header & Sub-tab Bar */
+.jfh-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.jfh-title {
+    margin: 0;
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text-primary, #ffffff);
+}
+
+.jfh-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(12px);
+}
+
+.jfh-tab-btn {
+    appearance: none;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary, rgba(255, 255, 255, 0.7));
+    font-family: inherit;
+    font-size: 0.92rem;
+    font-weight: 600;
+    padding: 9px 18px;
+    border-radius: 10px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+        background-color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+        color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.jfh-tab-btn:hover {
+    color: var(--text-primary, #ffffff);
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.jfh-tab-btn.active {
+    background: var(--accent-color, #00a4dc);
+    color: #ffffff;
+    box-shadow: 0 4px 14px rgba(0, 164, 220, 0.35);
+}
+
+.jfh-tab-btn:focus,
+.jfh-tab-btn.focused {
+    outline: 2px solid var(--accent-color, #00a4dc);
+    outline-offset: 2px;
+    transform: scale(1.03);
+}
+
+.jfh-tab-btn.hidden {
+    display: none;
+}
+
+/* Card Grid */
+.jfh-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+    gap: 22px 18px;
+}
+
+.jfh-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    overflow: hidden;
+    cursor: pointer;
+    text-align: left;
+    padding: 0;
+    color: inherit;
+    font-family: inherit;
+    transition:
+        transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1),
+        border-color 0.2s ease,
+        box-shadow 0.25s ease;
+}
+
+.jfh-card:hover,
+.jfh-card:focus,
+.jfh-card.focused {
+    transform: translateY(-4px) scale(1.03);
+    border-color: var(--accent-color, #00a4dc);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+    outline: none;
+}
+
+.jfh-card-poster-wrap {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    background: rgba(255, 255, 255, 0.06);
+    overflow: hidden;
+}
+
+.jfh-card-poster {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.jfh-card-poster-fallback {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+    text-align: center;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--text-secondary, rgba(255, 255, 255, 0.65));
+}
+
+.jfh-card-badges {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 6px;
+    pointer-events: none;
+}
+
+.jfh-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    background: rgba(12, 16, 24, 0.78);
+    color: #ffffff;
+    backdrop-filter: blur(8px);
+}
+
+.jfh-badge-requested {
+    background: rgba(46, 204, 113, 0.88);
+    color: #081c10;
+}
+
+.jfh-card-body {
+    padding: 11px 12px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex: 1;
+}
+
+.jfh-card-title {
+    font-size: 0.94rem;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--text-primary, #ffffff);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.jfh-card-meta {
+    font-size: 0.78rem;
+    color: var(--text-secondary, rgba(255, 255, 255, 0.62));
+}
+
+.jfh-card-reason {
+    margin-top: 4px;
+    font-size: 0.76rem;
+    line-height: 1.3;
+    color: var(--accent-color, #00a4dc);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+/* Empty & Error States */
+.jfh-state-box {
+    margin: 48px auto;
+    max-width: 520px;
+    padding: 32px 28px;
+    text-align: center;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.jfh-state-title {
+    margin: 0 0 8px;
+    font-size: 1.15rem;
+    font-weight: 600;
+    color: var(--text-primary, #ffffff);
+}
+
+.jfh-state-desc {
+    margin: 0;
+    font-size: 0.92rem;
+    line-height: 1.5;
+    color: var(--text-secondary, rgba(255, 255, 255, 0.7));
+}
+
+/* Action Modal */
+.jfh-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(8, 10, 16, 0.76);
+    backdrop-filter: blur(10px);
+}
+
+.jfh-modal-card {
+    width: 100%;
+    max-width: 560px;
+    border-radius: 18px;
+    background: var(--bg-elevated, #181c24);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+    padding: 24px;
+    color: var(--text-primary, #ffffff);
+}
+
+.jfh-modal-top {
+    display: flex;
+    gap: 18px;
+    margin-bottom: 18px;
+}
+
+.jfh-modal-poster {
+    width: 105px;
+    aspect-ratio: 2 / 3;
+    border-radius: 10px;
+    object-fit: cover;
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.jfh-modal-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.jfh-modal-title {
+    margin: 0 0 4px;
+    font-size: 1.25rem;
+    font-weight: 700;
+}
+
+.jfh-modal-sub {
+    font-size: 0.85rem;
+    color: var(--text-secondary, rgba(255, 255, 255, 0.68));
+    margin-bottom: 8px;
+}
+
+.jfh-modal-reason {
+    font-size: 0.86rem;
+    color: var(--accent-color, #00a4dc);
+    margin-bottom: 10px;
+}
+
+.jfh-modal-overview {
+    margin: 0;
+    font-size: 0.86rem;
+    line-height: 1.45;
+    color: var(--text-secondary, rgba(255, 255, 255, 0.78));
+    max-height: 110px;
+    overflow-y: auto;
+}
+
+.jfh-modal-profile-row {
+    margin-bottom: 16px;
+}
+
+.jfh-modal-profile-label {
+    display: block;
+    font-size: 0.82rem;
+    font-weight: 600;
+    margin-bottom: 6px;
+    color: var(--text-secondary, rgba(255, 255, 255, 0.75));
+}
+
+.jfh-modal-select {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-primary, #ffffff);
+    font-family: inherit;
+    font-size: 0.9rem;
+}
+
+.jfh-modal-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    justify-content: flex-end;
+}
+
+.jfh-btn {
+    appearance: none;
+    border: none;
+    border-radius: 10px;
+    padding: 10px 18px;
+    font-family: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+        transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1),
+        background-color 0.2s ease,
+        opacity 0.2s ease;
+}
+
+.jfh-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.jfh-btn:focus,
+.jfh-btn.focused {
+    outline: 2px solid var(--accent-color, #00a4dc);
+    outline-offset: 2px;
+    transform: scale(1.03);
+}
+
+.jfh-btn-primary {
+    background: var(--accent-color, #00a4dc);
+    color: #ffffff;
+}
+
+.jfh-btn-secondary {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text-primary, #ffffff);
+}
+
+.jfh-btn-danger {
+    background: rgba(231, 76, 60, 0.18);
+    color: #ff7b6b;
+}
+
+@media (max-width: 768px) {
+    .jfh-discovery-content {
+        padding: 18px 16px 36px;
+    }
+
+    .jfh-grid {
+        grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+        gap: 14px 12px;
+    }
+
+    .jfh-modal-top {
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+    }
+}

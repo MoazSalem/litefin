@@ -731,6 +731,9 @@ const seerrPersonChunk = createPageChunkLoader(
 const discoverChunk = createPageChunkLoader(
     () => import(/* webpackChunkName: "discover" */ '../pages/DiscoverPage.js')
 );
+const jellyfinHelperDiscoveryChunk = createPageChunkLoader(
+    () => import(/* webpackChunkName: "jellyfin-helper-discovery" */ '../pages/JellyfinHelperDiscoveryPage.js')
+);
 const favoritesChunk = createPageChunkLoader(
     () => import(/* webpackChunkName: "favorites" */ '../pages/FavoritesPage.js')
 );
@@ -964,6 +967,15 @@ class SeerrPersonPage extends AsyncPageProxy {
 class DiscoverPage extends AsyncPageProxy {
     constructor(options) {
         super(options, discoverChunk);
+    }
+}
+
+/**
+ * Route proxy for JellyfinHelper's personalized Seerr & Trakt Discovery view.
+ */
+class JellyfinHelperDiscoveryPage extends AsyncPageProxy {
+    constructor(options) {
+        super(options, jellyfinHelperDiscoveryChunk);
     }
 }
 
@@ -2475,6 +2487,7 @@ class App {
         router.register('/person/:id', PersonPage);
         router.register('/search', SearchPage);
         router.register('/discover', DiscoverPage);
+        router.register('/jellyfin-helper/discovery', JellyfinHelperDiscoveryPage);
         router.register('/favorites', FavoritesPage);
         router.register('/settings', SettingsPage);
         router.register('/livetv', LiveTvPage);
