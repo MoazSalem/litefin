@@ -1441,6 +1441,8 @@
     "SeerrTrending": "Trending",
     "SeerrUpcomingMovies": "Upcoming Movies",
     "SeerrUpcomingSeries": "Upcoming Series",
+    "SeerrUseAppLanguage": "Localize Seerr with App Language",
+    "SeerrUseAppLanguageDescription": "Request Seerr discovery, search, and details metadata in Litefin's display language. Turn off to use your Seerr settings instead.",
     "SeerrViewInJellyfin": "View in Jellyfin",
     "SeerrViewRequest": "View Request",
     "SeerrWatchlist": "Watchlist",

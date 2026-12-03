@@ -148,5 +148,51 @@ test('SeerrClient endpoints use localized routes and partition caches by languag
     } finally {
         api.get = origGet;
         i18n.currentLang = 'en-us';
+        storage.removeItem('pref:seerrUseAppLanguage');
+    }
+});
+
+test('SeerrClient respects pref:seerrUseAppLanguage opt-out toggle', async () => {
+    const client = new SeerrClient();
+    i18n.currentLang = 'de';
+    storage.setItem('pref:seerrUseAppLanguage', 'false');
+
+    const recordedPaths = [];
+    const origGet = api.get;
+    api.get = async (path) => {
+        recordedPaths.push(path);
+        return { results: [], page: 1, totalPages: 1 };
+    };
+
+    try {
+        // _getPreferredLanguage should return null when opted out
+        assert.equal(client._getPreferredLanguage(), null);
+
+        // _withLanguage should append ignoreAppLanguage=true instead of language=de
+        assert.equal(client._withLanguage('/Discover/Trending'), '/Discover/Trending?ignoreAppLanguage=true');
+        assert.equal(
+            client._withLanguage('/Search?query=Dark&page=1'),
+            '/Search?query=Dark&page=1&ignoreAppLanguage=true'
+        );
+
+        // Explicit language override should still be honored if passed directly
+        assert.equal(client._withLanguage('/Discover/Movies', 'fr'), '/Discover/Movies?language=fr');
+
+        // Verify actual client calls emit ignoreAppLanguage=true and not language=de
+        await client.discoverTrending();
+        assert.equal(
+            recordedPaths[recordedPaths.length - 1],
+            '/Litefin/Seerr/Discover/Trending?ignoreAppLanguage=true'
+        );
+
+        await client.search('Dark', 1);
+        assert.equal(
+            recordedPaths[recordedPaths.length - 1],
+            '/Litefin/Seerr/Search?query=Dark&page=1&ignoreAppLanguage=true'
+        );
+    } finally {
+        api.get = origGet;
+        i18n.currentLang = 'en-us';
+        storage.removeItem('pref:seerrUseAppLanguage');
     }
 });

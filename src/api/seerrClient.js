@@ -211,13 +211,30 @@ export class SeerrClient {
     }
 
     /**
+     * Checks whether Seerr metadata queries should use Litefin's active display language.
+     * When disabled by the user, Seerr falls back to its own server/user profile language.
+     *
+     * @returns {boolean} True when Litefin's app language should be sent to Seerr
+     * @private
+     */
+    _isAppLanguageEnabled() {
+        return storage.getItem('pref:seerrUseAppLanguage') !== 'false';
+    }
+
+    /**
      * Resolves the active user interface language formatted for TMDB/Seerr metadata queries.
      * Normalizes language codes to ISO 639-1 / BCP-47 strings suitable for TMDB (e.g. 'de', 'es', 'pt-BR', 'zh-CN').
+     * Returns null when the user has opted out of app-language localization for Seerr.
      *
-     * @returns {string} Standardized language tag for upstream media localization
+     * @returns {string|null} Standardized language tag for upstream media localization, or null when opted out
      * @private
      */
     _getPreferredLanguage() {
+        // Respect user opt-out so bilingual users can rely on Seerr's own language settings
+        if (!this._isAppLanguageEnabled()) {
+            return null;
+        }
+
         // Retrieve raw language tag from active internationalization instance or persistent storage
         const rawLang =
             i18n?.currentLang ||
@@ -242,10 +259,12 @@ export class SeerrClient {
 
     /**
      * Appends the active language query parameter to an API path when not explicitly present.
+     * When app-language localization is disabled, appends ignoreAppLanguage=true so the
+     * companion server plugin does not fall back to the client's Accept-Language header.
      *
      * @param {string} path - Target API route
      * @param {string|null} [overrideLanguage] - Optional explicit language code
-     * @returns {string} Enriched path containing the language parameter
+     * @returns {string} Enriched path containing the language or opt-out parameter
      * @private
      */
     _withLanguage(path, overrideLanguage = null) {
@@ -258,7 +277,12 @@ export class SeerrClient {
 
         const lang = overrideLanguage || this._getPreferredLanguage();
         if (!lang) {
-            return path;
+            // Explicitly instruct the server plugin to ignore Accept-Language fallback
+            if (/[?&]ignoreAppLanguage=/i.test(path)) {
+                return path;
+            }
+            const separator = path.includes('?') ? '&' : '?';
+            return `${path}${separator}ignoreAppLanguage=true`;
         }
 
         // Append query separator based on existing parameter structure
@@ -294,7 +318,7 @@ export class SeerrClient {
             }
 
             const now = Date.now();
-            const lang = this._getPreferredLanguage();
+            const lang = this._getPreferredLanguage() || 'seerr-default';
             const cacheKey = `${api._userId || 'anon'}:${lang}:${path}`;
             // options.fresh skips the cache read only (live download polling). It must
             // never clear caches: wiping discover:pageCache would rebuild Discover on
