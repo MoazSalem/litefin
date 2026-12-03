@@ -94,6 +94,10 @@ class JellyfinHelperDiscoveryPage extends Page {
         this._bindEvents();
         this._registerTabFocus();
 
+        // Pre-probe Trakt in parallel so disabled Trakt tabs are hidden immediately
+        // without requiring the user to click them first; if enabled, the response is cached.
+        this._probeTraktAvailability();
+
         await this._loadTab(this._activeTab);
         this.markReady();
     }
@@ -236,6 +240,24 @@ class JellyfinHelperDiscoveryPage extends Page {
             btn.classList.add('hidden');
         });
         focusManager.invalidateCache('jfh-tabs');
+    }
+
+    async _probeTraktAvailability() {
+        try {
+            const res = await jellyfinHelper.getTraktPersonal();
+            if (this._isDestroyed) return;
+            if (res.disabled) {
+                this._traktDisabled = true;
+                this._hideTraktTabs();
+            } else {
+                // Cache the preloaded Trakt payload so switching to the Trakt tab is instant
+                this._tabState.set('trakt', { linked: res.linked, result: res.result });
+            }
+        } catch (err) {
+            // 403 global Discovery disabled is already handled by _loadTab('for-you');
+            // ignore transient errors during background Trakt pre-probe.
+            log.debug('Trakt availability pre-probe skipped', err?.message || err);
+        }
     }
 
     _renderTabContent(tabId, state, bodyEl) {
