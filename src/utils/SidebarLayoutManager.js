@@ -28,6 +28,7 @@ const CLASSIC_STATIC_ITEMS = [
     /* Core navigation items */
     { id: 'home', label: 'Home' },
     { id: 'discover', label: 'SeerrDiscover' },
+    { id: 'jellyfin-helper', label: 'JellyfinHelperDiscoveryTitle' },
     { id: 'favorites', label: 'Favorites' },
     { id: 'search', label: 'Search' },
     { id: 'random', label: 'Random' },
@@ -45,6 +46,7 @@ const CLASSIC_STATIC_ITEMS = [
 const MODERN_STATIC_ITEMS = [
     { id: 'home', label: 'Home' },
     { id: 'discover', label: 'SeerrDiscover' },
+    { id: 'jellyfin-helper', label: 'JellyfinHelperDiscoveryTitle' },
     { id: 'favorites', label: 'Favorites' },
     { id: 'search', label: 'Search' },
     { id: 'random', label: 'Random' },

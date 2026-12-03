@@ -52,6 +52,13 @@ class Sidebar extends Component {
          * @type {boolean}
          */
         this._seerrAvailable = false;
+
+        /**
+         * Cached result of the last resolved JellyfinHelper Discovery availability check.
+         * Starts as false (hidden) and updates reactively once the probe resolves.
+         * @type {boolean}
+         */
+        this._jellyfinHelperAvailable = false;
     }
 
     render() {
@@ -94,6 +101,13 @@ class Sidebar extends Component {
                             ${sidebarIcons.discover}
                         </div>
                         <span class="item-text" data-i18n="SeerrDiscover">Discover</span>
+                    </button>
+
+                    <button class="sidebar-item" id="sidebar-jellyfin-helper" tabindex="0" data-path="/jellyfin-helper/discovery" style="display: none;">
+                        <div class="item-icon">
+                            ${sidebarIcons.discover}
+                        </div>
+                        <span class="item-text" data-i18n="JellyfinHelperDiscoveryTitle">Helper Discovery</span>
                     </button>
 
                     <button class="sidebar-item" id="sidebar-favorites" tabindex="0" data-path="/favorites">
@@ -174,7 +188,10 @@ class Sidebar extends Component {
 
     onMounted() {
         this._bindEvents();
-        this._loadLibraries().then(() => this._updateSeerrVisibility());
+        this._loadLibraries().then(() => {
+            this._updateSeerrVisibility();
+            this._updateJellyfinHelperVisibility();
+        });
         this._updateActiveState();
 
         // Hydrate DOM with translations
@@ -313,6 +330,16 @@ class Sidebar extends Component {
             }
         };
         eventBus.on('seerr:statusResolved', this._onSeerrStatusResolved);
+
+        // React to JellyfinHelper Discovery status being resolved after auth
+        this._onJellyfinHelperStatusResolved = (status) => {
+            const available = !!(status && status.available && status.userAccessEnabled);
+            if (this._jellyfinHelperAvailable !== available) {
+                this._jellyfinHelperAvailable = available;
+                this._applySidebarLayout();
+            }
+        };
+        eventBus.on('jellyfinHelper:statusResolved', this._onJellyfinHelperStatusResolved);
 
         // ---------------------------------------------------------------------
         // FLOATING ISLAND GEOMETRY RESIZE LISTENER
@@ -456,6 +483,27 @@ class Sidebar extends Component {
         this._updateFloatingIslandGeometry();
     }
 
+    async _updateJellyfinHelperVisibility() {
+        const button = this.$('#sidebar-jellyfin-helper');
+        if (!button) return;
+
+        if (!auth.isAuthenticated()) return;
+
+        let isAvailable = false;
+        try {
+            const { jellyfinHelper } = await import('../api/jellyfinHelperClient.js');
+            isAvailable = await jellyfinHelper.isAvailable();
+        } catch (err) {
+            log.warn('JellyfinHelper availability probe failed', err);
+        }
+
+        this._jellyfinHelperAvailable = isAvailable;
+        const shouldShow = isAvailable && pluginManager.isEnabled('jellyfin-helper');
+        button.style.display = shouldShow ? '' : 'none';
+        focusManager.invalidateCache('sidebar');
+        this._updateFloatingIslandGeometry();
+    }
+
     onDestroyed() {
         if (this._focusObserver) {
             this._focusObserver.disconnect();
@@ -484,6 +532,10 @@ class Sidebar extends Component {
 
         if (this._onSeerrStatusResolved) {
             eventBus.off('seerr:statusResolved', this._onSeerrStatusResolved);
+        }
+
+        if (this._onJellyfinHelperStatusResolved) {
+            eventBus.off('jellyfinHelper:statusResolved', this._onJellyfinHelperStatusResolved);
         }
 
         if (this._onLogoSettingsChanged) {
@@ -565,7 +617,10 @@ class Sidebar extends Component {
         if (auth.isAuthenticated()) {
             // Re-check seerr availability after auth change so the discover button
             // and any other seerr UI reflects the current session state correctly
-            this._loadLibraries().then(() => this._updateSeerrVisibility());
+            this._loadLibraries().then(() => {
+                this._updateSeerrVisibility();
+                this._updateJellyfinHelperVisibility();
+            });
         } else {
             // Clear loaded library items from the sub-libraries container on logout.
             // NOTE: Do NOT clear #sidebar-libraries (the toggle button itself) — that would wipe its
@@ -1889,7 +1944,12 @@ class Sidebar extends Component {
                 // confirmed availability yet, regardless of the saved layout preference
                 const isDiscover = id === 'discover';
                 const seerrHidden = isDiscover && !this._seerrAvailable;
-                const shouldHide = hidden || pluginHidden || seerrHidden;
+                // Helper Discovery requires both plugin enabled and server user-access availability
+                const isJellyfinHelper = id === 'jellyfin-helper';
+                const jellyfinHelperHidden =
+                    isJellyfinHelper &&
+                    (!this._jellyfinHelperAvailable || !pluginManager.isEnabled('jellyfin-helper'));
+                const shouldHide = hidden || pluginHidden || seerrHidden || jellyfinHelperHidden;
 
                 el.style.display = shouldHide ? 'none' : '';
                 sidebarContent.appendChild(el);
