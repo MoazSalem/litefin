@@ -2302,6 +2302,7 @@ export class JellyfinPlayer extends EventEmitter {
                 // whether it should attempt embedded-native subtitle routing
                 // (Tizen only) or always defer to external text/ASS/PGS paths.
                 backendType: this._backendType,
+                selectNativeText: backend?.selectNativeTextTrack?.bind(backend),
                 videoElement: (backend && backend.getVideoElement) ? backend.getVideoElement() : null,
                 playMethod: this._currentPlayMethod,
                 isHdr: this.isCurrentMediaHDR()
@@ -2451,7 +2452,8 @@ export class JellyfinPlayer extends EventEmitter {
             const isAudioItemSetup = options.item?.MediaType === 'Audio' ||
                 options.item?.Type === 'AudioBook';
 
-            const awaitTracks = PlayerSettings.get('awaitTracksBeforePlayback');
+            const awaitTracks = PlayerSettings.get('awaitTracksBeforePlayback') &&
+                !this._subtitleManager.canTryNativeText(this._currentSubtitleStreamIndex);
 
             if (awaitTracks && !isAudioItemSetup && this._currentSubtitleStreamIndex !== undefined && this._currentSubtitleStreamIndex !== -1) {
                 log.info('[Play-Flow] Awaiting subtitle track setup pre-flight...');

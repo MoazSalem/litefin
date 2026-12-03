@@ -35,6 +35,7 @@ const STARTUP_TIMEOUT_MS = 30000;
 
 // Minimum seek distance in milliseconds to trigger a native seek
 const SEEK_THRESHOLD_MS = 500;
+let nextTextRequestId = 0;
 
 /**
  * Invokes a native command on ExoPlayer via the direct JavaScript interface
@@ -909,6 +910,61 @@ export class ExoVideoPlayer {
         this._currentSubtitleIndex = index;
     }
 
+    selectNativeTextTrack(track) {
+        const bridge = window.LitefinExoPlayer;
+        this._cancelNativeText?.();
+        this._cancelNativeText = null;
+        if (typeof bridge?.selectTextTrack !== 'function') return Promise.resolve(false);
+
+        const requestId = ++nextTextRequestId;
+        const mime = { subrip: 'application/x-subrip', srt: 'application/x-subrip',
+            webvtt: 'text/vtt', vtt: 'text/vtt', mov_text: 'application/x-quicktime-tx3g' }[track?.Codec?.toLowerCase()];
+        if (!mime) {
+            try {
+                bridge.selectTextTrack(requestId, '', '', '', false);
+            } catch (err) {
+                log.warn('Could not disable native text selection:', err);
+            }
+            return Promise.resolve(false);
+        }
+
+        return new Promise(resolve => {
+            const onResult = ({ detail }) => {
+                if (detail.requestId !== requestId) return;
+                window.removeEventListener('exoplayer://text-track-result', onResult);
+                clearTimeout(timeout);
+                if (!detail.selected) cancel();
+                resolve(detail.selected);
+            };
+            const onCues = ({ detail }) => {
+                if (detail.requestId === requestId) this.onEvent({ type: 'subtitlechange', data: { text: detail.text } });
+            };
+            const cancel = () => {
+                window.removeEventListener('exoplayer://text-track-result', onResult);
+                window.removeEventListener('exoplayer://text-cues', onCues);
+                clearTimeout(timeout);
+                resolve(false);
+            };
+            const timeout = setTimeout(() => {
+                try {
+                    bridge.selectTextTrack(++nextTextRequestId, '', '', '', false);
+                } catch (err) {
+                    log.warn('Could not cancel native text selection:', err);
+                } finally {
+                    cancel();
+                }
+            }, 5000);
+            this._cancelNativeText = cancel;
+            window.addEventListener('exoplayer://text-track-result', onResult);
+            window.addEventListener('exoplayer://text-cues', onCues);
+            try {
+                bridge.selectTextTrack(requestId, mime, track.Language || '', track.Title || '', Boolean(track.IsForced));
+            } catch {
+                cancel();
+            }
+        });
+    }
+
     /**
      * Informs JellyfinPlayer that ExoPlayer natively supports track switching.
      * @returns {boolean} Always true for ExoPlayer
@@ -930,6 +986,8 @@ export class ExoVideoPlayer {
      * @returns {Promise<void>}
      */
     async destroy() {
+        this._cancelNativeText?.();
+        this._cancelNativeText = null;
         log.info('ExoVideoPlayer.destroy() called');
         this._clearStartupWatchdog();
         this._stopPollingLoop();

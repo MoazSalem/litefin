@@ -17,6 +17,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
@@ -44,6 +46,7 @@ import okhttp3.OkHttpClient
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import java.util.Locale
 
 /**
  * =============================================================================
@@ -95,6 +98,9 @@ class ExoPlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
   // Queued audio track index to be applied once media tracks are demuxed
   private var pendingAudioTrackIndex: Int? = null
+  private data class TextRequest(val id: Int, val mime: String, val language: String, val label: String, val forced: Boolean)
+  private var pendingText: TextRequest? = null
+  private var activeText: Pair<Int, TrackSelectionOverride>? = null
 
   // Reusable OkHttpClient configured with optimized connection timeouts and socket retry
   private val okHttpClient: OkHttpClient by lazy {
@@ -501,6 +507,7 @@ class ExoPlayerPlugin(private val activity: Activity) : Plugin(activity) {
       }
 
       override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+        resolveTextTrack(tracks)
         // ---------------------------------------------------------------------
         // Deferred Startup Audio Track Resolution
         // ---------------------------------------------------------------------
@@ -579,6 +586,18 @@ class ExoPlayerPlugin(private val activity: Activity) : Plugin(activity) {
           put("videoTracks", videoTracksArray)
         }
         dispatchNativeEvent("exoplayer://tracks-changed", payload)
+      }
+
+      override fun onCues(cueGroup: CueGroup) {
+        val (id, selection) = activeText ?: return
+        if (player?.currentTracks?.groups?.none {
+            it.mediaTrackGroup == selection.mediaTrackGroup && it.isTrackSelected(selection.trackIndices[0])
+          } != false) return
+        val text = cueGroup.cues.mapNotNull { it.text?.toString() }.joinToString("\n")
+        dispatchNativeEvent("exoplayer://text-cues", JSObject().apply {
+          put("requestId", id)
+          put("text", text)
+        })
       }
 
       override fun onPlayerError(error: PlaybackException) {
@@ -711,6 +730,7 @@ class ExoPlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
         // Clear any previous track selection request
         pendingAudioTrackIndex = null
+        resetTextTrack()
         exo.setMediaSource(mediaSource)
 
         val startPosition = args.startPositionMs ?: 0L
@@ -933,6 +953,55 @@ class ExoPlayerPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  private fun resetTextTrack() {
+    pendingText = null
+    activeText = null
+    player?.let { exo ->
+      exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        .build()
+    }
+  }
+
+  private fun languageCode(value: String): String {
+    val locale = Locale.forLanguageTag(value.replace('_', '-'))
+    return runCatching { locale.getISO3Language() }.getOrDefault(locale.language)
+      .ifEmpty { "und" }
+  }
+
+  private fun resolveTextTrack(tracks: Tracks) {
+    val request = pendingText ?: return
+    if (tracks.groups.isEmpty()) return
+    pendingText = null
+    val candidates = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.flatMap { group ->
+      (0 until group.length).mapNotNull { index ->
+        val format = group.getTrackFormat(index)
+        val forced = (format.selectionFlags and C.SELECTION_FLAG_FORCED) != 0
+        val mime = if (format.sampleMimeType == "application/x-media3-cues") format.codecs else format.sampleMimeType
+        if (mime?.substringBefore(' ') == request.mime &&
+          languageCode(format.language.orEmpty()) == languageCode(request.language) && forced == request.forced &&
+          format.label.orEmpty().trim().equals(request.label.trim(), ignoreCase = true)) {
+          TrackSelectionOverride(group.mediaTrackGroup, index) to group.isTrackSupported(index)
+        } else null
+      }
+    }
+    val match = candidates.singleOrNull()?.takeIf { it.second }?.first
+    val exo = player
+    val selected = match != null && exo != null
+    if (match != null && exo != null) {
+      activeText = request.id to match
+      exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
+        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+        .setOverrideForType(match)
+        .build()
+    }
+    dispatchNativeEvent("exoplayer://text-track-result", JSObject().apply {
+      put("requestId", request.id)
+      put("selected", selected)
+    })
+  }
+
   /**
    * Halts playback and resets player state.
    */
@@ -943,6 +1012,7 @@ class ExoPlayerPlugin(private val activity: Activity) : Plugin(activity) {
         stopProgressHeartbeat()
         // Release MediaSession so system knows playback has halted
         releaseMediaSession()
+        resetTextTrack()
         player?.stop()
         MainActivity.instance?.setKeepScreenOn(false)
         MainActivity.instance?.hideVideoSurface()
@@ -1193,6 +1263,7 @@ class ExoPlayerPlugin(private val activity: Activity) : Plugin(activity) {
 
           // Reset pending track index on fresh preparation
           pendingAudioTrackIndex = null
+          resetTextTrack()
           exo.setMediaSource(mediaSource)
           if (startPositionMs > 0) {
             exo.seekTo(startPositionMs)
@@ -1263,6 +1334,7 @@ class ExoPlayerPlugin(private val activity: Activity) : Plugin(activity) {
     fun stop() {
       activity.runOnUiThread {
         stopProgressHeartbeat()
+        resetTextTrack()
         player?.stop()
         MainActivity.instance?.setKeepScreenOn(false)
         MainActivity.instance?.hideVideoSurface()
@@ -1281,6 +1353,16 @@ class ExoPlayerPlugin(private val activity: Activity) : Plugin(activity) {
         MainActivity.instance?.setKeepScreenOn(false)
         MainActivity.instance?.hideVideoSurface()
         MainActivity.instance?.setHdrMode(false)
+      }
+    }
+
+    @JavascriptInterface
+    fun selectTextTrack(requestId: Int, mime: String, language: String, label: String, forced: Boolean) {
+      activity.runOnUiThread {
+        resetTextTrack()
+        if (mime.isEmpty()) return@runOnUiThread
+        pendingText = TextRequest(requestId, mime, language, label, forced)
+        player?.currentTracks?.let { resolveTextTrack(it) }
       }
     }
 
