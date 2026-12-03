@@ -590,7 +590,15 @@ export function resolveSubtitleStream(mediaSource, options = {}) {
     if (subtitleMode === 'Always') {
         let best = undefined;
 
-        if (PlayerSettings.get('preferExternalSubtitles')) {
+        const preferExternal = Boolean(PlayerSettings.get('preferExternalSubtitles'));
+        if (isLanguageMatch(prefLang, 'eng')) {
+            const english = subtitleStreams.filter((s) => isLanguageMatch(s, 'eng') && !isForcedStream(s));
+            const preferred = english.filter((s) => Boolean(s.IsExternal || s.IsExternalUrl) === preferExternal);
+            best = preferred.find((s) => s.IsDefault) || preferred[0] ||
+                english.find((s) => s.IsDefault) || english[0];
+        }
+
+        if (!best && preferExternal) {
             const externalStreams = subtitleStreams.filter((s) => s.IsExternal);
             if (externalStreams.length > 0) {
                 if (prefLang && prefLang !== 'none') {

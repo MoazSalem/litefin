@@ -138,6 +138,18 @@ test('isForcedStream: Identifies forced tracks via boolean or title keywords', (
     assert.equal(isForcedStream({ IsForced: false, Title: 'English' }), false);
 });
 
+test('Always English selects embedded captions first and uses the external English fallback', () => {
+    const { resolveSubtitleStream } = setup({ subtitleMode: 'Always', subtitleLanguage: 'eng' });
+    const embedded = { Type: 'Subtitle', Index: 4, Language: 'eng', Codec: 'subrip' };
+    const external = { Type: 'Subtitle', Index: 0, Language: 'eng', Codec: 'subrip', IsExternal: true };
+    const forced = { ...embedded, Index: 5, IsDefault: true, IsForced: true };
+    const spanish = { ...embedded, Index: 6, Language: 'spa', IsDefault: true };
+
+    assert.equal(resolveSubtitleStream({ MediaStreams: [external, forced, embedded] }), 4);
+    assert.equal(resolveSubtitleStream({ MediaStreams: [spanish, external] }), 0);
+    assert.equal(resolveSubtitleStream({ MediaStreams: [forced, external] }), 0);
+});
+
 test('resolveSubtitleStream: Subtitle mode "None" always returns -1 even if container has default subtitle', () => {
     const { resolveSubtitleStream } = setup({
         subtitleMode: 'None',
