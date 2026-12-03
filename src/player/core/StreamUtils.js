@@ -515,9 +515,11 @@ export function resolveSubtitleStream(mediaSource, options = {}) {
         return 1;
     };
 
+    const isExternalStream = (s) => Boolean(s?.IsExternal || s?.IsExternalUrl);
+
     subtitleStreams.sort((a, b) => {
-        const aExt = !!a.IsExternal;
-        const bExt = !!b.IsExternal;
+        const aExt = isExternalStream(a);
+        const bExt = isExternalStream(b);
         if (aExt !== bExt) return aExt ? -1 : 1;
         const aPriority = getCodecPriority(a.Codec);
         const bPriority = getCodecPriority(b.Codec);
@@ -588,43 +590,46 @@ export function resolveSubtitleStream(mediaSource, options = {}) {
     }
 
     if (subtitleMode === 'Always') {
+        const preferExternal = Boolean(PlayerSettings.get('preferExternalSubtitles'));
+        const hasPrefLang = Boolean(prefLang && prefLang !== 'none');
+
+        // Select from candidate tracks while respecting the user's external/embedded preference
+        // and prioritizing container-default tracks within the preferred source group.
+        const pickBySourcePreference = (tracks) => {
+            if (tracks.length === 0) return undefined;
+            const preferred = tracks.filter(
+                (s) => isExternalStream(s) === preferExternal
+            );
+            return (
+                preferred.find((s) => s.IsDefault) ||
+                preferred[0] ||
+                tracks.find((s) => s.IsDefault) ||
+                tracks[0]
+            );
+        };
+
         let best = undefined;
 
-        if (PlayerSettings.get('preferExternalSubtitles')) {
-            const externalStreams = subtitleStreams.filter((s) => s.IsExternal);
-            if (externalStreams.length > 0) {
-                if (prefLang && prefLang !== 'none') {
-                    best = externalStreams.find(
-                        (s) => isLanguageMatch(s, prefLang) && (s.IsDefault || isForcedStream(s))
-                    );
-                    if (!best) {
-                        best = externalStreams.find((s) => isLanguageMatch(s, prefLang));
-                    }
-                }
-                if (!best) {
-                    best = externalStreams.find((s) => {
-                        const lang = (s.Language || '').toLowerCase();
-                        return !lang || lang === 'und' || lang === 'unknown' || lang === 'none';
-                    });
-                }
-            }
+        if (hasPrefLang) {
+            const langMatches = subtitleStreams.filter((s) => isLanguageMatch(s, prefLang));
+            // Prefer full (non-forced) tracks in the target language before falling back to forced ones
+            const regularMatches = langMatches.filter((s) => !isForcedStream(s));
+            best = pickBySourcePreference(regularMatches) || pickBySourcePreference(langMatches);
         }
 
+        // When external subtitles are preferred and no prefLang track matched,
+        // fall back to an untagged/undetermined external track.
+        if (!best && preferExternal) {
+            const externalStreams = subtitleStreams.filter(isExternalStream);
+            best = externalStreams.find((s) => {
+                const lang = (s.Language || '').toLowerCase();
+                return !lang || lang === 'und' || lang === 'unknown' || lang === 'none';
+            });
+        }
+
+        // Final fallback: any default/forced track, or the highest-priority available track
         if (!best) {
-            if (prefLang && prefLang !== 'none') {
-                best = subtitleStreams.find(
-                    (s) => isLanguageMatch(s, prefLang) && (s.IsDefault || isForcedStream(s))
-                );
-                if (!best) {
-                    best = subtitleStreams.find((s) => isLanguageMatch(s, prefLang));
-                }
-            }
-            if (!best) {
-                best = subtitleStreams.find((s) => s.IsDefault || isForcedStream(s));
-            }
-            if (!best && subtitleStreams.length > 0) {
-                best = subtitleStreams[0];
-            }
+            best = subtitleStreams.find((s) => s.IsDefault || isForcedStream(s)) || subtitleStreams[0];
         }
 
         return best ? best.Index : -1;

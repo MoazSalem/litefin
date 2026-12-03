@@ -138,6 +138,47 @@ test('isForcedStream: Identifies forced tracks via boolean or title keywords', (
     assert.equal(isForcedStream({ IsForced: false, Title: 'English' }), false);
 });
 
+test('Always English selects embedded captions first and uses the external English fallback', () => {
+    const { resolveSubtitleStream } = setup({ subtitleMode: 'Always', subtitleLanguage: 'eng' });
+    const embedded = { Type: 'Subtitle', Index: 4, Language: 'eng', Codec: 'subrip' };
+    const external = { Type: 'Subtitle', Index: 0, Language: 'eng', Codec: 'subrip', IsExternal: true };
+    const forced = { ...embedded, Index: 5, IsDefault: true, IsForced: true };
+    const spanish = { ...embedded, Index: 6, Language: 'spa', IsDefault: true };
+
+    assert.equal(resolveSubtitleStream({ MediaStreams: [external, forced, embedded] }), 4);
+    assert.equal(resolveSubtitleStream({ MediaStreams: [spanish, external] }), 0);
+    assert.equal(resolveSubtitleStream({ MediaStreams: [forced, external] }), 0);
+});
+
+test('Always mode respects preferExternalSubtitles and handles non-English and forced-only fallbacks', () => {
+    // Non-English language with preferExternalSubtitles: false prefers embedded non-forced over external/forced
+    const { resolveSubtitleStream: resolveSpaEmbedded } = setup({
+        subtitleMode: 'Always',
+        subtitleLanguage: 'spa',
+        preferExternalSubtitles: false
+    });
+    const spaEmbedded = { Type: 'Subtitle', Index: 4, Language: 'spa', Codec: 'subrip' };
+    const spaExternal = { Type: 'Subtitle', Index: 0, Language: 'spa', Codec: 'subrip', IsExternal: true };
+    const spaForced = { ...spaEmbedded, Index: 5, IsDefault: true, IsForced: true };
+    const engDefault = { ...spaEmbedded, Index: 6, Language: 'eng', IsDefault: true };
+
+    assert.equal(resolveSpaEmbedded({ MediaStreams: [spaExternal, spaForced, spaEmbedded] }), 4);
+    assert.equal(resolveSpaEmbedded({ MediaStreams: [spaForced, spaExternal] }), 0);
+    // When only a forced track exists for prefLang, still prefer it over another language's default
+    assert.equal(resolveSpaEmbedded({ MediaStreams: [engDefault, spaForced] }), 5);
+
+    // preferExternalSubtitles: true prefers external (including IsExternalUrl) over embedded default
+    const { resolveSubtitleStream: resolveSpaExternal } = setup({
+        subtitleMode: 'Always',
+        subtitleLanguage: 'spa',
+        preferExternalSubtitles: true
+    });
+    const spaEmbeddedDefault = { ...spaEmbedded, IsDefault: true };
+    const spaExternalUrl = { Type: 'Subtitle', Index: 1, Language: 'spa', Codec: 'subrip', IsExternalUrl: true };
+
+    assert.equal(resolveSpaExternal({ MediaStreams: [spaEmbeddedDefault, spaExternalUrl] }), 1);
+});
+
 test('resolveSubtitleStream: Subtitle mode "None" always returns -1 even if container has default subtitle', () => {
     const { resolveSubtitleStream } = setup({
         subtitleMode: 'None',
