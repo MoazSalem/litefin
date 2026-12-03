@@ -13,13 +13,13 @@
 
 import { api } from './ApiClient.js';
 import { auth } from './AuthManager.js';
+import { tmdbUrl } from './seerrNormalize.js';
 import { eventBus } from '../core/EventBus.js';
 import { logger } from '../utils/Logger.js';
 
 const log = logger.create('JellyfinHelperClient');
 
 const DISCOVERY_BASE = '/JellyfinHelper/Discovery/My';
-const TMDB_IMAGE_BASE = 'https://image.tmdb.org/t/p/';
 
 /**
  * Normalize a single DiscoveryRecommendation payload from PascalCase or camelCase
@@ -372,7 +372,7 @@ class JellyfinHelperClient {
         const trimmed = String(posterPath).trim();
         if (/^https?:\/\//i.test(trimmed)) return trimmed;
         const normalized = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-        return `${TMDB_IMAGE_BASE}${size}${normalized}`;
+        return tmdbUrl(normalized, size) || '';
     }
 }
 
