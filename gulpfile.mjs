@@ -195,6 +195,9 @@ function copySignatures(buildDir) {
  *   • <tizen:metadata key="...use.preview" value="bg_service"/>  — the Samsung
  *     preview metadata that flags this app as having a background service;
  *     meaningless (and potentially harmful) without the service itself.
+ *   • <tizen:operation name="http://samsung.com/appcontrol/operation/eden_resume"/>
+ *     (and any <tizen:app-control> block left without operations) — unsupported on
+ *     certain legacy Tizen hardware and causes installation failures.
  *   • Optionally <tizen:setting ... /> — if stripSetting is true, removes setting tag
  *     which causes installation errors on certain legacy hardware.
  *   • Optionally appId — rewrites the <tizen:application id="..."> attribute (e.g.
@@ -226,6 +229,14 @@ function stripServiceFromConfig(buildDir, stripSetting = false, appId = null) {
     // Remove the Samsung preview privilege tag
     xml = xml.replace(/<tizen:privilege[^>]*name="http:\/\/developer\.samsung\.com\/privilege\/preview"[^>]*\/>\s*/g, '');
 
+    // Remove the Samsung eden_resume app-control operation, which causes installation
+    // failures on older Tizen TVs that do not recognize this operation URI.
+    xml = xml.replace(/<tizen:operation[^>]*name="http:\/\/samsung\.com\/appcontrol\/operation\/eden_resume"[^>]*\/>\s*/g, '');
+
+    // If an <tizen:app-control> block now has no <tizen:operation> children left,
+    // strip the whole block so config.xml remains valid against the Tizen schema.
+    xml = xml.replace(/<tizen:app-control>(?![\s\S]*?<tizen:operation\b)[\s\S]*?<\/tizen:app-control>\s*/g, '');
+
     // Optionally remove the tizen:setting tag if requested for no-service legacy builds.
     // Handles both self-closing (<tizen:setting .../>) and explicit closing (<tizen:setting ...></tizen:setting>) tags.
     if (stripSetting) {
@@ -238,7 +249,7 @@ function stripServiceFromConfig(buildDir, stripSetting = false, appId = null) {
     }
 
     writeFileSync(configPath, xml, 'utf8');
-    console.info(`Stripped <tizen:service>, use.preview metadata, and preview privilege${stripSetting ? ' (and tizen:setting)' : ''}${appId ? ` (application id set to '${appId}')` : ''} from ${configPath}`);
+    console.info(`Stripped <tizen:service>, use.preview metadata, preview privilege, and eden_resume${stripSetting ? ' (and tizen:setting)' : ''}${appId ? ` (application id set to '${appId}')` : ''} from ${configPath}`);
 }
 
 /*
@@ -529,9 +540,10 @@ async function packageUltraLegacyNoService() {
 
     /*
      * Ultra-legacy No Service targets Tizen / WebOS hardware without background service support
-     * or where service/metadata/settings tags cause installation failures.
-     * Strips <tizen:service>, use.preview metadata, preview privilege, and <tizen:setting> from config.xml,
-     * and sets application id to 'LitefinApp.litefin' (lowercase) specifically for the UL no-service Tizen build.
+     * or where service/metadata/settings/eden_resume tags cause installation failures.
+     * Strips <tizen:service>, use.preview metadata, preview privilege, eden_resume, and <tizen:setting>
+     * from config.xml, and sets application id to 'LitefinApp.litefin' (lowercase) specifically
+     * for the UL no-service Tizen build.
      */
     await stripServiceFromConfig(stagingDir, /* stripSetting */ true, 'LitefinApp.litefin');
 
