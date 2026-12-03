@@ -92,6 +92,15 @@ const KNOWN_PROBES = {
     litefin: {
         probeEndpoint: () => `/Litefin/Hero?limit=1`,
         dataEndpoint: () => `/Litefin/Hero`
+    },
+
+    // Jellyfin Helper Server Plugin: https://github.com/JellyPlugins/jellyfin-helper
+    // /JellyfinHelper/Discovery/My requires only a standard authenticated user token,
+    // allowing non-admin clients to probe availability at startup.
+    'jellyfin-helper': {
+        probeEndpoint: () => `/JellyfinHelper/Discovery/My`,
+        noItemRequired: true,
+        dataEndpoint: () => `/JellyfinHelper/Discovery/My`
     }
 };
 
@@ -311,6 +320,7 @@ class ServerPluginClient {
             'local-intros': ['local intros', 'localintros'],
             'mdblist-ratings': ['mdblist', 'mdb list', 'mdblist ratings'],
             'home-screen-sections': ['home screen sections', 'homescreensections'],
+            'jellyfin-helper': ['jellyfin helper', 'jellyfinhelper'],
             litefin: ['litefin']
         };
 
