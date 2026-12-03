@@ -14,6 +14,7 @@ import { i18n } from '../utils/i18n.js';
 import { logger } from '../utils/Logger.js';
 import { router } from '../core/Router.js';
 import { storage } from '../utils/StorageService.js';
+import { platformInfo } from '../utils/PlatformInfo.js';
 import { imageService } from '../utils/ImageService.js';
 import { shouldShowScore } from '../utils/visibility.js';
 import { detailsIcons } from '../utils/Icons.js';
@@ -2175,8 +2176,10 @@ class HeroCarousel {
     _resolveBlurHash(item) {
         if (!item) return '';
 
-        // Check if BlurHash decoding is globally disabled in user preferences
-        const isBlurHashDisabled = storage.getItem('litefin:disableBlurhash') === 'true';
+        // Check if BlurHash decoding is globally disabled in user preferences (defaults to off on c26)
+        const blurhashPref = storage.getItem('litefin:disableBlurhash');
+        const isBlurHashDisabled =
+            blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome;
         if (isBlurHashDisabled) return '';
 
         // Check item backdrop blurhash

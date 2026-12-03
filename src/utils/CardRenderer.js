@@ -207,10 +207,13 @@ class CardRenderer {
 
     static _getPrefs() {
         if (CardRenderer._prefs) return CardRenderer._prefs;
+        // Global BlurHash defaults to disabled on c26 / ancient Chrome when unset
+        const blurhashPref = storage.getItem('litefin:disableBlurhash');
         const prefs = {
             libraryThumbMode: storage.getItem('pref:libraryThumbMode') || 'off',
             preferBackdrops: storage.getItem('pref:preferBackdropsOverThumbs') === 'true',
-            globalBlurHashDisabled: storage.getItem('litefin:disableBlurhash') === 'true',
+            globalBlurHashDisabled:
+                blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome,
             libraryBlurHashDisabled: storage.getItem('pref:disableLibraryBlurhash') !== 'false',
             // Raw values: part of the HTML cache key as stored
             hideLibraryLabels: storage.getItem('pref:hideLibraryLabels'),

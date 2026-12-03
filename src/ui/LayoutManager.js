@@ -293,14 +293,19 @@ class LayoutManager {
          * Load user preference for media rows display styling from storage.
          * If no explicit preference exists under 'pref:mediaRowsLayout', check
          * backward-compatibility keys ('pref:modernMediaRows' or 'litefin:layout').
-         * When neither key specifies an explicit legacy classic preference ('false'/'classic'),
-         * default all fresh installs and unconfigured profiles to 'modern'.
+         * Hardware with c26 quirks (Chrome <32 / ancient WebKit) defaults to 'classic'
+         * unless the user explicitly opted into modern; all other devices default to 'modern'.
          */
         let savedMediaRowsLayout = storage.getItem('pref:mediaRowsLayout');
         if (!savedMediaRowsLayout) {
             const legacy = storage.getItem('pref:modernMediaRows') || storage.getItem('litefin:layout');
-            // Preserve explicit classic preference if legacy flag was false or classic; otherwise modern
-            savedMediaRowsLayout = legacy === 'false' || legacy === 'classic' ? 'classic' : 'modern';
+            if (platformInfo.isAncientChrome) {
+                // On c26 / ancient Chrome, default to classic unless explicitly overridden to modern
+                savedMediaRowsLayout = legacy === 'true' || legacy === 'modern' ? 'modern' : 'classic';
+            } else {
+                // Preserve explicit classic preference if legacy flag was false or classic; otherwise modern
+                savedMediaRowsLayout = legacy === 'false' || legacy === 'classic' ? 'classic' : 'modern';
+            }
         }
 
         let savedLoginPageLayout = storage.getItem('pref:loginPageLayout');
@@ -332,8 +337,9 @@ class LayoutManager {
 
         // Load saved theme mode
         const savedThemeMode = storage.getItem('litefin:themeMode');
-        // Default to Black (OLED) theme mode — zero compositing overhead, best for performance.
-        let initialMode = THEME_MODES.BLACK;
+        // Hardware with c26 quirks (Chrome <32 / ancient WebKit) defaults to Classic Dark
+        // to avoid compositing/gradient quirks; all other targets default to Black (OLED).
+        let initialMode = platformInfo.isAncientChrome ? THEME_MODES.CLASSIC_DARK : THEME_MODES.BLACK;
 
         if (savedThemeMode && Object.values(THEME_MODES).includes(savedThemeMode)) {
             initialMode = savedThemeMode;
@@ -355,14 +361,22 @@ class LayoutManager {
         const savedRoundedCorners = storage.getItem('litefin:roundedCorners') !== 'false';
         const savedTextScale = parseFloat(storage.getItem('litefin:textScale') || '1.0');
 
-        const savedLowVram = storage.getItem('litefin:lowVramMode') === 'true';
+        // Low VRAM mode defaults to enabled on c26 / ancient Chrome to avoid heavy GPU animations;
+        // otherwise defaults to false unless explicitly enabled in storage.
+        const savedLowVramPref = storage.getItem('litefin:lowVramMode');
+        const savedLowVram =
+            savedLowVramPref !== null ? savedLowVramPref === 'true' : platformInfo.isAncientChrome;
         const savedDisableScaling = storage.getItem('litefin:disableCardScaling') === 'true';
         /*
          * Retrieve user preference for loading indicator animation aesthetic.
          * Default is 'ring' (Rotating Ring) — the most CPU/GPU-efficient option.
          */
         const savedLoaderStyle = storage.getItem('litefin:loaderStyle') || 'ring';
-        const savedDisableBlurhash = storage.getItem('litefin:disableBlurhash') === 'true';
+        // Global BlurHash defaults to disabled on c26 / ancient Chrome to save CPU/canvas overhead;
+        // otherwise defaults to enabled (disableBlurhash = false) unless explicitly turned off.
+        const savedDisableBlurhashPref = storage.getItem('litefin:disableBlurhash');
+        const savedDisableBlurhash =
+            savedDisableBlurhashPref !== null ? savedDisableBlurhashPref === 'true' : platformInfo.isAncientChrome;
         /*
          * Disable BlurHash in Library preference.
          * Default is true (enabled toggle = disabled blurhash in library grids)
@@ -550,6 +564,19 @@ class LayoutManager {
 
     getMediaRowsLayout() {
         return this._mediaRowsLayout;
+    }
+
+    /**
+     * Resolve whether the Home Hero Carousel is enabled.
+     * Defaults to false on c26 / ancient Chrome (<32) to avoid heavy hero artwork
+     * and animation overhead; defaults to true on all other platforms.
+     *
+     * @returns {boolean}
+     */
+    isHeroCarouselEnabled() {
+        const saved = storage.getItem('pref:heroCarousel');
+        // Honor explicit user choice when present; otherwise disable on c26 hardware
+        return saved !== null ? saved !== 'false' : !platformInfo.isAncientChrome;
     }
 
     setMediaRowsLayout(layout, save = true) {

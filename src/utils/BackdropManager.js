@@ -11,6 +11,7 @@ import { api } from '../api/index.js';
 import { imageService } from './ImageService.js';
 
 import { storage } from './StorageService.js';
+import { platformInfo } from './PlatformInfo.js';
 import { customHeaders } from './CustomHeaders.js';
 import { logger } from './Logger.js';
 
@@ -143,8 +144,10 @@ class BackdropManager {
     static applyBackdrop(element, url, blurHash = '') {
         if (!element || !url) return;
 
-        // Check if BlurHash is disabled globally
-        const isBlurHashDisabled = storage.getItem('litefin:disableBlurhash') === 'true';
+        // Check if BlurHash is disabled globally (defaults to disabled on c26 / ancient Chrome)
+        const blurhashPref = storage.getItem('litefin:disableBlurhash');
+        const isBlurHashDisabled =
+            blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome;
         let canvas = null;
 
         // Check if only BlurHash backdrop mode is active

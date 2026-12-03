@@ -12,6 +12,7 @@ import { router } from '../core/Router.js';
 import { focusManager } from '../ui/FocusManager.js';
 import { imageService } from '../utils/ImageService.js';
 import { storage } from '../utils/StorageService.js';
+import { platformInfo } from '../utils/PlatformInfo.js';
 import MediaGrid from '../components/MediaGrid.js';
 import { i18n } from '../utils/i18n.js';
 import { state } from '../core/StateManager.js';
@@ -532,8 +533,10 @@ class PersonPage extends Page {
                     ...(primaryTag ? { tag: primaryTag } : {})
                 });
 
-                // Resolve person poster blurhash if enabled in preferences
-                const isBlurHashDisabled = storage.getItem('litefin:disableBlurhash') === 'true';
+                // Resolve person poster blurhash if enabled in preferences (defaults to off on c26)
+                const blurhashPref = storage.getItem('litefin:disableBlurhash');
+                const isBlurHashDisabled =
+                    blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome;
                 let posterBlurHash = '';
                 if (!isBlurHashDisabled && p.ImageBlurHashes?.Primary) {
                     const keys = Object.keys(p.ImageBlurHashes.Primary);

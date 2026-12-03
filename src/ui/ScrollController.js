@@ -33,6 +33,7 @@ import {
     railStep,
     flingStep,
     normalizeScrollPhysics,
+    resolveScrollSmoothingDuration,
     SPRING_SUBSTEP_MS,
     SPRING_SETTLE_DISTANCE_PX,
     SPRING_SETTLE_VELOCITY_PX_MS,
@@ -64,8 +65,11 @@ import {
  * @returns {number} Duration in milliseconds
  */
 function getBaseVerticalDuration() {
-    // Defaults to 'smooth' for fluid vertical navigation motion
-    const pref = storage.getItem('pref:scrollSmoothingDuration') || 'smooth';
+    // Defaults to 'instant' on c26 / ancient Chrome and 'smooth' elsewhere
+    const pref = resolveScrollSmoothingDuration(
+        storage.getItem('pref:scrollSmoothingDuration'),
+        platformInfo.isAncientChrome
+    );
     if (pref === 'instant') return 0;
     const isDesktop = platformInfo.isDesktop || platformInfo.isWeb;
     if (pref === 'slower') return isDesktop ? 280 : 340;
@@ -415,7 +419,11 @@ class ScrollController {
      * @returns {'easing'|'spring'|'chase'|'rail'|'fling'} Active physics engine
      */
     getScrollPhysics() {
-        return normalizeScrollPhysics(storage.getItem('pref:scrollPhysics'));
+        // Default to 'easing' (classic) on c26 / ancient Chrome, 'spring' elsewhere
+        return normalizeScrollPhysics(
+            storage.getItem('pref:scrollPhysics'),
+            platformInfo.isAncientChrome ? 'easing' : 'spring'
+        );
     }
 
     /**
@@ -746,7 +754,10 @@ class ScrollController {
      * @returns {number}
      */
     getHorizontalScrollDuration() {
-        const pref = storage.getItem('pref:scrollSmoothingDuration') || 'smooth';
+        const pref = resolveScrollSmoothingDuration(
+            storage.getItem('pref:scrollSmoothingDuration'),
+            platformInfo.isAncientChrome
+        );
         const isDesktop = platformInfo.isDesktop || platformInfo.isWeb;
         return getHorizontalDurationMs(pref, isDesktop);
     }
@@ -772,7 +783,10 @@ class ScrollController {
 
         // Resolve active scroll mode and duration preference from stored user preferences.
         const scrollMode = isVertical ? this.getVerticalScrollMode() : this.getHorizontalScrollMode();
-        const durationPref = storage.getItem('pref:scrollSmoothingDuration') || 'smooth';
+        const durationPref = resolveScrollSmoothingDuration(
+            storage.getItem('pref:scrollSmoothingDuration'),
+            platformInfo.isAncientChrome
+        );
 
         /* ====================================================================
          * 🚀 INSTANT SCROLL NAVIGATION OVERRIDE
@@ -2319,7 +2333,10 @@ class ScrollController {
                         // 'instant': Immediate position snapping without transition delay
                         // -------------------------------------------------------------
                         const horizontalMode = this.getHorizontalScrollMode();
-                        const durationPref = storage.getItem('pref:scrollSmoothingDuration') || 'smooth';
+                        const durationPref = resolveScrollSmoothingDuration(
+            storage.getItem('pref:scrollSmoothingDuration'),
+            platformInfo.isAncientChrome
+        );
                         const isInstant =
                             options.instantScroll || horizontalMode === 'instant' || durationPref === 'instant';
 
@@ -2431,7 +2448,10 @@ class ScrollController {
                     const targetScroll = elementLeft - containerWidth / 2 + elementWidth / 2;
                     const finalScrollLeft = Math.max(0, targetScroll);
                     const horizontalMode = this.getHorizontalScrollMode();
-                    const durationPref = storage.getItem('pref:scrollSmoothingDuration') || 'smooth';
+                    const durationPref = resolveScrollSmoothingDuration(
+            storage.getItem('pref:scrollSmoothingDuration'),
+            platformInfo.isAncientChrome
+        );
                     const isInstant =
                         options.instantScroll || horizontalMode === 'instant' || durationPref === 'instant';
 

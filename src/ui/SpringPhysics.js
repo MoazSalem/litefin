@@ -434,10 +434,11 @@ export const SCROLL_PHYSICS_ENGINES = ['easing', 'spring', 'chase', 'rail', 'fli
  * Validates a stored scroll physics preference value.
  *
  * @param {string|null|undefined} value - Raw value from storage
+ * @param {'easing'|'spring'|'chase'|'rail'|'fling'} [defaultEngine='spring'] - Fallback
+ *   engine when storage has no valid preference (e.g. 'easing' for c26 / ancient Chrome)
  * @returns {'easing'|'spring'|'chase'|'rail'|'fling'} Resolved engine
- *   ('spring' for null, unknown, or the default physics mode)
  */
-export function normalizeScrollPhysics(value) {
+export function normalizeScrollPhysics(value, defaultEngine = 'spring') {
     /*
      * If an explicit supported engine preference exists in storage, honor it directly.
      * This preserves user selections including classic easing and secondary followers.
@@ -447,8 +448,25 @@ export function normalizeScrollPhysics(value) {
     }
 
     /*
-     * Fresh or unconfigured environments default to critically-damped spring physics
-     * to provide smooth and natural velocity-based scrolling transitions across UI rows.
+     * Unconfigured environments fall back to the caller-supplied default engine
+     * ('spring' on modern/legacy hardware, 'easing' on c26 / ancient Chrome).
      */
-    return 'spring';
+    return SCROLL_PHYSICS_ENGINES.includes(defaultEngine) ? defaultEngine : 'spring';
+}
+
+/**
+ * Resolves the scroll smoothing duration preference with platform-aware fallback.
+ * Hardware with c26 quirks (ancient Chrome / WebKit) defaults to 'instant' to
+ * eliminate frame-by-frame scroll animation overhead.
+ *
+ * @param {string|null|undefined} storedValue - Raw 'pref:scrollSmoothingDuration' value
+ * @param {boolean} [isAncientChrome=false] - True on c26 / Chrome < 32
+ * @returns {string} Resolved duration preset ('instant'|'current'|'smooth'|'slower')
+ */
+export function resolveScrollSmoothingDuration(storedValue, isAncientChrome = false) {
+    if (storedValue) {
+        return storedValue;
+    }
+    // Ancient Chrome / WebKit defaults to instant scrolling; all others default to smooth
+    return isAncientChrome ? 'instant' : 'smooth';
 }

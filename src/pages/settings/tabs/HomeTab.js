@@ -68,7 +68,7 @@ export class HomeTab {
 
     render() {
         const enableRows = storage.getItem('pref:enableCollectionRows') === 'true';
-        const heroEnabled = storage.getItem('pref:heroCarousel') !== 'false';
+        const heroEnabled = layoutManager.isHeroCarouselEnabled();
         const initialFocus = storage.getItem('pref:homeInitialFocus') || 'first-row';
 
         // Options for homepage initial landing focus
@@ -459,7 +459,7 @@ export class HomeTab {
         const heroBtn = rootEl.querySelector('#toggle-hero-carousel');
         if (heroBtn) {
             heroBtn.addEventListener('click', () => {
-                const next = !(storage.getItem('pref:heroCarousel') !== 'false');
+                const next = !layoutManager.isHeroCarouselEnabled();
                 storage.setItem('pref:heroCarousel', next.toString());
                 heroBtn.classList.toggle('active', next);
 

@@ -39,6 +39,7 @@ import {
     railStep,
     flingStep,
     normalizeScrollPhysics,
+    resolveScrollSmoothingDuration,
     SPRING_SUBSTEP_MS,
     SPRING_SETTLE_DISTANCE_PX,
     SPRING_SETTLE_VELOCITY_PX_MS,
@@ -574,7 +575,10 @@ export class TouchHorizontalScroller {
         // preference as everything else ('instant' | 'current' | 'smooth' |
         // 'slower'), scaled up for larger post-fling residuals so big
         // catch-ups still sweep instead of lurching.
-        const pref = storage.getItem('pref:scrollSmoothingDuration') || 'smooth';
+        const pref = resolveScrollSmoothingDuration(
+            storage.getItem('pref:scrollSmoothingDuration'),
+            platformInfo.isAncientChrome
+        );
         const base = getHorizontalDurationMs(pref, platformInfo.isDesktop || platformInfo.isWeb);
         if (base <= 0) {
             // Instant preference: snap onto the card directly.
@@ -836,7 +840,10 @@ export class TouchHorizontalScroller {
      * @private
      */
     _getEngine() {
-        return normalizeScrollPhysics(storage.getItem('pref:scrollPhysics'));
+        return normalizeScrollPhysics(
+            storage.getItem('pref:scrollPhysics'),
+            platformInfo.isAncientChrome ? 'easing' : 'spring'
+        );
     }
 
     /**

@@ -11,6 +11,7 @@
 import { storage } from '../../../utils/StorageService.js';
 import { platformInfo } from '../../../utils/PlatformInfo.js';
 import { layoutManager } from '../../../ui/LayoutManager.js';
+import { normalizeScrollPhysics, resolveScrollSmoothingDuration } from '../../../ui/SpringPhysics.js';
 import { PlayerSettings } from '../../../utils/PlayerSettings.js';
 import { i18n } from '../../../utils/i18n.js';
 import { tizenAdapter } from '../../../tizen/TizenAdapter.js';
@@ -63,14 +64,20 @@ export class PerformanceTab {
         const horizScrollMode = storage.getItem('pref:horizontalScrollMode') || 'native';
         /*
          * Vertical scroll smoothing duration resolution.
-         * Defaults to 'smooth' for fluid navigation speed and duration.
+         * Defaults to 'instant' on c26 / ancient Chrome and 'smooth' elsewhere.
          */
-        const scrollSmoothing = storage.getItem('pref:scrollSmoothingDuration') || 'smooth';
+        const scrollSmoothing = resolveScrollSmoothingDuration(
+            storage.getItem('pref:scrollSmoothingDuration'),
+            platformInfo.isAncientChrome
+        );
         /*
          * Scroll motion physics engine resolution.
-         * Defaults to velocity-based spring dynamics.
+         * Defaults to 'easing' (classic) on c26 / ancient Chrome and 'spring' elsewhere.
          */
-        const scrollPhysics = storage.getItem('pref:scrollPhysics') || 'spring';
+        const scrollPhysics = normalizeScrollPhysics(
+            storage.getItem('pref:scrollPhysics'),
+            platformInfo.isAncientChrome ? 'easing' : 'spring'
+        );
         const scrollAlignment = storage.getItem('pref:verticalScrollAlignment') || 'bottom';
         const libraryPageSize = storage.getItem('pref:libraryPageSize') || 50;
         const queueEpisodeLimit = PlayerSettings.get('playQueueEpisodeLimit') || 50;

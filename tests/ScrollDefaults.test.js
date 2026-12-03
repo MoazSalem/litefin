@@ -14,48 +14,48 @@ import test from 'node:test';
  * ============================================================================
  */
 
-test('ScrollController: default duration resolves to smooth', () => {
+test('ScrollController: default duration resolves to smooth (instant on c26)', () => {
     // Read source code of ScrollController
     const controllerPath = path.resolve('src/ui/ScrollController.js');
     const controllerSource = readFileSync(controllerPath, 'utf8');
 
-    // Verify pref:scrollSmoothingDuration fallback resolves to 'smooth' in getBaseVerticalDuration
+    // Verify pref:scrollSmoothingDuration uses resolveScrollSmoothingDuration with isAncientChrome
     assert.match(
         controllerSource,
-        /storage\.getItem\('pref:scrollSmoothingDuration'\)\s*\|\|\s*'smooth'/,
-        'getBaseVerticalDuration must default scroll smoothing duration to "smooth"'
+        /resolveScrollSmoothingDuration\(\s*storage\.getItem\('pref:scrollSmoothingDuration'\),\s*platformInfo\.isAncientChrome\s*\)/,
+        'ScrollController must resolve scroll smoothing duration via resolveScrollSmoothingDuration'
     );
 });
 
-test('PerformanceTab: dropdown defaults resolve to smooth duration and spring physics', () => {
+test('PerformanceTab: dropdown defaults resolve to smooth/spring (instant/easing on c26)', () => {
     // Read source code of PerformanceTab
     const tabPath = path.resolve('src/pages/settings/tabs/PerformanceTab.js');
     const tabSource = readFileSync(tabPath, 'utf8');
 
-    // Verify scrollSmoothing resolution defaults to 'smooth'
+    // Verify scrollSmoothing uses resolveScrollSmoothingDuration
     assert.match(
         tabSource,
-        /storage\.getItem\('pref:scrollSmoothingDuration'\)\s*\|\|\s*'smooth'/,
-        'PerformanceTab must resolve default scrollSmoothing to "smooth"'
+        /resolveScrollSmoothingDuration\(\s*storage\.getItem\('pref:scrollSmoothingDuration'\),\s*platformInfo\.isAncientChrome\s*\)/,
+        'PerformanceTab must resolve default scrollSmoothing via resolveScrollSmoothingDuration'
     );
 
-    // Verify scrollPhysics resolution defaults to 'spring'
+    // Verify scrollPhysics uses normalizeScrollPhysics with c26 easing fallback
     assert.match(
         tabSource,
-        /storage\.getItem\('pref:scrollPhysics'\)\s*\|\|\s*'spring'/,
-        'PerformanceTab must resolve default scrollPhysics to "spring"'
+        /normalizeScrollPhysics\(\s*storage\.getItem\('pref:scrollPhysics'\),\s*platformInfo\.isAncientChrome\s*\?\s*'easing'\s*:\s*'spring'\s*\)/,
+        'PerformanceTab must resolve default scrollPhysics via normalizeScrollPhysics'
     );
 });
 
-test('SpringPhysics: normalizeScrollPhysics defaults unconfigured values to spring', () => {
+test('SpringPhysics: normalizeScrollPhysics defaults unconfigured values to spring (or caller defaultEngine)', () => {
     // Read source code of SpringPhysics
     const physicsPath = path.resolve('src/ui/SpringPhysics.js');
     const physicsSource = readFileSync(physicsPath, 'utf8');
 
-    // Verify normalizeScrollPhysics return fallback
+    // Verify normalizeScrollPhysics defaults defaultEngine to 'spring'
     assert.match(
         physicsSource,
-        /return\s+'spring';/,
-        'normalizeScrollPhysics must return "spring" as its unconfigured fallback'
+        /export function normalizeScrollPhysics\(value,\s*defaultEngine\s*=\s*'spring'\)/,
+        'normalizeScrollPhysics must default unconfigured values to "spring"'
     );
 });

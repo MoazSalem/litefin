@@ -18,6 +18,7 @@ import { eventBus } from '../core/EventBus.js';
 import { state } from '../core/StateManager.js';
 import { focusManager } from '../ui/FocusManager.js';
 import { imageService } from '../utils/ImageService.js';
+import { platformInfo } from '../utils/PlatformInfo.js';
 
 import FavoriteButton from '../components/FavoriteButton.js';
 import { seerr } from '../api/seerrClient.js';
@@ -1609,8 +1610,10 @@ class DetailsPage extends Page {
                 tag: item.ImageTags.Primary
             });
 
-            // Resolve Poster BlurHash
-            const isBlurHashDisabled = storage.getItem('litefin:disableBlurhash') === 'true';
+            // Resolve Poster BlurHash (defaults to disabled on c26 / ancient Chrome)
+            const blurhashPref = storage.getItem('litefin:disableBlurhash');
+            const isBlurHashDisabled =
+                blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome;
             let posterBlurHash = '';
             if (!isBlurHashDisabled && item.ImageBlurHashes?.Primary) {
                 const keys = Object.keys(item.ImageBlurHashes.Primary);

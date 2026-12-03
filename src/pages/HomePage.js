@@ -1639,7 +1639,7 @@ class HomePage extends Page {
                 // Re-initialize the hero carousel from cached items — no API call needed.
                 // The enableHero preference is re-checked so the user's current setting
                 // is always honoured even after a settings change between navigations.
-                const enableHero = storage.getItem('pref:heroCarousel') !== 'false';
+                const enableHero = layoutManager.isHeroCarouselEnabled();
                 if (enableHero && cache.heroItems && cache.heroItems.length > 0) {
                     this._initHeroCarouselFromItems(cache.heroItems);
                     // Items cached before the plugin system was ready have no ratings yet
@@ -1703,7 +1703,7 @@ class HomePage extends Page {
                 // hero placeholder when its data arrives.
                 // Insert a static placeholder so the hero area is sized correctly
                 // while data loads (no animated shimmer — just dark rectangles).
-                const enableHero = storage.getItem('pref:heroCarousel') !== 'false';
+                const enableHero = layoutManager.isHeroCarouselEnabled();
                 if (enableHero) {
                     this._insertHeroSkeleton();
                     heroPromise = this._loadHeroCarousel().catch((err) => log.error('Hero carousel failed', err));
@@ -3421,7 +3421,7 @@ class HomePage extends Page {
             const topRowId = topRow.getAttribute('data-row-id');
             const topRowConfig = focusManager.getSectionConfig(`home-row-${topRowId}`);
             const hasHero =
-                storage.getItem('pref:heroCarousel') !== 'false' && focusManager.getSectionConfig('home-hero');
+                layoutManager.isHeroCarouselEnabled() && focusManager.getSectionConfig('home-hero');
 
             // Wire the topmost row to navigate Up into the hero section
             if (topRowConfig) {
