@@ -23,6 +23,23 @@
 const MAX_PART = 65534; // .NET AssemblyVersion parts are 16-bit
 
 /**
+ * Parses a single non-negative integer version segment within .NET's 16-bit limit.
+ * Rejects trailing non-digits (unlike parseInt) so malformed versions fail fast.
+ *
+ * @param {string|number} raw - Raw segment value
+ * @returns {number|null} Parsed integer in [0, MAX_PART], or null if invalid
+ */
+function parseVersionPart(raw) {
+    const str = String(raw).trim();
+    if (!/^\d+$/.test(str)) {
+        return null;
+    }
+
+    const num = Number(str);
+    return Number.isInteger(num) && num >= 0 && num <= MAX_PART ? num : null;
+}
+
+/**
  * Resolves the four-part version for a plugin build.
  *
  * @param {string} version - App version from config.xml, e.g. "2.10.20"
@@ -34,27 +51,23 @@ const MAX_PART = 65534; // .NET AssemblyVersion parts are 16-bit
  */
 export function resolvePluginVersion(version, options = {}) {
     const { isBeta = false, tagName = '', buildNumber } = options;
-    const parts = String(version || '')
+    const rawParts = String(version || '')
         .trim()
         .replace(/^v/i, '')
-        .split('.')
-        .map((p) => parseInt(p, 10));
+        .split('.');
+    const parts = rawParts.map(parseVersionPart);
 
-    if (parts.length < 2 || parts.length > 4 || parts.some((p) => !Number.isInteger(p) || p < 0 || p > MAX_PART)) {
+    if (parts.length < 2 || parts.length > 4 || parts.some((p) => p === null)) {
         throw new Error(`Invalid plugin version "${version}"`);
     }
     while (parts.length < 4) parts.push(0);
 
     if (isBeta) {
         const fromTag = /^dev-b(\d+)(?:-|$)/i.exec(String(tagName || ''));
-        const build =
-            buildNumber !== undefined && buildNumber !== null && buildNumber !== ''
-                ? parseInt(buildNumber, 10)
-                : fromTag
-                  ? parseInt(fromTag[1], 10)
-                  : null;
-        if (build !== null) {
-            if (!Number.isInteger(build) || build < 0 || build > MAX_PART) {
+        const hasExplicitBuild = buildNumber !== undefined && buildNumber !== null && buildNumber !== '';
+        if (hasExplicitBuild || fromTag) {
+            const build = parseVersionPart(hasExplicitBuild ? buildNumber : fromTag[1]);
+            if (build === null) {
                 throw new Error(`Invalid plugin build number "${buildNumber ?? tagName}"`);
             }
             parts[3] = build;

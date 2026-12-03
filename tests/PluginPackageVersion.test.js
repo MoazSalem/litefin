@@ -68,9 +68,12 @@ test('resolvePluginVersion: each dev build is newer than the one before, and new
 test('resolvePluginVersion: rejects versions .NET cannot hold', () => {
     assert.throws(() => resolvePluginVersion('2'), /Invalid plugin version/);
     assert.throws(() => resolvePluginVersion('2.10.x'), /Invalid plugin version/);
+    assert.throws(() => resolvePluginVersion('2.10.20-beta.1'), /Invalid plugin version/);
+    assert.throws(() => resolvePluginVersion('2..20'), /Invalid plugin version/);
     assert.throws(() => resolvePluginVersion('2.10.20.1.2'), /Invalid plugin version/);
     assert.throws(() => resolvePluginVersion('2.70000.0'), /Invalid plugin version/);
     assert.throws(() => resolvePluginVersion('2.10.20', { isBeta: true, buildNumber: '70000' }), /build number/);
+    assert.throws(() => resolvePluginVersion('2.10.20', { isBeta: true, buildNumber: '170abc' }), /build number/);
 });
 
 test('package-plugin publishes the assembly, meta.json and the manifest with the same version', () => {

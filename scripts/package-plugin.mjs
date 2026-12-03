@@ -53,8 +53,8 @@ if (fs.existsSync(packageJsonPath)) {
     }
 }
 
-// Calculate 4-part assembly version required by .NET (e.g. 2.0.20 -> 2.0.20.0)
-const assemblyVersion = version.split('.').length === 3 ? `${version}.0` : version;
+// Base 4-part version stamped into Litefin.Web.csproj (dotnet publish overrides with pluginVersion)
+const baseAssemblyVersion = resolvePluginVersion(version);
 
 // Ensure server-plugin/Litefin.Web.csproj reflects the active version
 const csprojPath = path.join(rootDir, 'server-plugin', 'Litefin.Web.csproj');
@@ -62,8 +62,8 @@ if (fs.existsSync(csprojPath)) {
     const csprojContent = fs.readFileSync(csprojPath, 'utf8');
     const updatedCsproj = csprojContent
         .replace(/<Version>[^<]+<\/Version>/, `<Version>${version}</Version>`)
-        .replace(/<AssemblyVersion>[^<]+<\/AssemblyVersion>/, `<AssemblyVersion>${assemblyVersion}</AssemblyVersion>`)
-        .replace(/<FileVersion>[^<]+<\/FileVersion>/, `<FileVersion>${assemblyVersion}</FileVersion>`);
+        .replace(/<AssemblyVersion>[^<]+<\/AssemblyVersion>/, `<AssemblyVersion>${baseAssemblyVersion}</AssemblyVersion>`)
+        .replace(/<FileVersion>[^<]+<\/FileVersion>/, `<FileVersion>${baseAssemblyVersion}</FileVersion>`);
     if (updatedCsproj !== csprojContent) {
         fs.writeFileSync(csprojPath, updatedCsproj, 'utf8');
     }
