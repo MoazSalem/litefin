@@ -211,6 +211,12 @@ class JellyfinHelperClient {
             };
         } catch (err) {
             if (err?.status === 403) {
+                const msg = String(err?.message || '').toLowerCase();
+                // Only treat 403 as "Trakt disabled" when Discovery itself is enabled;
+                // if Discovery user access is disabled globally, propagate the 403.
+                if (msg.includes('user access is disabled')) {
+                    throw err;
+                }
                 return { linked: false, result: null, disabled: true };
             }
             throw err;
@@ -231,6 +237,10 @@ class JellyfinHelperClient {
             };
         } catch (err) {
             if (err?.status === 403) {
+                const msg = String(err?.message || '').toLowerCase();
+                if (msg.includes('user access is disabled')) {
+                    throw err;
+                }
                 return { result: null, disabled: true };
             }
             throw err;

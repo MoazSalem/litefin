@@ -40,6 +40,7 @@ class JellyfinHelperDiscoveryPage extends Page {
         this._isAsyncPage = true;
         this._activeTab = 'for-you';
         this._traktDisabled = false;
+        this._discoveryDisabled = false;
 
         // Per-tab cached payloads: { result, linked?, error? }
         this._tabState = new Map();
@@ -159,6 +160,7 @@ class JellyfinHelperDiscoveryPage extends Page {
     }
 
     async _switchTab(tabId) {
+        if (this._discoveryDisabled) return;
         this._activeTab = tabId;
 
         const buttons = this.el.querySelectorAll('.jfh-tab-btn');
@@ -207,12 +209,21 @@ class JellyfinHelperDiscoveryPage extends Page {
             log.warn(`Failed to load JellyfinHelper tab '${tabId}'`, err);
             if (!this._isDestroyed && bodyEl) {
                 const isForbidden = err?.status === 403;
+                if (isForbidden) {
+                    // Hide tab bar when Discovery access is disabled so user cannot trigger repeated 403s
+                    this._discoveryDisabled = true;
+                    const tabsEl = this.$('#jfh-tabs');
+                    if (tabsEl) tabsEl.style.display = 'none';
+                    focusManager.unregister('jfh-tabs');
+                }
                 this._renderStateMessage(
                     bodyEl,
                     isForbidden
                         ? i18n.t('JellyfinHelperAccessDisabledTitle') || 'Discovery Disabled'
                         : i18n.t('JellyfinHelperLoadErrorTitle') || 'Unable to Load Recommendations',
-                    err?.message || i18n.t('JellyfinHelperLoadErrorDesc') || 'Please try again later.'
+                    isForbidden
+                        ? `${err?.message || 'Discovery user access is disabled by the administrator.'} Enable user Discovery access in Jellyfin Helper plugin settings.`
+                        : err?.message || i18n.t('JellyfinHelperLoadErrorDesc') || 'Please try again later.'
                 );
             }
         } finally {
