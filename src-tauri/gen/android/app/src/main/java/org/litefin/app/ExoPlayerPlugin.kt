@@ -964,8 +964,25 @@ class ExoPlayerPlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  // Map ISO 639-2/B bibliographic codes (common in MKV/FFmpeg) to ISO 639-2/T
+  // so they match Media3's normalized BCP-47 / ISO 639-2/T language tags.
+  private val iso639BToT = mapOf(
+    "alb" to "sqi", "arm" to "hye", "baq" to "eus", "bur" to "mya",
+    "chi" to "zho", "cze" to "ces", "dut" to "nld", "fre" to "fra",
+    "geo" to "kat", "ger" to "deu", "gre" to "ell", "ice" to "isl",
+    "mac" to "mkd", "mao" to "mri", "may" to "msa", "per" to "fas",
+    "rum" to "ron", "slo" to "slk", "tib" to "bod", "wel" to "cym"
+  )
+
   private fun languageCode(value: String): String {
-    val locale = Locale.forLanguageTag(value.replace('_', '-'))
+    val trimmed = value.trim().replace('_', '-')
+    if (trimmed.isEmpty()) return "und"
+    // Normalize the primary language subtag if it uses an ISO 639-2/B code
+    val parts = trimmed.split('-', limit = 2)
+    val primary = parts[0].lowercase(Locale.ROOT)
+    val mapped = iso639BToT[primary] ?: primary
+    val tag = if (parts.size > 1) "$mapped-${parts[1]}" else mapped
+    val locale = Locale.forLanguageTag(tag)
     return runCatching { locale.getISO3Language() }.getOrDefault(locale.language)
       .ifEmpty { "und" }
   }
