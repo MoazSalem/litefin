@@ -1034,6 +1034,8 @@ class ExoPlayerPlugin(private val activity: Activity) : Plugin(activity) {
         stopProgressHeartbeat()
         // Tear down native MediaSession connection to OS media services
         releaseMediaSession()
+        // Clear any pending or active native text track selection before releasing the player
+        resetTextTrack()
         player?.release()
         player = null
         trackSelector = null
@@ -1346,6 +1348,8 @@ class ExoPlayerPlugin(private val activity: Activity) : Plugin(activity) {
       activity.runOnUiThread {
         stopProgressHeartbeat()
         releaseMediaSession()
+        // Clear any pending or active native text track selection before releasing the player
+        resetTextTrack()
         player?.release()
         player = null
         trackSelector = null
