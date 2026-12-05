@@ -102,10 +102,10 @@ const WARMUP_MAX_MS = 8000;
 // 50 Hz while Chromium renders on a 60 Hz clock: 1 in 6 frames never reaches the
 // screen, so every scroll and focus animation judders. Playing any 60 Hz-family
 // video (24/30/60 fps, or the packaged 15 fps warmup clip) switches the display
-// back to 60 Hz until the next 25/50 fps video or cold boot. No Tizen or Samsung
-// API sets the refresh rate, so the clip plays briefly in a hidden <video> once
-// the first screen is up and after every playback (measured on a QN90D, Tizen 9:
-// 50.0 -> 60.0 presented fps).
+// back to 60 Hz until the next 25/50 fps video, cold boot or standby. No Tizen or
+// Samsung API sets the refresh rate, so the clip plays briefly in a hidden <video>
+// once the first screen is up, after every playback and after a resume (measured
+// on a QN90D, Tizen 9: 50.0 -> 60.0 presented fps).
 const FRAME_RATE_CLIP_DELAY_MS = 1500;
 const FRAME_RATE_CLIP_PLAY_MS = 600;
 const FRAME_RATE_CLIP_MAX_MS = 8000;
@@ -136,6 +136,7 @@ class TizenAdapter {
         this._frameRateClip = null;
         this._frameRateTimerId = null;
         this._frameRatePending = true;
+        this._frameRateResume = false;
 
         // Detect Tizen environment
         this._detectPlatform();
@@ -209,6 +210,18 @@ class TizenAdapter {
 
         // Keep the display at 60 Hz: after the first screen and after playback
         eventBus.on('router:navigate', ({ path } = {}) => this._onNavigateForFrameRate(path));
+        // Standby or another app can hand the screen back at 50 Hz while Litefin
+        // keeps running (QN90D: 60 -> 50 Hz after standby), so a resume counts as
+        // a first screen too.
+        eventBus.on('app:hidden', () => {
+            this._frameRateResume = true;
+        });
+        eventBus.on('app:visible', () => {
+            if (!this._frameRateResume) return;
+            this._frameRateResume = false;
+            this._frameRatePending = true;
+            this._onNavigateForFrameRate(((window.location && window.location.hash) || '').replace(/^#/, ''));
+        });
 
         log.info('TizenAdapter initialized');
     }
