@@ -1542,6 +1542,8 @@ class LibraryPage extends Page {
         this.$('#library-tabs')?.removeEventListener('click', this._onTabClick);
         this.$('#alpha-picker')?.removeEventListener('click', this._onAlphaClick);
 
+        this._cancelFastScroll();
+
         // Clean up the merged grid evaluation listeners
         if (this._onGridFocusChanged) {
             eventBus.off('focus:changed', this._onGridFocusChanged);
@@ -3873,6 +3875,7 @@ class LibraryPage extends Page {
             // Direct D-pad focus takes precedence over manual scroll tracking
             this._isManualScroll = false;
             this._lastFocusTime = Date.now();
+            this._noteGridPress();
 
             this._gridFocusElement = element;
             this._pendingFocusEval = true;
@@ -4649,6 +4652,86 @@ class LibraryPage extends Page {
                 });
             }
         }
+    }
+
+    /**
+     * Fast scrolling (a held button, or presses as quick as one): rows pass by faster
+     * than their posters can load and appear, and that image work is most of the
+     * dropped frames (Samsung Tizen 9 TV, holding Down in a 195-film grid: 16-17%
+     * repeated frames with images, 6% without). While presses come this fast no image
+     * starts loading and the cards keep a plain placeholder; once they stop, the rows
+     * are loaded nearest to the focus first, one row per frame.
+     * @private
+     */
+    _noteGridPress() {
+        const FAST_PRESS_MS = 250;
+        const now = performance.now();
+        const fast = this._lastGridPressAt !== undefined && now - this._lastGridPressAt < FAST_PRESS_MS;
+        this._lastGridPressAt = now;
+        if (!fast && !this._fastScroll) return;
+
+        this._fastScroll = true;
+        // Expires by itself, so a page left mid-scroll never blocks images elsewhere
+        lazyLoader.holdLoadsUntil = now + FAST_PRESS_MS + 600;
+        if (this._fastLoadFrame) {
+            cancelAnimationFrame(this._fastLoadFrame);
+            this._fastLoadFrame = null;
+        }
+        clearTimeout(this._fastScrollTimer);
+        this._fastScrollTimer = setTimeout(() => {
+            this._fastScrollTimer = null;
+            this._cancelFastScrollIdle = scrollController.whenIdle(() => {
+                this._cancelFastScrollIdle = null;
+                this._loadAfterFastScroll();
+            });
+        }, FAST_PRESS_MS);
+    }
+
+    /** @private */
+    _loadAfterFastScroll() {
+        this._fastScroll = false;
+        lazyLoader.holdLoadsUntil = 0;
+        const grid = this.$('#library-grid');
+        if (!grid || this._suspended || this._isDestroyed) return;
+
+        const rows = Array.from(grid.querySelectorAll('.virtual-grid-row'));
+        const focused = focusManager.getFocused();
+        const focusRow = focused && grid.contains(focused) ? focused.closest('.virtual-grid-row') : null;
+        const center = Math.max(0, rows.indexOf(focusRow));
+        // Focus row first, then alternately below and above it
+        const order = rows
+            .map((row, i) => ({ row, d: i >= center ? (i - center) * 2 : (center - i) * 2 + 1 }))
+            .sort((a, b) => a.d - b.d)
+            .map((o) => o.row);
+
+        const step = () => {
+            this._fastLoadFrame = null;
+            if (this._fastScroll || this._suspended || this._isDestroyed) return;
+            const row = order.shift();
+            if (!row) return;
+            if (row.isConnected) {
+                const imgs = row.querySelectorAll('img[data-src]');
+                for (let i = 0; i < imgs.length; i++) lazyLoader.forceLoad(imgs[i]);
+            }
+            if (order.length) this._fastLoadFrame = requestAnimationFrame(step);
+        };
+        step();
+    }
+
+    /** @private */
+    _cancelFastScroll() {
+        clearTimeout(this._fastScrollTimer);
+        this._fastScrollTimer = null;
+        if (this._cancelFastScrollIdle) {
+            this._cancelFastScrollIdle();
+            this._cancelFastScrollIdle = null;
+        }
+        if (this._fastLoadFrame) {
+            cancelAnimationFrame(this._fastLoadFrame);
+            this._fastLoadFrame = null;
+        }
+        if (this._fastScroll) lazyLoader.holdLoadsUntil = 0;
+        this._fastScroll = false;
     }
 
     /**
