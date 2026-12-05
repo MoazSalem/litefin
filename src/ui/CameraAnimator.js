@@ -51,6 +51,8 @@ export class CameraChannel {
         this.startTime = null; // timeline ms once the compositor started the glide
         this.predictedStart = 0;
         this.onFinish = null;
+        this.keyframes = null; // of the current (or last) glide, for adopt()
+        this.timing = null;
         // Owner-defined extras (engine parameters for velocity-continuous retargets)
         this.meta = null;
     }
@@ -89,6 +91,24 @@ export class CameraChannel {
         const f = idx - i;
         const x = i + 1 < this.xs.length ? this.xs[i] + (this.xs[i + 1] - this.xs[i]) * f : this.xs[i];
         return { x, v: this.vs[i] || 0, index: i };
+    }
+
+    /**
+     * Let an element join the glide in flight, in step with the others (for an
+     * element that only got a box mid-glide). No-op when idle.
+     * @param {HTMLElement} el
+     */
+    adopt(el) {
+        const lead = this.animations[0];
+        if (!lead || !this.keyframes) return;
+        try {
+            const anim = el.animate(this.keyframes, this.timing);
+            if (lead.startTime !== null) anim.startTime = lead.startTime;
+            else anim.currentTime = lead.currentTime;
+            this.animations.push(anim);
+        } catch (_) {
+            // Detached or unsupported element: it simply jumps
+        }
     }
 
     /** Stop immediately; elements fall back to their static transform. */
@@ -159,6 +179,8 @@ class CameraAnimator {
         const keyframes = new Array(xs.length);
         for (let i = 0; i < xs.length; i++) keyframes[i] = { transform: toTransform(xs[i]) };
         const timing = { duration: (xs.length - 1) * CAMERA_FRAME_MS, easing: 'linear', fill: 'none' };
+        channel.keyframes = keyframes;
+        channel.timing = timing;
         const anims = [];
         for (let i = 0; i < elements.length; i++) {
             try {

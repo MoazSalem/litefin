@@ -330,6 +330,7 @@ class ScrollController {
         this._vCamera = new CameraChannel();
         this._vCamera.container = null;
         this._vCamera.scrollTarget = 0;
+        this._boxlessObserver = null; // boxless children of the vertical glide (_watchBoxlessLayers)
         this._hCameras = new WeakMap();
         this._hCamerasActive = new Set();
         this._applyVerticalScrollMode(this.getVerticalScrollMode());
@@ -1106,12 +1107,25 @@ class ScrollController {
         const { xs, vs } = this._cameraTrajectory(ch, running, cur, target, dur, 'vertical');
         this._pauseImagePrewarm();
         const layers = [];
+        const boxless = [];
+        const canWatchBoxless = typeof ResizeObserver === 'function';
         for (let i = 0; i < container.children.length; i++) {
             const child = container.children[i];
             // Hidden children have nothing to move (the page error box is display:none
             // in CSS until Page.showError sets an inline display)
             if (child.style.display === 'none') continue;
             if (child.classList.contains('page-error') && child.style.display !== 'block') continue;
+            // Children without a box (e.g. the empty Details sections) have nothing to move
+            // either, and a transform animation on them cannot run on the compositor: it
+            // ticks on the main thread every frame. They join the glide if they get a box.
+            if (
+                canWatchBoxless &&
+                child.getClientRects().length === 0 &&
+                getComputedStyle(child).display !== 'contents'
+            ) {
+                boxless.push(child);
+                continue;
+            }
             layers.push(child);
         }
         cameraAnimator.glide(
@@ -1120,8 +1134,44 @@ class ScrollController {
             xs,
             vs,
             (x) => `translate3d(0px, ${target - x}px, 0px)`,
-            () => this._checkScrollFinished()
+            () => {
+                this._watchBoxlessLayers(ch, []);
+                this._checkScrollFinished();
+            }
         );
+        this._watchBoxlessLayers(ch, boxless);
+    }
+
+    /**
+     * Children skipped by a vertical glide because they had no box join it as soon as
+     * they get one (a Details section revealed while the page is gliding), before it
+     * is painted, so they never show at their final position ahead of the rest.
+     *
+     * @param {CameraChannel} ch
+     * @param {HTMLElement[]} boxless
+     * @private
+     */
+    _watchBoxlessLayers(ch, boxless) {
+        if (this._boxlessObserver) {
+            this._boxlessObserver.disconnect();
+            this._boxlessObserver = null;
+        }
+        if (!boxless.length || !ch.active) return;
+        const observer = new ResizeObserver((entries) => {
+            if (!ch.active) {
+                observer.disconnect();
+                if (this._boxlessObserver === observer) this._boxlessObserver = null;
+                return;
+            }
+            for (let i = 0; i < entries.length; i++) {
+                const el = entries[i].target;
+                if (el.getClientRects().length === 0) continue;
+                observer.unobserve(el);
+                ch.adopt(el);
+            }
+        });
+        for (let i = 0; i < boxless.length; i++) observer.observe(boxless[i]);
+        this._boxlessObserver = observer;
     }
 
     /**
