@@ -4493,6 +4493,20 @@ class LibraryPage extends Page {
         // Detect large jumps (e.g. alphabet letter jump or fast page scroll)
         // If the jump delta exceeds half the pool, perform an O(N) full re-index
         if (Math.abs(idealStartRow - startRow) >= Math.floor(poolRows / 2)) {
+            // Rebuilding the rows destroys the focused card; remember its item so focus
+            // can stay on it (it fell back to the first card, rows above, after a batch load)
+            let keepFocusIndex = -1;
+            const focused = focusManager.getFocused();
+            if (focused && grid.contains(focused)) {
+                const before = grid.querySelectorAll('.media-card');
+                for (let i = 0; i < before.length; i++) {
+                    if (before[i] === focused) {
+                        keepFocusIndex = this.state.gridWindowStart + i;
+                        break;
+                    }
+                }
+            }
+
             const rowsArray = Array.from(rowNodes);
             for (let i = 0; i < rowsArray.length; i++) {
                 const targetRowIndex = idealStartRow + i;
@@ -4518,6 +4532,10 @@ class LibraryPage extends Page {
             this._loadVisibleGridRows(grid, currentRow, totalRows);
             // Restore focus/navigation state immediately across the re-indexed grid
             focusManager.invalidateCache('library-grid');
+            if (keepFocusIndex >= this.state.gridWindowStart && keepFocusIndex < this.state.gridWindowEnd) {
+                const card = grid.querySelectorAll('.media-card')[keepFocusIndex - this.state.gridWindowStart];
+                if (card) focusManager.focusElement(card, { skipScroll: true });
+            }
             // Schedule speculative lookahead image pre-warm after the navigation frame settles
             this._schedulePreWarm(this._currentEndRow + 1, 1);
             return;
@@ -5708,23 +5726,11 @@ class LibraryPage extends Page {
         if (this.state._hasMoreInfinite === false) return;
         if (this.state.totalRecordCount > 0 && this.state.items.length >= this.state.totalRecordCount) return;
 
-        // If viewport is running an active scroll animation and this is a background prefetch,
-        // defer the fetch until scrolling settles to keep compositor frame rates steady at 60fps.
-        if (
-            silent &&
-            (scrollController.isVerticalAnimating ||
-                (window.__scrollController && window.__scrollController.isAnimating))
-        ) {
-            const onScrollFinish = () => {
-                eventBus.off('scroll:finished', onScrollFinish);
-                if (!this._isDestroyed && !this._suspended && !this._isLoadingMore) {
-                    this._loadNextInfiniteBatch(true);
-                }
-            };
-            eventBus.on('scroll:finished', onScrollFinish);
-            return;
-        }
-
+        // No waiting for the scroll to settle: callers ask for the next batch when focus
+        // is within a few rows of the loaded end, and with fast presses the glides chain,
+        // so a wait for scroll:finished started the fetch only once the user hit the end
+        // and stopped (TV: 2.5 s stuck on the last loaded row). The far-ahead background
+        // prefetch (_scheduleLibraryIdlePrefetch) still waits for idle by itself.
         this._isLoadingMore = true;
 
         // Only display visible loading indicator when the user explicitly reaches the edge
