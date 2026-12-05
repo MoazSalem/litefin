@@ -4689,7 +4689,12 @@ class LibraryPage extends Page {
      * @private
      */
     _noteGridPress() {
-        const FAST_PRESS_MS = 250;
+        const FAST_PRESS_MS = 400;
+        // Stopped = no press for this long. Longer than FAST_PRESS_MS: tapping is not even,
+        // and one slower tap ended fast mode mid-scroll and loaded a screen of images while
+        // the presses went on (Samsung Tizen 9, Films, taps 180-290 ms apart: 35 image
+        // requests during the taps -> 0; taps 280-360 ms apart: 11-15% -> 5-7% repeated frames).
+        const STOPPED_MS = 550;
         const now = performance.now();
         const fast = this._lastGridPressAt !== undefined && now - this._lastGridPressAt < FAST_PRESS_MS;
         this._lastGridPressAt = now;
@@ -4697,7 +4702,7 @@ class LibraryPage extends Page {
 
         this._fastScroll = true;
         // Expires by itself, so a page left mid-scroll never blocks images elsewhere
-        lazyLoader.holdLoadsUntil = now + FAST_PRESS_MS + 600;
+        lazyLoader.holdLoadsUntil = now + STOPPED_MS + 600;
         if (this._fastLoadFrame) {
             cancelAnimationFrame(this._fastLoadFrame);
             this._fastLoadFrame = null;
@@ -4709,7 +4714,7 @@ class LibraryPage extends Page {
                 this._cancelFastScrollIdle = null;
                 this._loadAfterFastScroll();
             });
-        }, FAST_PRESS_MS);
+        }, STOPPED_MS);
     }
 
     /** @private */
