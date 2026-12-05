@@ -4108,24 +4108,20 @@ class LibraryPage extends Page {
 
         this._applyUltraLegacyCardWidths(newCards);
 
-        // Skip lazy loading when in direct/paginated mode (< 60 items)
-        const skipLazy = !this.state.isInfinite && this.state.limit < 60;
-
         /*
          * Iterate through all newly inserted card elements and connect them
          * to the lightweight observers without blocking critical navigation.
+         * Grid images are not given to the IntersectionObserver: the grid loads the
+         * rows around the focus or scroll position itself (_loadVisibleGridRows,
+         * _loadAfterFastScroll), and an observer on every pooled image recomputed
+         * its intersections on every frame of a glide (Samsung Tizen 9: ~1.3 ms per frame).
          */
         for (let i = 0; i < newCards.length; i++) {
             const card = newCards[i];
             const img = card.querySelector('img[data-src]');
-            if (img) {
-                if (eagerLoad) {
-                    // Eagerly force-load initial visible cards on initial render
-                    lazyLoader.forceLoad(img, true);
-                } else if (!skipLazy && lazyLoader && lazyLoader.observer) {
-                    // Observe through IntersectionObserver for smooth lookahead loading
-                    lazyLoader.observer.observe(img);
-                }
+            if (img && eagerLoad) {
+                // Eagerly force-load initial visible cards on initial render
+                lazyLoader.forceLoad(img, true);
             }
             // Register shimmer skeleton with pause observer to conserve TV GPU layers
             const shimmer = card.querySelector('.card-image.skeleton-shimmer');
@@ -4735,7 +4731,7 @@ class LibraryPage extends Page {
     }
 
     /**
-     * Loads any unloaded images in the active viewport window [currentRow .. currentRow + 3].
+     * Loads any unloaded images in the active viewport window [currentRow - 1 .. currentRow + 3].
      * Ensures rows entering from below load reliably on legacy TV engines where
      * IntersectionObserver cannot track overflow-scrolled virtual tracks.
      *
@@ -4746,7 +4742,7 @@ class LibraryPage extends Page {
      */
     _loadVisibleGridRows(grid, currentRow, totalRows) {
         const visibleBottomRow = Math.min(totalRows - 1, currentRow + 3);
-        for (let r = Math.max(0, currentRow); r <= visibleBottomRow; r++) {
+        for (let r = Math.max(0, currentRow - 1); r <= visibleBottomRow; r++) {
             const rowEl = grid.querySelector(`.virtual-grid-row[data-row-index="${r}"]`);
             if (!rowEl || rowEl.dataset.skeleton === 'true') continue;
 
@@ -5494,14 +5490,10 @@ class LibraryPage extends Page {
         // Eagerly force-load posters for visible and upcoming cards (target row + forward buffer)
         // so media appears instantly without waiting on IntersectionObserver
         const visibleEnd = Math.min(allCards.length, Math.max(0, cardDomIndex) + columns * 4);
-        for (let i = Math.max(0, cardDomIndex); i < visibleEnd; i++) {
+        for (let i = Math.max(0, cardDomIndex - columns); i < visibleEnd; i++) {
             const img = allCards[i].querySelector('img[data-src]');
             if (img) lazyLoader.forceLoad(img);
         }
-        if (this.state.isInfinite || this.state.limit >= 60) {
-            lazyLoader.observe(grid);
-        }
-
         // Resolve target card either by computed index offset or unique item identifier
         let targetCard =
             cardDomIndex >= 0 && cardDomIndex < allCards.length
