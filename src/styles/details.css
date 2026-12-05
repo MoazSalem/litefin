@@ -2495,3 +2495,21 @@ html[dir="rtl"][data-layout-quirks="c26"] .episode-row-rating svg {
     font-size: 0.85rem;
     margin: 0.3rem 0;
 }
+
+/* Rows of a details page that are far off screen are skipped by the browser (no paint,
+   no layers), like the Home rows: on a Samsung Tizen 9 TV, repeated frames while moving
+   through a season's episode list went from 11-14% to 6-9%, and through a series page
+   from 9-13% to 6-9%. Episode rows have a fixed height; a section keeps its last real
+   height, and one never drawn uses the poster row height until it comes near the screen.
+   Mobile layouts give episode rows an automatic height, so this is for TVs only. */
+@supports (content-visibility: hidden) {
+    html[data-device-type="tv"]:not([data-litefin-scaled]):not([data-litefin-portrait]) .episode-list-container > .episode-row {
+        content-visibility: auto;
+        contain-intrinsic-size: auto 250px;
+    }
+
+    html[data-device-type="tv"] .details-content section.media-row {
+        content-visibility: auto;
+        contain-intrinsic-size: auto 511px;
+    }
+}
