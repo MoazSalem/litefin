@@ -1546,6 +1546,11 @@ class LibraryPage extends Page {
         this.$('#alpha-picker')?.removeEventListener('click', this._onAlphaClick);
 
         this._cancelFastScroll();
+        if (this._cancelDeferredRowLoad) {
+            this._cancelDeferredRowLoad();
+            this._cancelDeferredRowLoad = null;
+        }
+        this._deferredRowLoad = null;
 
         // Clean up the merged grid evaluation listeners
         if (this._onGridFocusChanged) {
@@ -4766,7 +4771,27 @@ class LibraryPage extends Page {
      */
     _loadVisibleGridRows(grid, currentRow, totalRows) {
         const visibleBottomRow = Math.min(totalRows - 1, currentRow + 3);
-        for (let r = Math.max(0, currentRow - 1); r <= visibleBottomRow; r++) {
+        // While the camera glides, only the rows that can be on screen load now; the rows
+        // below wait until the glide ends (still off screen then, so nothing visible
+        // changes). An image that arrived mid-glide was decoded, rasterized and uploaded
+        // while the screen moved (Samsung Tizen 9, Films, posters already in the memory
+        // cache: 12 single presses 47 -> 5 repeated frames).
+        let lastRow = visibleBottomRow;
+        if (scrollController.isAnimating) {
+            lastRow = Math.min(visibleBottomRow, currentRow + 1);
+            this._deferredRowLoad = { grid, currentRow, totalRows };
+            if (!this._cancelDeferredRowLoad) {
+                this._cancelDeferredRowLoad = scrollController.whenIdle(() => {
+                    this._cancelDeferredRowLoad = null;
+                    const pending = this._deferredRowLoad;
+                    this._deferredRowLoad = null;
+                    if (pending && !this._isDestroyed && pending.grid.isConnected) {
+                        this._loadVisibleGridRows(pending.grid, pending.currentRow, pending.totalRows);
+                    }
+                });
+            }
+        }
+        for (let r = Math.max(0, currentRow - 1); r <= lastRow; r++) {
             const rowEl = grid.querySelector(`.virtual-grid-row[data-row-index="${r}"]`);
             if (!rowEl || rowEl.dataset.skeleton === 'true') continue;
 
