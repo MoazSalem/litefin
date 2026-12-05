@@ -6131,10 +6131,47 @@ class LibraryPage extends Page {
             // Run pre-warm on the next idle animation frame
             requestAnimationFrame(() => {
                 if (!this._isDestroyed) {
-                    this._preWarmUpcomingRows(targetRow, rowCount);
+                    const [fromRow, rows, keep] = this._posterPrefetchRange(targetRow, rowCount);
+                    this._preWarmUpcomingRows(fromRow, rows, keep);
                 }
             });
         }, 150);
+    }
+
+    /**
+     * Rows whose posters to pre-load (setting "Pre-load library posters", on by default).
+     * A fixed page size pre-loads the whole page (150 items at most) once; infinite scroll
+     * keeps the posters of the next 100 items ready and adds another 100 when the focus
+     * gets within 50 items of the end. These posters are kept in memory until the page is
+     * left, so the grid gets them from the memory cache like a library visited before.
+     * The image cache only loads them while nothing scrolls. With the setting off, only
+     * the row after the rendered rows is pre-loaded (as before).
+     * @param {number} targetRow - First row after the rendered rows
+     * @param {number} rowCount - Rows the caller asked for
+     * @returns {Array} [fromRow, rowCount, keep]
+     * @private
+     */
+    _posterPrefetchRange(targetRow, rowCount) {
+        const items = this.state.items;
+        const columns = this.state._gridColumns;
+        if (storage.getItem('pref:libraryPosterPrefetch') === 'false' || !items || !items.length || !columns) {
+            return [targetRow, rowCount, false];
+        }
+        if (this._posterPrefetchItems !== items) {
+            this._posterPrefetchItems = items;
+            this._posterPrefetchEnd = 0;
+        }
+        if (!this.state.isInfinite) {
+            if (this._posterPrefetchEnd) return [targetRow, rowCount, false];
+            this._posterPrefetchEnd = items.length;
+            return [0, Math.ceil(items.length / columns), true];
+        }
+        const BATCH = 100;
+        const fromRow = Math.max(0, targetRow);
+        const from = fromRow * columns;
+        if (this._posterPrefetchEnd - from >= BATCH / 2) return [targetRow, rowCount, false];
+        this._posterPrefetchEnd = Math.min(items.length, Math.max(this._posterPrefetchEnd, from) + BATCH);
+        return [fromRow, Math.ceil(this._posterPrefetchEnd / columns) - fromRow, true];
     }
 
     /**
@@ -6151,9 +6188,10 @@ class LibraryPage extends Page {
      *
      * @param {number} targetRow - The starting row index to pre-warm
      * @param {number} [rowCount=1] - Number of forward rows to pre-warm (defaults to 1)
+     * @param {boolean} [keep=false] - Keep the pre-loaded images in memory (see ImageCache)
      * =========================================================================
      */
-    _preWarmUpcomingRows(targetRow, rowCount = 1) {
+    _preWarmUpcomingRows(targetRow, rowCount = 1, keep = false) {
         if (!imageCache || this._isDestroyed) return;
         const items = this.state.items;
         const columns = this.state._gridColumns;
@@ -6194,7 +6232,7 @@ class LibraryPage extends Page {
         }
 
         if (urls.length > 0) {
-            imageCache.preload(urls);
+            imageCache.preload(urls, { keep });
         }
     }
 

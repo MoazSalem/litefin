@@ -223,6 +223,11 @@ ${avplayBootWarmupSetting}
                 </div>
 
                 <div class="setting-item">
+                    <div class="setting-label"><span class="setting-name" data-i18n="LabelLibraryPosterPrefetch">${i18n.t('LabelLibraryPosterPrefetch') || 'Pre-load Library Posters'}</span><span class="setting-description" data-i18n="LibraryPosterPrefetchDescription">${i18n.t('LibraryPosterPrefetchDescription') || 'Loads the posters of the whole page (or the next 100 in infinite scroll) while idle, for smoother scrolling.'}</span></div>
+                    <div class="setting-control"><button class="toggle-switch ${storage.getItem('pref:libraryPosterPrefetch') !== 'false' ? 'active' : ''}" id="toggle-library-poster-prefetch" tabindex="0"></button></div>
+                </div>
+
+                <div class="setting-item">
                     <div class="setting-label"><span class="setting-name" data-i18n="LabelPlayQueueEpisodeLimit">${i18n.t('LabelPlayQueueEpisodeLimit') || 'Episode Queue Window Size'}</span><span class="setting-description" data-i18n="PlayQueueEpisodeLimitDescription">${i18n.t('PlayQueueEpisodeLimitDescription') || 'Number of episodes to load into queue around active item.'}</span></div>
                     <div class="setting-control">${this._renderDropdown(
                         'play-queue-episode-limit-select',
@@ -406,6 +411,17 @@ ${avplayBootWarmupSetting}
                 storage.setItem('pref:alphaPickerScrollMode', String(nextState));
                 alphaPickerToggle.classList.toggle('active', nextState);
                 log.info(`Alpha picker quick jump preference set to: ${nextState}`);
+            });
+        }
+
+        // Toggle Pre-load Library Posters
+        const posterPrefetchToggle = root.querySelector('#toggle-library-poster-prefetch');
+        if (posterPrefetchToggle) {
+            this._addListener(posterPrefetchToggle, 'click', () => {
+                const nextState = storage.getItem('pref:libraryPosterPrefetch') === 'false';
+                storage.setItem('pref:libraryPosterPrefetch', String(nextState));
+                posterPrefetchToggle.classList.toggle('active', nextState);
+                log.info(`Library poster pre-load preference set to: ${nextState}`);
             });
         }
 
