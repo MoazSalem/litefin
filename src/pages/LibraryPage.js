@@ -41,6 +41,9 @@ import {
 
 const log = logger.create('Library');
 
+// _gridScrollTop marker: a scroll happened, read the position when it is needed
+const GRID_SCROLL_READ_LATER = -1;
+
 class LibraryPage extends Page {
     constructor() {
         super();
@@ -3894,9 +3897,10 @@ class LibraryPage extends Page {
             }
             this._lastGridScrollTop = 0;
             this._onGridScroll = () => {
-                // Determine current scroll position from container or window (for TV webOS pointer/wheel scrolling)
-                this._gridScrollTop =
-                    scrollContainer.scrollTop || window.pageYOffset || document.documentElement.scrollTop || 0;
+                // The position is read in _evaluateGrid, and only when no D-pad focus drives the
+                // grid: reading scrollTop here forced a style + layout pass on every press
+                // (Samsung Tizen 9: 3-6 ms per press in Films) that the focus path then ignored.
+                this._gridScrollTop = GRID_SCROLL_READ_LATER;
                 this._pendingScrollEval = true;
                 this._scheduleGridEval();
             };
@@ -4358,7 +4362,10 @@ class LibraryPage extends Page {
                 return;
             }
 
-            const scrollTop = this._gridScrollTop;
+            const scrollTop =
+                this._gridScrollTop === GRID_SCROLL_READ_LATER
+                    ? scrollContainer.scrollTop || window.pageYOffset || document.documentElement.scrollTop || 0
+                    : this._gridScrollTop;
             this._gridScrollTop = null; // Consume the scroll input
             this._pendingScrollEval = false;
 
