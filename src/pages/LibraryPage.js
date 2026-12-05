@@ -3545,7 +3545,9 @@ class LibraryPage extends Page {
         const isSkipLazy = !this.state.isInfinite && this.state.limit < 60;
         // prettier-ignore
         const POOL_ROWS = isSkipLazy ? totalRows : (isListView ? 22 : 14);
-        const poolRows = Math.min(totalRows, POOL_ROWS);
+        let poolRows = Math.min(totalRows, POOL_ROWS);
+        this._gridPoolRows = null;
+        this._gridBufferAbove = null;
 
         // Reset virtual window and row tracking cursors
         this._currentStartRow = 0;
@@ -3606,6 +3608,21 @@ class LibraryPage extends Page {
 
         // Eagerly measure row step geometry while initial DOM elements are fresh
         const rowHeight = this._measureGridRowHeight(grid, columns) || (isListView ? 132 : 380);
+
+        // Tall rows (at most 3 per screen, e.g. the default poster grid): a smaller pool,
+        // rows focus-3 .. focus+5, still covers the screen and what a glide needs (focus-2 ..
+        // focus+4). Every pooled card is a compositor layer, and each main frame pays for
+        // all of them (Samsung Tizen 9, Films: 14 -> 7 rows took ~3 ms off every frame).
+        const TALL_ROW_POOL = 9;
+        if (!isSkipLazy && !isListView && poolRows > TALL_ROW_POOL && rowHeight * 3 >= (window.innerHeight || 1080)) {
+            const pooled = grid.querySelectorAll('.virtual-grid-row');
+            for (let r = TALL_ROW_POOL; r < pooled.length; r++) grid.removeChild(pooled[r]);
+            poolRows = TALL_ROW_POOL;
+            this._gridPoolRows = TALL_ROW_POOL;
+            this._gridBufferAbove = 3;
+            this._currentEndRow = poolRows - 1;
+            this.state.gridWindowEnd = Math.min(items.length, poolRows * columns);
+        }
 
         // Assign explicit absolute top positions to all pool rows
         const rowElements = grid.querySelectorAll('.virtual-grid-row');
@@ -4456,7 +4473,7 @@ class LibraryPage extends Page {
         const totalRows = Math.ceil(items.length / columns);
         const isListView = this.state.viewMode === 'list';
         const isSkipLazy = !this.state.isInfinite && this.state.limit < 60;
-        const POOL_ROWS = isSkipLazy ? totalRows : isListView ? 22 : 14;
+        const POOL_ROWS = isSkipLazy ? totalRows : this._gridPoolRows || (isListView ? 22 : 14);
 
         /*
          * Ensure rows currently entering or visible at the bottom of the viewport
@@ -4473,7 +4490,7 @@ class LibraryPage extends Page {
             return;
         }
 
-        const BUFFER_ABOVE = isListView ? 6 : 4;
+        const BUFFER_ABOVE = this._gridBufferAbove || (isListView ? 6 : 4);
         const poolRows = Math.min(totalRows, POOL_ROWS);
         const rowHeight = this.state.gridCardRowHeight || this._measureGridRowHeight(grid, columns) || 350;
 
