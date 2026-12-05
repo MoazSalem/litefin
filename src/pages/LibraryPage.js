@@ -6167,12 +6167,11 @@ class LibraryPage extends Page {
         const endIdx = Math.min(items.length, endR * columns);
         if (startIdx >= endIdx) return;
 
-        const slice = items.slice(startIdx, endIdx);
-        const ctx = this.state._gridRenderContext || {};
-        const isLandscape = ctx.isLandscape || false;
-        const isSquare = this.state.viewMode === 'square' || this.state.viewMode === 'artist';
-        const sizeType = isLandscape ? 'card-backdrop' : isSquare ? 'square' : 'poster';
-        const { maxWidth, quality } = imageService.getParams(sizeType, 'library');
+        // The exact URLs the grid cards will request (same size and quality), taken from
+        // the card markup itself (cached by CardRenderer). A URL built separately asked
+        // for another size, so the browser cache never served a pre-loaded poster.
+        const html = this._buildGridChunkHtml(items.slice(startIdx, endIdx));
+        const SRC = 'data-src="';
 
         // Track pre-warmed image URLs in an instance Set to avoid repeating work
         if (!this._preWarmedUrls) {
@@ -6180,28 +6179,10 @@ class LibraryPage extends Page {
         }
 
         const urls = [];
-        for (let i = 0; i < slice.length; i++) {
-            const item = slice[i];
-            const itemId = item.Id;
-            let url = null;
-            if (isLandscape) {
-                if (item.ImageTags?.Thumb) {
-                    url = api.getImageUrl(itemId, 'Thumb', { maxWidth, quality, tag: item.ImageTags.Thumb });
-                } else if (item.BackdropImageTags?.length > 0) {
-                    url = api.getImageUrl(itemId, 'Backdrop', { maxWidth, quality });
-                } else if (item.SeriesId && item.SeriesThumbImageTag) {
-                    url = api.getImageUrl(item.SeriesId, 'Thumb', { maxWidth, quality, tag: item.SeriesThumbImageTag });
-                } else if (item.ImageTags?.Primary) {
-                    url = api.getImageUrl(itemId, 'Primary', { maxWidth, quality, tag: item.ImageTags.Primary });
-                }
-            } else {
-                if (item.ImageTags?.Primary) {
-                    url = api.getImageUrl(itemId, 'Primary', { maxWidth, quality, tag: item.ImageTags.Primary });
-                } else if (item.SeriesId) {
-                    url = api.getImageUrl(item.SeriesId, 'Primary', { maxWidth, quality });
-                }
-            }
-            if (url && !this._preWarmedUrls.has(url)) {
+        for (let at = html.indexOf(SRC); at !== -1; at = html.indexOf(SRC, at + 1)) {
+            const end = html.indexOf('"', at + SRC.length);
+            const url = html.slice(at + SRC.length, end).replace(/&amp;/g, '&');
+            if (url && !url.startsWith('data:') && !this._preWarmedUrls.has(url)) {
                 this._preWarmedUrls.add(url);
                 urls.push(url);
             }
