@@ -5622,6 +5622,18 @@ class LibraryPage extends Page {
             this.state.scrollAlphaChar = char;
             const picker = this.$('#alpha-picker');
             if (picker) {
+                // The letter follows the scroll without fading: the rail's colour fades run
+                // on the main thread, and while scrolling Films the letter changes every
+                // other row, so they repainted the page nearly every frame of the glide.
+                // Removed two frames later, so focusing the rail keeps its animations.
+                picker.classList.add('alpha-picker--instant');
+                if (this._alphaInstantFrame) cancelAnimationFrame(this._alphaInstantFrame);
+                this._alphaInstantFrame = requestAnimationFrame(() => {
+                    this._alphaInstantFrame = requestAnimationFrame(() => {
+                        this._alphaInstantFrame = null;
+                        picker.classList.remove('alpha-picker--instant');
+                    });
+                });
                 const allBtns = picker.querySelectorAll('.alpha-btn');
                 allBtns.forEach((b) => b.classList.toggle('active', b.dataset.char === char));
             }
