@@ -66,19 +66,17 @@ class Router {
     }
 
     /**
-     * Whether leaving `page` for `destPath` may keep it alive.
-     * Never across settings, auth or profile changes, never in Low VRAM mode,
-     * and only on engines with content-visibility: hidden (older TVs without it
-     * fall back to display: none, which discards style/layout while still
-     * holding up to two hidden page DOMs in limited RAM).
-     * @param {Object} page
-     * @param {string} destPath - Destination path without query
+     * Whether page keep-alive is disabled for the current device or preference.
+     * Defaults to disabled (rebuild on Back) when content-visibility: hidden is
+     * unsupported (older TVs fall back to display: none, losing style/layout while
+     * still holding up to two hidden DOMs in RAM) or when Low VRAM mode is active.
+     * An explicit user preference ('true' or 'false') always overrides the default.
      * @returns {boolean}
-     * @private
      */
-    _mayKeep(page, destPath) {
-        if (!page || typeof page.canKeepAlive !== 'function' || !page.canKeepAlive(destPath)) return false;
-        if (storage.getItem('pref:disableKeepAlive') === 'true') return false;
+    isKeepAliveDisabled() {
+        const stored = storage.getItem('pref:disableKeepAlive');
+        if (stored === 'true') return true;
+        if (stored === 'false') return false;
 
         // Require content-visibility: hidden (Chromium 85+ / Tizen 6.5+ / webOS 22+)
         // so keeping a page hidden actually preserves style/layout cheaply.
@@ -86,13 +84,28 @@ class Router {
             typeof CSS !== 'undefined' &&
             typeof CSS.supports === 'function' &&
             CSS.supports('content-visibility', 'hidden');
-        if (!cheapToHide) return false;
+        if (!cheapToHide) return true;
 
         // Low VRAM mode explicitly prioritizes memory over instant back navigation.
         if (typeof document !== 'undefined' && document.documentElement?.getAttribute('data-low-vram') === 'true') {
-            return false;
+            return true;
         }
 
+        return false;
+    }
+
+    /**
+     * Whether leaving `page` for `destPath` may keep it alive.
+     * Never across playback, settings, auth or profile changes: those either
+     * change what the page shows or need the memory.
+     * @param {Object} page
+     * @param {string} destPath - Destination path without query
+     * @returns {boolean}
+     * @private
+     */
+    _mayKeep(page, destPath) {
+        if (!page || typeof page.canKeepAlive !== 'function' || !page.canKeepAlive(destPath)) return false;
+        if (this.isKeepAliveDisabled()) return false;
         return KEEP_ALIVE_DESTINATIONS.some((prefix) => destPath === prefix || destPath.startsWith(prefix + '/'));
     }
 

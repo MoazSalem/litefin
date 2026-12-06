@@ -19,6 +19,7 @@ import { logger } from '../../../utils/Logger.js';
 import { scrollController } from '../../../ui/ScrollController.js';
 import { isCameraSupported } from '../../../ui/CameraAnimator.js';
 import { cssPruner } from '../../../utils/CssPruner.js';
+import { router } from '../../../core/Router.js';
 
 const log = logger.create('PerformanceTab');
 
@@ -289,7 +290,7 @@ ${avplayBootWarmupSetting}
 
                 <div class="setting-item">
                     <div class="setting-label"><span class="setting-name" data-i18n="LabelDisableKeepAlive">${i18n.t('LabelDisableKeepAlive') || 'Rebuild Pages on Back'}</span><span class="setting-description" data-i18n="LabelDisableKeepAliveDescription">${i18n.t('LabelDisableKeepAliveDescription') || 'Rebuild Home and libraries when going back instead of keeping them in memory behind detail pages.'}</span></div>
-                    <div class="setting-control"><button class="toggle-switch ${storage.getItem('pref:disableKeepAlive') === 'true' ? 'active' : ''}" id="toggle-disable-keep-alive" tabindex="0"></button></div>
+                    <div class="setting-control"><button class="toggle-switch ${router.isKeepAliveDisabled() ? 'active' : ''}" id="toggle-disable-keep-alive" tabindex="0"></button></div>
                 </div>
 
                 <div class="setting-item">
@@ -506,7 +507,8 @@ ${avplayBootWarmupSetting}
         const keepAliveToggle = root.querySelector('#toggle-disable-keep-alive');
         if (keepAliveToggle) {
             this._addListener(keepAliveToggle, 'click', () => {
-                const nextState = storage.getItem('pref:disableKeepAlive') !== 'true';
+                // Flip the resolved state so devices that default to disabled can opt in
+                const nextState = !router.isKeepAliveDisabled();
                 storage.setItem('pref:disableKeepAlive', String(nextState));
                 keepAliveToggle.classList.toggle('active', nextState);
                 log.info(`Disable keep-alive set to: ${nextState}`);
