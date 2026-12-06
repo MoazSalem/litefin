@@ -87,7 +87,7 @@ test('HeroCarousel: slide preloads are deduplicated and idle-scheduled', () => {
     );
     assert.ok(sweepBody.includes('this._preloadSlide(i)'), 'Preload sweep must preload the window slides');
 
-    const destroyBody = sliceBetween(source, 'destroy() {', '_decodeBlurhashFill(itemElement)');
+    const destroyBody = sliceBetween(source, 'destroy() {', '_decodeBlurhashFill(itemElement, preload = false)');
     assert.ok(
         destroyBody.includes('idleGate.cancel(this._idlePreloadTask)'),
         'destroy() must cancel the pending idle preload sweep'
@@ -96,7 +96,7 @@ test('HeroCarousel: slide preloads are deduplicated and idle-scheduled', () => {
 
 test('HeroCarousel: BlurHash fill decode is deferred during transitions/scroll', () => {
     const source = read('src/ui/HeroCarousel.js');
-    const decodeBody = sliceBetween(source, '_decodeBlurhashFill(itemElement) {', '_handleBlur() {');
+    const decodeBody = sliceBetween(source, '_decodeBlurhashFill(itemElement, preload = false) {', '_handleBlur() {');
 
     assert.ok(
         decodeBody.includes('this._hideTimeoutId') && decodeBody.includes('isAnimating'),
@@ -118,7 +118,7 @@ test('FocusManager: focusElement measures before mutating focus classes', () => 
     const focusBody = sliceBetween(source, 'focusElement(element, options = {}) {', '_scheduleMemoryUpdate() {');
 
     const scrollIdx = focusBody.indexOf('this._scroll.scrollIntoView(');
-    const cleanupIdx = focusBody.indexOf("this._focusedElement.classList.remove('focused')");
+    const cleanupIdx = focusBody.indexOf('this._focusedElement.classList.remove(this._focusClassOf(this._focusedElement))');
 
     assert.ok(scrollIdx !== -1, 'focusElement must delegate scrolling to ScrollController');
     assert.ok(cleanupIdx !== -1, 'focusElement must still clear the previous .focused class');
