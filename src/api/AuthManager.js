@@ -447,11 +447,19 @@ class AuthManager {
 
                     // Fire getPublicInfo in parallel with getCurrentUser.
                     // We use shorter timeouts on retries to fail-fast and move onto the next try.
+                    // Suppress global api:offline events and nested WOL timeout loops here because
+                    // _blockingRestoreSession owns the boot WOL retry cycle; routing to /offline
+                    // on attempt 1 would flash OfflinePage while the server is still waking up.
                     const currentTimeout = attempt === 1 ? 5000 : 3000;
-                    const userPromise = api.getCurrentUser({ timeout: currentTimeout });
+                    const probeOptions = {
+                        timeout: currentTimeout,
+                        suppressOfflineEvent: true,
+                        _isWolTimeoutRetry: true
+                    };
+                    const userPromise = api.getCurrentUser(probeOptions);
 
                     const serverInfoPromise = api
-                        .getPublicInfo()
+                        .getPublicInfo(probeOptions)
                         .then((info) => {
                             state.set('server:info', info);
                             this._saveServerInfo(api.serverUrl, info);
@@ -777,9 +785,15 @@ class AuthManager {
             try {
                 log.info(`Attempting server connection probe (attempt ${attempt}/${maxAttempts})...`);
 
-                // Short timeout per probe so UI doesn't lock up on dead addresses
+                // Short timeout per probe so UI doesn't lock up on dead addresses.
+                // When WOL is active, suppress api:offline and nested WOL timeout retries so
+                // connectToServer can finish its wake-up loop without redirecting to /offline.
                 const currentTimeout = attempt === 1 ? 5000 : 3000;
-                const info = await api.getPublicInfo({ timeout: currentTimeout });
+                const probeOptions =
+                    enableWol && wolMac
+                        ? { timeout: currentTimeout, suppressOfflineEvent: true, _isWolTimeoutRetry: true }
+                        : { timeout: currentTimeout };
+                const info = await api.getPublicInfo(probeOptions);
 
                 // Connection succeeded — immediately cancel any pending Wake-on-LAN retry cycles
                 cancelWakeOnLan();

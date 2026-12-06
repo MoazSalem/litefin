@@ -287,6 +287,11 @@ export class ApiClient {
         // Prevents burst duplicate network requests during boot and navigation
         this._userViewsPromise = null;
         this._reportCapabilitiesPromise = null;
+
+        // Shared in-flight Wake-on-LAN timeout recovery promise so concurrent
+        // failing requests coalesce onto one magic packet + probe loop instead
+        // of aborting each other's WOL dispatch or racing api:offline.
+        this._wolRecoveryPromise = null;
     }
 
     // ========================================================================
@@ -898,7 +903,8 @@ export class ApiClient {
                 // WAKE-ON-LAN ON REQUEST TIMEOUT / UNREACHABLE RETRY
                 // =============================================================
                 // If the user has enabled Wake-on-LAN on timeout and provided
-                // a valid MAC address, send a magic packet and retry the probe.
+                // a valid MAC address, broadcast a magic packet (coalesced
+                // across concurrent requests) and retry once the server wakes.
                 // =============================================================
                 const wolTimeoutEnabled = storage.getItem('pref:enableWolOnTimeout') === 'true';
                 const wolMac = storage.getItem('pref:wolMacAddress');
@@ -909,41 +915,15 @@ export class ApiClient {
                     );
 
                     try {
-                        // Send Wake-on-LAN Magic Packet
-                        sendWakeOnLan(wolMac).catch((wolErr) =>
-                            log.warn('Failed to send WOL packet on timeout:', wolErr)
-                        );
-
-                        // Retry loop: probe server status every 3s (up to 25 attempts / ~90s if Extended Wait is active)
-                        const extendedWait = storage.getItem('pref:enableWolExtendedWait') === 'true';
-                        const maxAttempts = extendedWait ? 25 : 5;
-                        const retryDelayMs = 3000;
-
-                        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-                            log.info(`Probing server status post-WOL (attempt ${attempt}/${maxAttempts})...`);
-                            await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
-
-                            try {
-                                const testUrl = `${this._serverUrl}/System/Info/Public`;
-                                const testRes = await fetch(testUrl, {
-                                    method: 'GET',
-                                    headers: { Accept: 'application/json' }
-                                });
-
-                                if (testRes.ok) {
-                                    log.info('Server responded to status probe! Re-executing failed API request...');
-                                    // Re-run original request with _isWolTimeoutRetry flag set to prevent recursion loops
-                                    return await this.request(
-                                        endpoint,
-                                        { ...options, _isWolTimeoutRetry: true },
-                                        isRetry
-                                    );
-                                }
-                            } catch (probeErr) {
-                                log.debug(
-                                    `Server status probe ${attempt}/${maxAttempts} failed — server still booting...`
-                                );
-                            }
+                        const serverRecovered = await this._recoverServerViaWol(wolMac);
+                        if (serverRecovered) {
+                            log.info('Server responded to status probe! Re-executing failed API request...');
+                            // Re-run original request with _isWolTimeoutRetry flag set to prevent recursion loops
+                            return await this.request(
+                                endpoint,
+                                { ...options, _isWolTimeoutRetry: true },
+                                isRetry
+                            );
                         }
                     } catch (wolCycleErr) {
                         log.warn('Error during WOL timeout recovery cycle:', wolCycleErr);
@@ -955,7 +935,11 @@ export class ApiClient {
                         ? ' If using Cloudflare Access, verify that CORS is enabled in your Zero Trust Application settings and that the custom headers are allowed.'
                         : ' Please check your network and server status.';
                 const networkError = new ServerUnreachableError(`${msg}.${extraHint}`);
-                eventBus.emit('api:offline', { url: this._serverUrl, isTimeout });
+                // Allow caller-controlled probes (such as AuthManager boot WOL loops)
+                // to handle unreachability locally without triggering global /offline routing.
+                if (!options.suppressOfflineEvent) {
+                    eventBus.emit('api:offline', { url: this._serverUrl, isTimeout });
+                }
                 throw networkError;
             }
 
@@ -970,6 +954,110 @@ export class ApiClient {
             }
             throw error;
         }
+    }
+
+    /**
+     * Probe /System/Info/Public with a bounded timeout to check if the server
+     * has finished waking up. Avoids bare fetch() hanging for OS TCP timeouts
+     * when packets to a sleeping host are silently dropped.
+     *
+     * @param {number} [timeoutMs=3000] - Maximum time to wait for a probe response
+     * @returns {Promise<boolean>} True if the server responded with HTTP 2xx
+     * @private
+     */
+    async _probeServerOnline(timeoutMs = 3000) {
+        const testUrl = `${this._serverUrl}/System/Info/Public`;
+        const probeHeaders = { Accept: 'application/json' };
+        const controller = new AbortController();
+        let timeoutId = null;
+
+        try {
+            let testRes;
+            if (HAS_NATIVE_FETCH_ABORT) {
+                // Race native fetch against an explicit abort timer
+                const timeoutPromise = new Promise((_, reject) => {
+                    timeoutId = setTimeout(() => {
+                        try {
+                            controller.abort();
+                        } catch (_) {}
+                        const err = new Error(`Probe timed out after ${timeoutMs}ms`);
+                        err.name = 'AbortError';
+                        reject(err);
+                    }, timeoutMs);
+                });
+                testRes = await Promise.race([
+                    fetch(testUrl, {
+                        method: 'GET',
+                        headers: probeHeaders,
+                        signal: controller.signal
+                    }),
+                    timeoutPromise
+                ]);
+            } else {
+                // Legacy TV runtimes without AbortSignal support use XHR for socket-level abort
+                testRes = await executeXhrRequest(
+                    testUrl,
+                    { method: 'GET', headers: probeHeaders },
+                    timeoutMs,
+                    controller
+                );
+            }
+            return Boolean(testRes && testRes.ok);
+        } catch (_) {
+            return false;
+        } finally {
+            if (timeoutId) {
+                clearTimeout(timeoutId);
+                timeoutId = null;
+            }
+        }
+    }
+
+    /**
+     * Coalesce Wake-on-LAN recovery across concurrent failing requests.
+     * Ensures only one urgent magic packet and status-polling loop runs at a
+     * time so sibling requests do not abort each other's WOL dispatch.
+     *
+     * @param {string} wolMac - Target server MAC address
+     * @returns {Promise<boolean>} True if the server came back online
+     * @private
+     */
+    async _recoverServerViaWol(wolMac) {
+        if (this._wolRecoveryPromise) {
+            return this._wolRecoveryPromise;
+        }
+
+        this._wolRecoveryPromise = (async () => {
+            try {
+                // Mark urgent so companion services (e.g. Tizen ytresolver) launch immediately
+                sendWakeOnLan(wolMac, { urgent: true }).catch((wolErr) =>
+                    log.warn('Failed to send WOL packet on timeout:', wolErr)
+                );
+
+                // Probe server status every 3s (up to 25 attempts / ~90s if Extended Wait is active)
+                const extendedWait = storage.getItem('pref:enableWolExtendedWait') === 'true';
+                const maxAttempts = extendedWait ? 25 : 5;
+                const retryDelayMs = 3000;
+
+                for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+                    log.info(`Probing server status post-WOL (attempt ${attempt}/${maxAttempts})...`);
+                    await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+
+                    const isOnline = await this._probeServerOnline(3000);
+                    if (isOnline) {
+                        return true;
+                    }
+
+                    log.debug(`Server status probe ${attempt}/${maxAttempts} failed — server still booting...`);
+                }
+
+                return false;
+            } finally {
+                this._wolRecoveryPromise = null;
+            }
+        })();
+
+        return this._wolRecoveryPromise;
     }
 
     /**
