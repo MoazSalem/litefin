@@ -1968,13 +1968,19 @@ class HeroCarousel {
 
     /**
      * True when the hero is drawn with pre-baked fades (immersive-performance
-     * without the Ken Burns zoom, whose moving image can't be baked).
+     * without the Ken Burns zoom, whose moving image can't be baked). Modern-tier
+     * engines only and not in Low VRAM mode: the baked canvases hold every slide's
+     * picture in memory, and older TVs keep the upstream CSS masks until it is
+     * measured there.
      * @returns {boolean}
      * @private
      */
     _canBake() {
         const cls = this._container && this._container.classList;
-        return !!cls && cls.contains('immersive-performance') && !cls.contains('with-zoom');
+        if (!cls || !cls.contains('immersive-performance') || cls.contains('with-zoom')) return false;
+        if (platformInfo.isLegacyEngine || platformInfo.layoutTier !== 'modern') return false;
+        const root = typeof document !== 'undefined' ? document.documentElement : null;
+        return !(root && root.getAttribute && root.getAttribute('data-low-vram') === 'true');
     }
 
     /**
