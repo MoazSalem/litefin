@@ -1526,6 +1526,52 @@ export default class SubtitleManager {
     // ========================================================================
 
     /**
+     * Filters out the dying tail of an older cue when a newer sequential cue
+     * in the same screen hemisphere overlaps it by less than 1 second.
+     * Prevents brief two-line stacking flicker ("ghosting") caused by slight
+     * timing bleed between consecutive dialogue lines, while preserving:
+     * - Cross-hemisphere overlaps (e.g. top sign + bottom dialogue)
+     * - Short nested cues whose end time falls within an ongoing cue
+     * - True concurrent dialogue with >= 1.0s of overlap
+     *
+     * @param {Array<Object>} activeCues - Chronologically sorted active cues
+     * @returns {Array<Object>} Filtered active cues
+     * @private
+     */
+    _filterBriefTailOverlaps(activeCues) {
+        // Minimum overlap duration (seconds) required to stack same-position cues
+        const MIN_READABLE_OVERLAP_SEC = 1.0;
+
+        if (!activeCues || activeCues.length <= 1) {
+            return activeCues;
+        }
+
+        // Evaluate each older cue against subsequent newer cues
+        return activeCues.filter((older, i) => {
+            const olderPos = older.position || 'bottom';
+
+            for (let j = i + 1; j < activeCues.length; j++) {
+                const newer = activeCues[j];
+                const newerPos = newer.position || 'bottom';
+
+                // Cross-hemisphere cues (top vs bottom) render in separate overlays
+                // and never cause layout shifts, so keep both
+                if (olderPos !== newerPos) {
+                    continue;
+                }
+
+                // Only trim when the newer cue outlives the older cue (handoff);
+                // short nested cues (newer.end <= older.end) keep both visible
+                if (newer.end > older.end && (older.end - newer.start) < MIN_READABLE_OVERLAP_SEC) {
+                    return false;
+                }
+            }
+
+            return true;
+        });
+    }
+
+    /**
      * Check if active cues have changed for a given subtitle slot, and
      * fire the appropriate callback if so.
      *
@@ -1622,15 +1668,21 @@ export default class SubtitleManager {
 
         // Check user preference for overlapping cues (defaults to true)
         const allowOverlapping = PlayerSettings.get('subtitleOverlappingCues') !== false;
-        if (!allowOverlapping && activeCues.length > 1) {
-            // When disabled, replicate legacy single active cue presentation:
-            // if an already active cue is still in progress, maintain it until its end time
-            const currentCue = slot === 'primary' ? this._activePrimaryCue : this._activeSecondaryCue;
-            if (currentCue && activeCues.includes(currentCue)) {
-                activeCues = [currentCue];
+        if (activeCues.length > 1) {
+            if (!allowOverlapping) {
+                // When disabled, replicate legacy single active cue presentation:
+                // if an already active cue is still in progress, maintain it until its end time
+                const currentCue = slot === 'primary' ? this._activePrimaryCue : this._activeSecondaryCue;
+                if (currentCue && activeCues.includes(currentCue)) {
+                    activeCues = [currentCue];
+                } else {
+                    // Otherwise present only the first matching cue
+                    activeCues = [activeCues[0]];
+                }
             } else {
-                // Otherwise present only the first matching cue
-                activeCues = [activeCues[0]];
+                // Suppress brief (< 1s) same-hemisphere tail overlaps to prevent
+                // two-line stacking flicker on sequential cues with slight timing bleed
+                activeCues = this._filterBriefTailOverlaps(activeCues);
             }
         }
 
