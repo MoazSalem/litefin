@@ -289,8 +289,10 @@ html[data-device-type="tv"] .row-items-track .media-card .card-image {
    so every main-thread frame has fewer cards to process: on a Samsung Tizen 9 TV the
    key frame's layer update went from ~7.6 to ~6.1 ms and repeated frames from 6-8% to
    3-5% (Home hops and sideways moves). A skipped row keeps its last real height; one
-   never drawn uses the poster row height until it comes near the screen. */
-@supports (content-visibility: hidden) {
+   never drawn uses the poster row height until it comes near the screen. The size
+   needs the "auto" keyword (Chromium 95+); without it a skipped row would collapse,
+   so older engines keep every row drawn. */
+@supports (contain-intrinsic-size: auto 1px) {
     html[data-device-type="tv"] .home-rows > .media-row {
         content-visibility: auto;
         contain-intrinsic-size: auto 511px;

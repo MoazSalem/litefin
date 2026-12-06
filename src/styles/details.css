@@ -2501,8 +2501,10 @@ html[dir="rtl"][data-layout-quirks="c26"] .episode-row-rating svg {
    through a season's episode list went from 11-14% to 6-9%, and through a series page
    from 9-13% to 6-9%. Episode rows have a fixed height; a section keeps its last real
    height, and one never drawn uses the poster row height until it comes near the screen.
-   Mobile layouts give episode rows an automatic height, so this is for TVs only. */
-@supports (content-visibility: hidden) {
+   Mobile layouts give episode rows an automatic height, so this is for TVs only.
+   The size needs the "auto" keyword (Chromium 95+); without it a skipped section
+   would collapse, so older engines keep every row drawn. */
+@supports (contain-intrinsic-size: auto 1px) {
     html[data-device-type="tv"]:not([data-litefin-scaled]):not([data-litefin-portrait]) .episode-list-container > .episode-row {
         content-visibility: auto;
         contain-intrinsic-size: auto 250px;
