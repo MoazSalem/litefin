@@ -1577,6 +1577,10 @@ class LibraryPage extends Page {
             this._cancelDeferredGridSync = null;
             this._deferredGridSync = null;
         }
+        if (this._cancelLoadAllPosters) {
+            this._cancelLoadAllPosters();
+            this._cancelLoadAllPosters = null;
+        }
 
         // Cancel background idle prefetch timer so pending fetches do not fire after page unmount
         if (this._libraryIdlePrefetchTimer) {
@@ -3748,6 +3752,7 @@ class LibraryPage extends Page {
                     focusManager.invalidateCache('library-grid');
                     // Pool is fully hydrated: schedule lookahead image pre-warm & idle prefetch
                     this._schedulePreWarm(poolRows, 1);
+                    if (keepAllRows) this._loadAllGridPosters(grid);
                     if (this.state.isInfinite && this.state.items.length < (this.state.totalRecordCount || 0)) {
                         this._scheduleLibraryIdlePrefetch(400);
                     }
@@ -3758,6 +3763,7 @@ class LibraryPage extends Page {
                 this._progressiveHydrationFrameId = requestAnimationFrame(hydrateNextChunk);
             } else {
                 this._schedulePreWarm(poolRows, 1);
+                if (keepAllRows) this._loadAllGridPosters(grid);
                 if (this.state.isInfinite && this.state.items.length < (this.state.totalRecordCount || 0)) {
                     this._scheduleLibraryIdlePrefetch(400);
                 }
@@ -4762,6 +4768,53 @@ class LibraryPage extends Page {
     _canKeepAllGridRows() {
         if (platformInfo.isLegacyEngine || platformInfo.layoutTier !== 'modern') return false;
         return document.documentElement.getAttribute('data-low-vram') !== 'true';
+    }
+
+    /**
+     * Setting "Load All Posters When a Library Opens" (on by default): once a fixed-size
+     * page has built its rows, every poster of the page is put in place, one row per idle
+     * moment (never during a scroll), nearest to the focus first. The first pass through
+     * the page then scrolls like a page seen before, instead of loading and revealing
+     * posters while it moves. The poster files are already in memory (poster pre-load);
+     * the browser keeps decoded copies in its own size-limited cache.
+     * @param {HTMLElement} grid
+     * @private
+     */
+    _loadAllGridPosters(grid) {
+        if (storage.getItem('pref:libraryLoadAllPosters') === 'false') return;
+        if (this._cancelLoadAllPosters) this._cancelLoadAllPosters();
+        const step = () => {
+            this._cancelLoadAllPosters = null;
+            if (this._isDestroyed || this._suspended || !grid.isConnected) return;
+            // Fast scrolling holds image loads: try again once it has stopped
+            const held = lazyLoader.holdLoadsUntil - performance.now();
+            if (held > 0) {
+                const timer = setTimeout(() => {
+                    this._cancelLoadAllPosters = scrollController.whenIdle(step);
+                }, held + 50);
+                this._cancelLoadAllPosters = () => clearTimeout(timer);
+                return;
+            }
+            const pendingRows = [];
+            const rows = grid.querySelectorAll('.virtual-grid-row');
+            for (let i = 0; i < rows.length; i++) {
+                if (rows[i].querySelector('img[data-src]:not(.loaded):not([data-lazy-loading])'))
+                    pendingRows.push(rows[i]);
+            }
+            if (!pendingRows.length) return;
+            const focused = grid.querySelector('.media-card.focused');
+            const focusRowEl = focused && focused.closest('.virtual-grid-row');
+            const focusRow = focusRowEl ? parseInt(focusRowEl.dataset.rowIndex, 10) || 0 : 0;
+            let nearest = pendingRows[0];
+            for (let i = 1; i < pendingRows.length; i++) {
+                const d = Math.abs((parseInt(pendingRows[i].dataset.rowIndex, 10) || 0) - focusRow);
+                if (d < Math.abs((parseInt(nearest.dataset.rowIndex, 10) || 0) - focusRow)) nearest = pendingRows[i];
+            }
+            const imgs = nearest.querySelectorAll('img[data-src]:not(.loaded)');
+            for (let i = 0; i < imgs.length; i++) lazyLoader.forceLoad(imgs[i]);
+            this._cancelLoadAllPosters = scrollController.whenIdle(step);
+        };
+        this._cancelLoadAllPosters = scrollController.whenIdle(step);
     }
 
     /** @private */

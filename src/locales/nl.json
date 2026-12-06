@@ -852,6 +852,8 @@
     "LibraryPosterPrefetchDescription": "Laadt de posters van de hele pagina (of de volgende 100 bij oneindig scrollen) als er niets gebeurt, voor soepeler scrollen.",
     "LabelLibraryFastScroll": "Snel scrollen in bibliotheek",
     "LibraryFastScrollDescription": "Drukken die dichter op elkaar volgen dan dit tellen als snel scrollen: posters wachten tot je stopt. Verlaag dit als posters leeg blijven terwijl je in een normaal tempo drukt.",
+    "LabelLibraryLoadAllPosters": "Alle posters laden bij openen bibliotheek",
+    "LibraryLoadAllPostersDescription": "Pagina's met een vast aantal items zetten direct na het openen alle posters klaar, zodat de eerste keer scrollen net zo soepel is als de volgende keren. Alleen nieuwere tv's, niet in Low VRAM-modus.",
     "LibraryScanFailed": "Kan bibliotheekscan niet starten.",
     "LibraryScanQueued": "Bibliotheekscan in wachtrij voor alle bibliotheken.",
     "LibraryThumbnails": "Bibliotheek-miniaturen",
