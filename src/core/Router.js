@@ -67,8 +67,10 @@ class Router {
 
     /**
      * Whether leaving `page` for `destPath` may keep it alive.
-     * Never across playback, settings, auth or profile changes: those either
-     * change what the page shows or need the memory.
+     * Never across settings, auth or profile changes, never in Low VRAM mode,
+     * and only on engines with content-visibility: hidden (older TVs without it
+     * fall back to display: none, which discards style/layout while still
+     * holding up to two hidden page DOMs in limited RAM).
      * @param {Object} page
      * @param {string} destPath - Destination path without query
      * @returns {boolean}
@@ -77,6 +79,20 @@ class Router {
     _mayKeep(page, destPath) {
         if (!page || typeof page.canKeepAlive !== 'function' || !page.canKeepAlive(destPath)) return false;
         if (storage.getItem('pref:disableKeepAlive') === 'true') return false;
+
+        // Require content-visibility: hidden (Chromium 85+ / Tizen 6.5+ / webOS 22+)
+        // so keeping a page hidden actually preserves style/layout cheaply.
+        const cheapToHide =
+            typeof CSS !== 'undefined' &&
+            typeof CSS.supports === 'function' &&
+            CSS.supports('content-visibility', 'hidden');
+        if (!cheapToHide) return false;
+
+        // Low VRAM mode explicitly prioritizes memory over instant back navigation.
+        if (typeof document !== 'undefined' && document.documentElement?.getAttribute('data-low-vram') === 'true') {
+            return false;
+        }
+
         return KEEP_ALIVE_DESTINATIONS.some((prefix) => destPath === prefix || destPath.startsWith(prefix + '/'));
     }
 
