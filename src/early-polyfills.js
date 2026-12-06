@@ -187,6 +187,32 @@
     }
 
     // ------------------------------------------------------------------------
+    // Number.isFinite() — ES2015 static number check (missing on Tizen 2.x JSC)
+    // ------------------------------------------------------------------------
+    // Unlike global isFinite(), Number.isFinite() does NOT coerce its argument
+    // to a number first (e.g. Number.isFinite('0') === false). Required by
+    // PlayerSettings.getRememberedSpeed(), CardRenderer, and ratingsFormatter.
+    if (typeof Number.isFinite !== 'function') {
+        Number.isFinite = function (value) {
+            // Only real number primitives that are not NaN, Infinity, or -Infinity pass
+            return typeof value === 'number' && isFinite(value);
+        };
+    }
+
+    // ------------------------------------------------------------------------
+    // Number.isNaN() — ES2015 strict NaN check (missing on Tizen 2.x JSC)
+    // ------------------------------------------------------------------------
+    // Unlike global isNaN(), Number.isNaN() does NOT coerce non-numbers
+    // (e.g. Number.isNaN('foo') === false). Required by ratingsFormatter,
+    // BecauseYouWatched, and HomeScreenSectionsMapper.
+    if (typeof Number.isNaN !== 'function') {
+        Number.isNaN = function (value) {
+            // Strict type guard avoids coercing strings/objects before checking NaN
+            return typeof value === 'number' && isNaN(value);
+        };
+    }
+
+    // ------------------------------------------------------------------------
     // window.chrome — Chromium environment detection polyfill
     // ------------------------------------------------------------------------
     // In Android WebView, window.chrome is not defined by default, which causes
