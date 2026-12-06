@@ -199,6 +199,7 @@ export function getSettingsDropdownMap() {
         'show-dates-select': { key: 'pref:showDates', type: 'local' },
         'rich-metadata-select': { key: 'pref:richMetadataStyle', type: 'local' },
         'library-page-size-select': { key: 'pref:libraryPageSize', type: 'local', triggerEvent: true },
+        'library-fast-scroll-select': { key: 'pref:libraryFastScrollMs', type: 'local' },
         'play-queue-episode-limit-select': { type: 'player', key: 'playQueueEpisodeLimit' },
 
         // Hero Carousel Banner Styling

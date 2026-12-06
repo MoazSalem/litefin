@@ -865,6 +865,8 @@
     "LibraryLayout": "Library View Layout",
     "LibraryPageSizeDescription": "Choose how many items to load at once in the grid view. Low values improve performance on weaker devices.",
     "LibraryPosterPrefetchDescription": "Loads the posters of the whole page (or the next 100 in infinite scroll) while idle, for smoother scrolling.",
+    "LabelLibraryFastScroll": "Library Fast Scrolling",
+    "LibraryFastScrollDescription": "Presses closer together than this count as fast scrolling: posters wait until you stop. Lower it if posters stay empty while you tap at a normal pace.",
     "LibraryScanFailed": "Failed to trigger library scan.",
     "LibraryScanQueued": "Library scan queued for all libraries.",
     "LibraryThumbnails": "Library Thumbnails",

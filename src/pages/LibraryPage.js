@@ -4709,7 +4709,9 @@ class LibraryPage extends Page {
      * @private
      */
     _noteGridPress() {
-        const FAST_PRESS_MS = 250;
+        // Presses closer together than this count as fast (Settings > Performance, 150-250 ms)
+        const fastSetting = parseInt(storage.getItem('pref:libraryFastScrollMs'), 10);
+        const FAST_PRESS_MS = fastSetting >= 100 && fastSetting <= 400 ? fastSetting : 175;
         // Stopped = no press for this long. Longer than FAST_PRESS_MS: tapping is not even,
         // and one slower tap ended fast mode mid-scroll and loaded a screen of images while
         // the presses went on (Samsung Tizen 9, Films, taps 180-290 ms apart: 35 image

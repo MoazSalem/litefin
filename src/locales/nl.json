@@ -850,6 +850,8 @@
     "LibraryLayout": "Bibliotheekweergave-indeling",
     "LibraryPageSizeDescription": "Kies hoeveel items er tegelijk worden geladen in de rasterweergave. Lage waarden verbeteren de prestaties op zwakkere apparaten.",
     "LibraryPosterPrefetchDescription": "Laadt de posters van de hele pagina (of de volgende 100 bij oneindig scrollen) als er niets gebeurt, voor soepeler scrollen.",
+    "LabelLibraryFastScroll": "Snel scrollen in bibliotheek",
+    "LibraryFastScrollDescription": "Drukken die dichter op elkaar volgen dan dit tellen als snel scrollen: posters wachten tot je stopt. Verlaag dit als posters leeg blijven terwijl je in een normaal tempo drukt.",
     "LibraryScanFailed": "Kan bibliotheekscan niet starten.",
     "LibraryScanQueued": "Bibliotheekscan in wachtrij voor alle bibliotheken.",
     "LibraryThumbnails": "Bibliotheek-miniaturen",

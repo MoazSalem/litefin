@@ -228,6 +228,18 @@ ${avplayBootWarmupSetting}
                 </div>
 
                 <div class="setting-item">
+                    <div class="setting-label"><span class="setting-name" data-i18n="LabelLibraryFastScroll">${i18n.t('LabelLibraryFastScroll') || 'Library Fast Scrolling'}</span><span class="setting-description" data-i18n="LibraryFastScrollDescription">${i18n.t('LibraryFastScrollDescription') || 'Presses closer together than this count as fast scrolling: posters wait until you stop. Lower it if posters stay empty while you tap at a normal pace.'}</span></div>
+                    <div class="setting-control">${this._renderDropdown(
+                        'library-fast-scroll-select',
+                        [150, 160, 170, 175, 180, 190, 200, 210, 220, 225, 230, 240, 250].map((ms) => ({
+                            value: String(ms),
+                            label: ms === 175 ? `${ms} ms (${i18n.t('Default') || 'Default'})` : `${ms} ms`
+                        })),
+                        storage.getItem('pref:libraryFastScrollMs') || '175'
+                    )}</div>
+                </div>
+
+                <div class="setting-item">
                     <div class="setting-label"><span class="setting-name" data-i18n="LabelPlayQueueEpisodeLimit">${i18n.t('LabelPlayQueueEpisodeLimit') || 'Episode Queue Window Size'}</span><span class="setting-description" data-i18n="PlayQueueEpisodeLimitDescription">${i18n.t('PlayQueueEpisodeLimitDescription') || 'Number of episodes to load into queue around active item.'}</span></div>
                     <div class="setting-control">${this._renderDropdown(
                         'play-queue-episode-limit-select',
