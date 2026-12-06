@@ -80,9 +80,9 @@ test('LibraryPage: Skip lazy loading and row recycling for grids with limit < 60
 
     // 2. Pool rows must match totalRows in skip-lazy mode
     assert.strictEqual(
-        librarySource.includes('const POOL_ROWS = isSkipLazy ? totalRows : (isListView ? 22 : 14);'),
+        librarySource.includes('const POOL_ROWS = isSkipLazy || keepAllRows ? totalRows : (isListView ? 22 : 14);'),
         true,
-        'POOL_ROWS must expand to totalRows in skip-lazy mode so all rows exist in DOM'
+        'POOL_ROWS must expand to totalRows in skip-lazy mode (and for fixed-size pages) so all rows exist in DOM'
     );
 
     // 3. In _syncVirtualGrid, row recycling must be bypassed in skip-lazy mode
