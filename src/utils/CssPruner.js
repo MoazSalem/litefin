@@ -175,11 +175,26 @@ class CssPruner {
             if (ready) {
                 if (!onlyIfPending) this._pruneSheet(node.sheet);
             } else {
-                node.addEventListener('load', () => node.sheet && this._pruneSheet(node.sheet), { once: true });
+                node.addEventListener('load', () => this._enabled && node.sheet && this._pruneSheet(node.sheet), {
+                    once: true
+                });
             }
         } else if (node.tagName === 'STYLE' && node.sheet && !onlyIfPending) {
             this._pruneSheet(node.sheet);
         }
+    }
+
+    /**
+     * Stop pruning and put every rule back (troubleshooting toggle).
+     */
+    stop() {
+        if (!this._enabled) return;
+        this._enabled = false;
+        if (this._observer) this._observer.disconnect();
+        if (this._headObserver) this._headObserver.disconnect();
+        this._observer = null;
+        this._headObserver = null;
+        this._restoreAll();
     }
 
     /**

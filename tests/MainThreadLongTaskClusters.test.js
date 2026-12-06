@@ -229,7 +229,14 @@ test('HomePage: deferred batch cache work runs in one deduplicated idle task', (
     assert.ok(cacheBody.includes('this._prewarmScrollCache();'), 'Idle task must prewarm the scroll cache');
     assert.ok(cacheBody.includes('this._savePageCache();'), 'Idle task must serialize the page cache');
 
-    const destroyBody = sliceBetween(source, 'onDestroyed() {', '_scheduleDeferredBatchCacheRefresh');
+    // onDestroyed (and onSuspend) cancel through the shared _cancelBackgroundWork helper
+    assert.ok(
+        sliceBetween(source, 'onDestroyed() {', '_scheduleDeferredBatchCacheRefresh').includes(
+            'this._cancelBackgroundWork()'
+        ),
+        'onDestroyed() must cancel background work'
+    );
+    const destroyBody = sliceBetween(source, '_cancelBackgroundWork() {', 'Preserves homepage state');
     assert.ok(
         destroyBody.includes('idleGate.cancel(this._deferredCacheTask)'),
         'destroy() must cancel the pending cache refresh task'
@@ -269,7 +276,14 @@ test('HomePage: row image pre-warming is gated behind idleGate and cancelled on 
         'Per-row prewarm task handles must be tracked for teardown'
     );
 
-    const destroyBody = sliceBetween(source, 'onDestroyed() {', '_scheduleDeferredBatchCacheRefresh');
+    // onDestroyed (and onSuspend) cancel through the shared _cancelBackgroundWork helper
+    assert.ok(
+        sliceBetween(source, 'onDestroyed() {', '_scheduleDeferredBatchCacheRefresh').includes(
+            'this._cancelBackgroundWork()'
+        ),
+        'onDestroyed() must cancel background work'
+    );
+    const destroyBody = sliceBetween(source, '_cancelBackgroundWork() {', 'Preserves homepage state');
     assert.ok(
         destroyBody.includes('this._rowPrewarmTasks') &&
             destroyBody.includes('idleGate.cancel(this._rowPrewarmTasks[i])'),

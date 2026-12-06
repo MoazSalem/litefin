@@ -17,6 +17,8 @@ import { i18n } from '../../../utils/i18n.js';
 import { logger } from '../../../utils/Logger.js';
 import { scrollController } from '../../../ui/ScrollController.js';
 import { isCameraSupported } from '../../../ui/CameraAnimator.js';
+import { cssPruner } from '../../../utils/CssPruner.js';
+import { router } from '../../../core/Router.js';
 
 const log = logger.create('PerformanceTab');
 
@@ -273,6 +275,16 @@ ${tizenDisplaySetting}
                 </div>
 
                 <div class="setting-item">
+                    <div class="setting-label"><span class="setting-name" data-i18n="LabelDisableKeepAlive">${i18n.t('LabelDisableKeepAlive') || 'Rebuild Pages on Back'}</span><span class="setting-description" data-i18n="LabelDisableKeepAliveDescription">${i18n.t('LabelDisableKeepAliveDescription') || 'Rebuild Home and libraries when going back instead of keeping them in memory behind detail pages.'}</span></div>
+                    <div class="setting-control"><button class="toggle-switch ${router.isKeepAliveDisabled() ? 'active' : ''}" id="toggle-disable-keep-alive" tabindex="0"></button></div>
+                </div>
+
+                <div class="setting-item">
+                    <div class="setting-label"><span class="setting-name" data-i18n="LabelDisableCssPruning">${i18n.t('LabelDisableCssPruning') || 'Keep All Style Variants Loaded'}</span><span class="setting-description" data-i18n="LabelDisableCssPruningDescription">${i18n.t('LabelDisableCssPruningDescription') || 'Keep styles of inactive layouts and themes in the style engine (slower focus changes; for troubleshooting).'}</span></div>
+                    <div class="setting-control"><button class="toggle-switch ${storage.getItem('pref:cssPruning') === 'false' ? 'active' : ''}" id="toggle-disable-css-pruning" tabindex="0"></button></div>
+                </div>
+
+                <div class="setting-item">
                     <div class="setting-label"><span class="setting-name" data-i18n="LabelDisableLibraryCache">${i18n.t('LabelDisableLibraryCache') || 'Disable Library Cache'}</span><span class="setting-description" data-i18n="LabelDisableLibraryCacheDescription">${i18n.t('LabelDisableLibraryCacheDescription') || 'Skip caching library content between page visits.'}</span></div>
                     <div class="setting-control"><button class="toggle-switch ${storage.getItem('pref:disableLibraryCache') === 'true' ? 'active' : ''}" id="toggle-disable-library-cache" tabindex="0"></button></div>
                 </div>
@@ -451,6 +463,32 @@ ${tizenDisplaySetting}
                 storage.setItem('pref:homeScreenCache', nextState ? 'false' : 'true');
                 homeCacheToggle.classList.toggle('active', nextState);
                 log.info(`Disable home screen cache set to: ${nextState}`);
+            });
+        }
+
+        // Toggle keeping pages alive behind detail pages (Router keep-alive)
+        const keepAliveToggle = root.querySelector('#toggle-disable-keep-alive');
+        if (keepAliveToggle) {
+            this._addListener(keepAliveToggle, 'click', () => {
+                // Flip the resolved state so devices that default to disabled can opt in
+                const nextState = !router.isKeepAliveDisabled();
+                storage.setItem('pref:disableKeepAlive', String(nextState));
+                keepAliveToggle.classList.toggle('active', nextState);
+                log.info(`Disable keep-alive set to: ${nextState}`);
+            });
+        }
+
+        // Toggle style pruning (CssPruner); applies immediately
+        const cssPruningToggle = root.querySelector('#toggle-disable-css-pruning');
+        if (cssPruningToggle) {
+            this._addListener(cssPruningToggle, 'click', () => {
+                const nextState = storage.getItem('pref:cssPruning') !== 'false';
+                storage.setItem('pref:cssPruning', nextState ? 'false' : 'true');
+                cssPruningToggle.classList.toggle('active', nextState);
+                if (nextState) cssPruner.stop();
+                // Same engines as at app start (App.js): modern tier only
+                else if (!platformInfo.isLegacyEngine && platformInfo.layoutTier === 'modern') cssPruner.start();
+                log.info(`Disable CSS pruning set to: ${nextState}`);
             });
         }
 
