@@ -22,6 +22,7 @@ import { imageService } from '../utils/ImageService.js';
 import { imageCache } from '../utils/ImageCache.js';
 import { VirtualCardRow } from '../components/VirtualCardRow.js';
 import { lazyLoader } from '../utils/LazyLoader.js';
+import { platformInfo } from '../utils/PlatformInfo.js';
 import { logger } from '../utils/Logger.js';
 import { i18n } from '../utils/i18n.js';
 import { state } from '../core/StateManager.js';
@@ -40,6 +41,9 @@ import {
 } from '../utils/seerrGenres.js';
 
 const log = logger.create('Library');
+
+// _gridScrollTop marker: a scroll happened, read the position when it is needed
+const GRID_SCROLL_READ_LATER = -1;
 
 class LibraryPage extends Page {
     constructor() {
@@ -1356,6 +1360,38 @@ class LibraryPage extends Page {
         return !this._isDestroyed && storage.getItem('pref:disableLibraryCache') !== 'true';
     }
 
+    /**
+     * Leaving for a sub-page ends fast-scroll mode: its image hold is app-wide and
+     * would keep the page opened on top from loading its first images.
+     */
+    onSuspend() {
+        this._cancelFastScroll();
+        if (this._cancelDeferredRowLoad) {
+            this._cancelDeferredRowLoad();
+            this._cancelDeferredRowLoad = null;
+        }
+        this._deferredRowLoad = null;
+    }
+
+    /**
+     * After a resume the poster grid loads its own rows again, as while it was shown,
+     * instead of an IntersectionObserver on every pooled image (recomputed on every
+     * frame of a glide). Views without the poster grid use the lazy loader.
+     */
+    reobserveImages() {
+        const grid = this.$('#library-grid');
+        const columns = this.state._gridColumns;
+        const items = this.state.items;
+        if (!grid || !grid.querySelector('.virtual-grid-row') || !columns || !items || !items.length) {
+            super.reobserveImages();
+            return;
+        }
+        const focused = this._resumeFocus && grid.contains(this._resumeFocus) ? this._resumeFocus : null;
+        const rowEl = focused && focused.closest('.virtual-grid-row');
+        const currentRow = rowEl ? parseInt(rowEl.dataset.rowIndex, 10) || 0 : 0;
+        this._loadVisibleGridRows(grid, currentRow, Math.ceil(items.length / columns));
+    }
+
     _saveState(focusSectionId, focusItemId) {
         if (storage.getItem('pref:disableLibraryCache') === 'true') return;
         state.set(this._getCacheKey(), {
@@ -1542,6 +1578,13 @@ class LibraryPage extends Page {
         this.$('#library-tabs')?.removeEventListener('click', this._onTabClick);
         this.$('#alpha-picker')?.removeEventListener('click', this._onAlphaClick);
 
+        this._cancelFastScroll();
+        if (this._cancelDeferredRowLoad) {
+            this._cancelDeferredRowLoad();
+            this._cancelDeferredRowLoad = null;
+        }
+        this._deferredRowLoad = null;
+
         // Clean up the merged grid evaluation listeners
         if (this._onGridFocusChanged) {
             eventBus.off('focus:changed', this._onGridFocusChanged);
@@ -1560,6 +1603,15 @@ class LibraryPage extends Page {
         if (this._gridEvalFrameId) {
             cancelAnimationFrame(this._gridEvalFrameId);
             this._gridEvalFrameId = null;
+        }
+        if (this._cancelDeferredGridSync) {
+            this._cancelDeferredGridSync();
+            this._cancelDeferredGridSync = null;
+            this._deferredGridSync = null;
+        }
+        if (this._cancelLoadAllPosters) {
+            this._cancelLoadAllPosters();
+            this._cancelLoadAllPosters = null;
         }
 
         // Cancel background idle prefetch timer so pending fetches do not fire after page unmount
@@ -3533,9 +3585,18 @@ class LibraryPage extends Page {
          * and native GPU scrolling without continuous main-thread layout thrashing.
          */
         const isSkipLazy = !this.state.isInfinite && this.state.limit < 60;
+        // A page of fixed size (at most 150 items) keeps all its rows. Recycling rows rebuilt
+        // a row's cards and reloaded their posters on almost every single press, while the
+        // scroll ran (Samsung Tizen 9, Films, slow presses: repeated frames 8.0 -> 4.8% at
+        // 100 items, 5.0 -> 1.9% at 150). Infinite scroll keeps the smaller pools below.
+        // Modern-tier engines outside Low VRAM mode only: older engines may keep every
+        // decoded poster of the page in memory, so they keep recycling rows.
+        const keepAllRows = !isSkipLazy && !this.state.isInfinite && this._canKeepAllGridRows();
         // prettier-ignore
-        const POOL_ROWS = isSkipLazy ? totalRows : (isListView ? 22 : 14);
-        const poolRows = Math.min(totalRows, POOL_ROWS);
+        const POOL_ROWS = isSkipLazy || keepAllRows ? totalRows : (isListView ? 22 : 14);
+        let poolRows = Math.min(totalRows, POOL_ROWS);
+        this._gridPoolRows = keepAllRows ? totalRows : null;
+        this._gridBufferAbove = null;
 
         // Reset virtual window and row tracking cursors
         this._currentStartRow = 0;
@@ -3596,6 +3657,47 @@ class LibraryPage extends Page {
 
         // Eagerly measure row step geometry while initial DOM elements are fresh
         const rowHeight = this._measureGridRowHeight(grid, columns) || (isListView ? 132 : 380);
+
+        // Tall rows (at most 3 per screen, e.g. the default poster grid): a smaller pool,
+        // rows focus-3 .. focus+5, still covers the screen and what a glide needs (focus-2 ..
+        // focus+4). Every pooled card is a compositor layer, and each main frame pays for
+        // all of them (Samsung Tizen 9, Films: 14 -> 7 rows took ~3 ms off every frame).
+        const TALL_ROW_POOL = 9;
+        if (
+            !isSkipLazy &&
+            !keepAllRows &&
+            !isListView &&
+            poolRows > TALL_ROW_POOL &&
+            rowHeight * 3 >= (window.innerHeight || 1080)
+        ) {
+            const pooled = grid.querySelectorAll('.virtual-grid-row');
+            for (let r = TALL_ROW_POOL; r < pooled.length; r++) grid.removeChild(pooled[r]);
+            poolRows = TALL_ROW_POOL;
+            this._gridPoolRows = TALL_ROW_POOL;
+            this._gridBufferAbove = 3;
+            this._currentEndRow = poolRows - 1;
+            this.state.gridWindowEnd = Math.min(items.length, poolRows * columns);
+        } else if (!isSkipLazy && poolRows < totalRows) {
+            // Short rows (banner, list, many columns): more rows fit above a focused row at the
+            // bottom of the screen than the default buffer keeps, which left the top of the
+            // screen empty. Keep a screenful above the focused row and one below it.
+            const perScreen = Math.ceil((window.innerHeight || 1080) / rowHeight);
+            const bufferAbove = Math.max(isListView ? 6 : 4, perScreen);
+            const wanted = Math.min(totalRows, Math.max(poolRows, bufferAbove + perScreen + 2));
+            if (bufferAbove > (isListView ? 6 : 4)) this._gridBufferAbove = bufferAbove;
+            if (wanted > poolRows) {
+                let extraHtml = '';
+                for (let r = poolRows; r < wanted; r++) {
+                    const rowItems = items.slice(r * columns, Math.min(items.length, (r + 1) * columns));
+                    extraHtml += `<div class="virtual-grid-row" data-row-index="${r}" data-skeleton="true">${CardRenderer.createSkeletonHtml(rowItems.length, isLandscape, viewMode, skeletonHideLabels)}</div>`;
+                }
+                grid.insertAdjacentHTML('beforeend', extraHtml);
+                poolRows = wanted;
+                this._gridPoolRows = wanted;
+                this._currentEndRow = poolRows - 1;
+                this.state.gridWindowEnd = Math.min(items.length, poolRows * columns);
+            }
+        }
 
         // Assign explicit absolute top positions to all pool rows
         const rowElements = grid.querySelectorAll('.virtual-grid-row');
@@ -3682,6 +3784,7 @@ class LibraryPage extends Page {
                     focusManager.invalidateCache('library-grid');
                     // Pool is fully hydrated: schedule lookahead image pre-warm & idle prefetch
                     this._schedulePreWarm(poolRows, 1);
+                    if (keepAllRows) this._loadAllGridPosters(grid);
                     if (this.state.isInfinite && this.state.items.length < (this.state.totalRecordCount || 0)) {
                         this._scheduleLibraryIdlePrefetch(400);
                     }
@@ -3692,6 +3795,7 @@ class LibraryPage extends Page {
                 this._progressiveHydrationFrameId = requestAnimationFrame(hydrateNextChunk);
             } else {
                 this._schedulePreWarm(poolRows, 1);
+                if (keepAllRows) this._loadAllGridPosters(grid);
                 if (this.state.isInfinite && this.state.items.length < (this.state.totalRecordCount || 0)) {
                     this._scheduleLibraryIdlePrefetch(400);
                 }
@@ -3868,6 +3972,8 @@ class LibraryPage extends Page {
             // Direct D-pad focus takes precedence over manual scroll tracking
             this._isManualScroll = false;
             this._lastFocusTime = Date.now();
+            // The grid putting focus back after a re-index is not a press
+            if (!this._refocusingGrid) this._noteGridPress();
 
             this._gridFocusElement = element;
             this._pendingFocusEval = true;
@@ -3886,9 +3992,10 @@ class LibraryPage extends Page {
             }
             this._lastGridScrollTop = 0;
             this._onGridScroll = () => {
-                // Determine current scroll position from container or window (for TV webOS pointer/wheel scrolling)
-                this._gridScrollTop =
-                    scrollContainer.scrollTop || window.pageYOffset || document.documentElement.scrollTop || 0;
+                // The position is read in _evaluateGrid, and only when no D-pad focus drives the
+                // grid: reading scrollTop here forced a style + layout pass on every press
+                // (Samsung Tizen 9: 3-6 ms per press in Films) that the focus path then ignored.
+                this._gridScrollTop = GRID_SCROLL_READ_LATER;
                 this._pendingScrollEval = true;
                 this._scheduleGridEval();
             };
@@ -4100,24 +4207,20 @@ class LibraryPage extends Page {
 
         this._applyUltraLegacyCardWidths(newCards);
 
-        // Skip lazy loading when in direct/paginated mode (< 60 items)
-        const skipLazy = !this.state.isInfinite && this.state.limit < 60;
-
         /*
          * Iterate through all newly inserted card elements and connect them
          * to the lightweight observers without blocking critical navigation.
+         * Grid images are not given to the IntersectionObserver: the grid loads the
+         * rows around the focus or scroll position itself (_loadVisibleGridRows,
+         * _loadAfterFastScroll), and an observer on every pooled image recomputed
+         * its intersections on every frame of a glide (Samsung Tizen 9: ~1.3 ms per frame).
          */
         for (let i = 0; i < newCards.length; i++) {
             const card = newCards[i];
             const img = card.querySelector('img[data-src]');
-            if (img) {
-                if (eagerLoad) {
-                    // Eagerly force-load initial visible cards on initial render
-                    lazyLoader.forceLoad(img, true);
-                } else if (!skipLazy && lazyLoader && lazyLoader.observer) {
-                    // Observe through IntersectionObserver for smooth lookahead loading
-                    lazyLoader.observer.observe(img);
-                }
+            if (img && eagerLoad) {
+                // Eagerly force-load initial visible cards on initial render
+                lazyLoader.forceLoad(img, true);
             }
             // Register shimmer skeleton with pause observer to conserve TV GPU layers
             const shimmer = card.querySelector('.card-image.skeleton-shimmer');
@@ -4354,7 +4457,10 @@ class LibraryPage extends Page {
                 return;
             }
 
-            const scrollTop = this._gridScrollTop;
+            const scrollTop =
+                this._gridScrollTop === GRID_SCROLL_READ_LATER
+                    ? scrollContainer.scrollTop || window.pageYOffset || document.documentElement.scrollTop || 0
+                    : this._gridScrollTop;
             this._gridScrollTop = null; // Consume the scroll input
             this._pendingScrollEval = false;
 
@@ -4436,6 +4542,8 @@ class LibraryPage extends Page {
         const items = this.state.items;
         const columns = this.state._gridColumns;
         if (!grid || !items || !items.length || !columns) return;
+        // A deferred re-centering always uses the latest position
+        if (this._deferredGridSync) this._deferredGridSync = [currentRow, targetItemIndex];
 
         // Synchronize real-time Alphabet Rail button indicator
         this._updateAlphaPickerActiveLetter(currentRow, items, columns, targetItemIndex);
@@ -4443,7 +4551,7 @@ class LibraryPage extends Page {
         const totalRows = Math.ceil(items.length / columns);
         const isListView = this.state.viewMode === 'list';
         const isSkipLazy = !this.state.isInfinite && this.state.limit < 60;
-        const POOL_ROWS = isSkipLazy ? totalRows : isListView ? 22 : 14;
+        const POOL_ROWS = isSkipLazy ? totalRows : this._gridPoolRows || (isListView ? 22 : 14);
 
         /*
          * Ensure rows currently entering or visible at the bottom of the viewport
@@ -4460,7 +4568,7 @@ class LibraryPage extends Page {
             return;
         }
 
-        const BUFFER_ABOVE = isListView ? 6 : 4;
+        const BUFFER_ABOVE = this._gridBufferAbove || (isListView ? 6 : 4);
         const poolRows = Math.min(totalRows, POOL_ROWS);
         const rowHeight = this.state.gridCardRowHeight || this._measureGridRowHeight(grid, columns) || 350;
 
@@ -4486,6 +4594,20 @@ class LibraryPage extends Page {
         // Detect large jumps (e.g. alphabet letter jump or fast page scroll)
         // If the jump delta exceeds half the pool, perform an O(N) full re-index
         if (Math.abs(idealStartRow - startRow) >= Math.floor(poolRows / 2)) {
+            // Rebuilding the rows destroys the focused card; remember its item so focus
+            // can stay on it (it fell back to the first card, rows above, after a batch load)
+            let keepFocusIndex = -1;
+            const focused = focusManager.getFocused();
+            if (focused && grid.contains(focused)) {
+                const before = grid.querySelectorAll('.media-card');
+                for (let i = 0; i < before.length; i++) {
+                    if (before[i] === focused) {
+                        keepFocusIndex = this.state.gridWindowStart + i;
+                        break;
+                    }
+                }
+            }
+
             const rowsArray = Array.from(rowNodes);
             for (let i = 0; i < rowsArray.length; i++) {
                 const targetRowIndex = idealStartRow + i;
@@ -4511,6 +4633,17 @@ class LibraryPage extends Page {
             this._loadVisibleGridRows(grid, currentRow, totalRows);
             // Restore focus/navigation state immediately across the re-indexed grid
             focusManager.invalidateCache('library-grid');
+            if (keepFocusIndex >= this.state.gridWindowStart && keepFocusIndex < this.state.gridWindowEnd) {
+                const card = grid.querySelectorAll('.media-card')[keepFocusIndex - this.state.gridWindowStart];
+                if (card) {
+                    this._refocusingGrid = true;
+                    try {
+                        focusManager.focusElement(card, { skipScroll: true });
+                    } finally {
+                        this._refocusingGrid = false;
+                    }
+                }
+            }
             // Schedule speculative lookahead image pre-warm after the navigation frame settles
             this._schedulePreWarm(this._currentEndRow + 1, 1);
             return;
@@ -4519,8 +4652,22 @@ class LibraryPage extends Page {
         // Incremental recycling for continuous scrolling and step-by-step D-pad navigation
         let domChanged = false;
 
+        // While content is gliding, rebuild only the rows needed now (the screen
+        // around the focus plus the next press); the rest of the re-centering waits
+        // until the glide ends. Rebuilding off-screen rows mid-glide forced a heavy
+        // main-thread frame into the motion on every press (TV: repeated frames).
+        let limitDownStart = idealStartRow;
+        let limitUpStart = idealStartRow;
+        const gliding = scrollController.isAnimating;
+        if (gliding) {
+            const NEEDED_BELOW = 4;
+            const NEEDED_ABOVE = 2;
+            limitDownStart = Math.min(idealStartRow, startRow + Math.max(0, currentRow + NEEDED_BELOW - endRow));
+            limitUpStart = Math.max(idealStartRow, startRow - Math.max(0, startRow - (currentRow - NEEDED_ABOVE)));
+        }
+
         // Navigate DOWN: recycle top rows to the bottom
-        while (startRow < idealStartRow && endRow < totalRows - 1) {
+        while (startRow < limitDownStart && endRow < totalRows - 1) {
             const topRow = grid.firstElementChild;
             if (!topRow || !topRow.classList.contains('virtual-grid-row')) break;
 
@@ -4547,7 +4694,7 @@ class LibraryPage extends Page {
         }
 
         // Navigate UP: recycle bottom rows to the top
-        while (startRow > idealStartRow && startRow > 0) {
+        while (startRow > limitUpStart && startRow > 0) {
             const bottomRow = grid.lastElementChild;
             if (!bottomRow || !bottomRow.classList.contains('virtual-grid-row')) break;
 
@@ -4595,10 +4742,170 @@ class LibraryPage extends Page {
             // Schedule speculative lookahead image pre-warming after the navigation frame
             this._schedulePreWarm(endRow + 1, 1);
         }
+
+        // Finish the re-centering once nothing moves (latest position wins)
+        if (startRow !== idealStartRow) {
+            this._deferredGridSync = [currentRow, targetItemIndex];
+            if (!this._cancelDeferredGridSync) {
+                this._cancelDeferredGridSync = scrollController.whenIdle(() => {
+                    this._cancelDeferredGridSync = null;
+                    const pending = this._deferredGridSync;
+                    this._deferredGridSync = null;
+                    if (pending && !this._suspended && this.$('#library-grid')) {
+                        this._syncVirtualGrid(pending[0], pending[1]);
+                    }
+                });
+            }
+        }
     }
 
     /**
-     * Loads any unloaded images in the active viewport window [currentRow .. currentRow + 3].
+     * Fast scrolling (a held button, or presses as quick as one): rows pass by faster
+     * than their posters can load and appear, and that image work is most of the
+     * dropped frames (Samsung Tizen 9 TV, holding Down in a 195-film grid: 16-17%
+     * repeated frames with images, 6% without). While presses come this fast no image
+     * starts loading and the cards keep a plain placeholder; once they stop, the rows
+     * are loaded nearest to the focus first, one row per frame.
+     * @private
+     */
+    _noteGridPress() {
+        // Presses closer together than this count as fast (Settings > Performance, 150-250 ms)
+        const fastSetting = parseInt(storage.getItem('pref:libraryFastScrollMs'), 10);
+        const FAST_PRESS_MS = fastSetting >= 100 && fastSetting <= 400 ? fastSetting : 175;
+        // Stopped = no press for this long. Longer than FAST_PRESS_MS: tapping is not even,
+        // and one slower tap ended fast mode mid-scroll and loaded a screen of images while
+        // the presses went on (Samsung Tizen 9, Films, taps 180-290 ms apart: 35 image
+        // requests during the taps -> 0, frames made late 10% -> 2.5%).
+        const STOPPED_MS = 500;
+        const now = performance.now();
+        const fast = this._lastGridPressAt !== undefined && now - this._lastGridPressAt < FAST_PRESS_MS;
+        this._lastGridPressAt = now;
+        if (!fast && !this._fastScroll) return;
+
+        this._fastScroll = true;
+        // Expires by itself, so a page left mid-scroll never blocks images elsewhere
+        lazyLoader.holdLoadsUntil = now + STOPPED_MS + 600;
+        if (this._fastLoadFrame) {
+            cancelAnimationFrame(this._fastLoadFrame);
+            this._fastLoadFrame = null;
+        }
+        clearTimeout(this._fastScrollTimer);
+        this._fastScrollTimer = setTimeout(() => {
+            this._fastScrollTimer = null;
+            this._cancelFastScrollIdle = scrollController.whenIdle(() => {
+                this._cancelFastScrollIdle = null;
+                this._loadAfterFastScroll();
+            });
+        }, STOPPED_MS);
+    }
+
+    /**
+     * Whether a fixed-size page may keep all its grid rows (and load all its posters):
+     * modern-tier engines outside Low VRAM mode.
+     * @returns {boolean}
+     * @private
+     */
+    _canKeepAllGridRows() {
+        if (platformInfo.isLegacyEngine || platformInfo.layoutTier !== 'modern') return false;
+        return document.documentElement.getAttribute('data-low-vram') !== 'true';
+    }
+
+    /**
+     * Setting "Load All Posters When a Library Opens" (off by default): once a fixed-size
+     * page has built its rows, every poster of the page is put in place, one row per idle
+     * moment (never during a scroll), nearest to the focus first. The first pass through
+     * the page then scrolls like a page seen before, instead of loading and revealing
+     * posters while it moves. The poster files are already in memory (poster pre-load);
+     * the browser keeps decoded copies in its own size-limited cache.
+     * @param {HTMLElement} grid
+     * @private
+     */
+    _loadAllGridPosters(grid) {
+        if (storage.getItem('pref:libraryLoadAllPosters') !== 'true') return;
+        if (this._cancelLoadAllPosters) this._cancelLoadAllPosters();
+        const step = () => {
+            this._cancelLoadAllPosters = null;
+            if (this._isDestroyed || this._suspended || !grid.isConnected) return;
+            // Fast scrolling holds image loads: try again once it has stopped
+            const held = lazyLoader.holdLoadsUntil - performance.now();
+            if (held > 0) {
+                const timer = setTimeout(() => {
+                    this._cancelLoadAllPosters = scrollController.whenIdle(step);
+                }, held + 50);
+                this._cancelLoadAllPosters = () => clearTimeout(timer);
+                return;
+            }
+            const pendingRows = [];
+            const rows = grid.querySelectorAll('.virtual-grid-row');
+            for (let i = 0; i < rows.length; i++) {
+                if (rows[i].querySelector('img[data-src]:not(.loaded):not([data-lazy-loading])'))
+                    pendingRows.push(rows[i]);
+            }
+            if (!pendingRows.length) return;
+            const focused = grid.querySelector('.media-card.focused');
+            const focusRowEl = focused && focused.closest('.virtual-grid-row');
+            const focusRow = focusRowEl ? parseInt(focusRowEl.dataset.rowIndex, 10) || 0 : 0;
+            let nearest = pendingRows[0];
+            for (let i = 1; i < pendingRows.length; i++) {
+                const d = Math.abs((parseInt(pendingRows[i].dataset.rowIndex, 10) || 0) - focusRow);
+                if (d < Math.abs((parseInt(nearest.dataset.rowIndex, 10) || 0) - focusRow)) nearest = pendingRows[i];
+            }
+            const imgs = nearest.querySelectorAll('img[data-src]:not(.loaded)');
+            for (let i = 0; i < imgs.length; i++) lazyLoader.forceLoad(imgs[i]);
+            this._cancelLoadAllPosters = scrollController.whenIdle(step);
+        };
+        this._cancelLoadAllPosters = scrollController.whenIdle(step);
+    }
+
+    /** @private */
+    _loadAfterFastScroll() {
+        this._fastScroll = false;
+        lazyLoader.holdLoadsUntil = 0;
+        const grid = this.$('#library-grid');
+        if (!grid || this._suspended || this._isDestroyed) return;
+
+        const rows = Array.from(grid.querySelectorAll('.virtual-grid-row'));
+        const focused = focusManager.getFocused();
+        const focusRow = focused && grid.contains(focused) ? focused.closest('.virtual-grid-row') : null;
+        const center = Math.max(0, rows.indexOf(focusRow));
+        // Focus row first, then alternately below and above it
+        const order = rows
+            .map((row, i) => ({ row, d: i >= center ? (i - center) * 2 : (center - i) * 2 + 1 }))
+            .sort((a, b) => a.d - b.d)
+            .map((o) => o.row);
+
+        const step = () => {
+            this._fastLoadFrame = null;
+            if (this._fastScroll || this._suspended || this._isDestroyed) return;
+            const row = order.shift();
+            if (!row) return;
+            if (row.isConnected) {
+                const imgs = row.querySelectorAll('img[data-src]');
+                for (let i = 0; i < imgs.length; i++) lazyLoader.forceLoad(imgs[i]);
+            }
+            if (order.length) this._fastLoadFrame = requestAnimationFrame(step);
+        };
+        step();
+    }
+
+    /** @private */
+    _cancelFastScroll() {
+        clearTimeout(this._fastScrollTimer);
+        this._fastScrollTimer = null;
+        if (this._cancelFastScrollIdle) {
+            this._cancelFastScrollIdle();
+            this._cancelFastScrollIdle = null;
+        }
+        if (this._fastLoadFrame) {
+            cancelAnimationFrame(this._fastLoadFrame);
+            this._fastLoadFrame = null;
+        }
+        if (this._fastScroll) lazyLoader.holdLoadsUntil = 0;
+        this._fastScroll = false;
+    }
+
+    /**
+     * Loads any unloaded images in the active viewport window [currentRow - 1 .. currentRow + 3].
      * Ensures rows entering from below load reliably on legacy TV engines where
      * IntersectionObserver cannot track overflow-scrolled virtual tracks.
      *
@@ -4609,7 +4916,27 @@ class LibraryPage extends Page {
      */
     _loadVisibleGridRows(grid, currentRow, totalRows) {
         const visibleBottomRow = Math.min(totalRows - 1, currentRow + 3);
-        for (let r = Math.max(0, currentRow); r <= visibleBottomRow; r++) {
+        // While the camera glides, only the rows that can be on screen load now; the rows
+        // below wait until the glide ends (still off screen then, so nothing visible
+        // changes). An image that arrived mid-glide was decoded, rasterized and uploaded
+        // while the screen moved (Samsung Tizen 9, Films, posters already in the memory
+        // cache: 12 single presses 47 -> 5 repeated frames).
+        let lastRow = visibleBottomRow;
+        if (scrollController.isAnimating) {
+            lastRow = Math.min(visibleBottomRow, currentRow + 1);
+            this._deferredRowLoad = { grid, currentRow, totalRows };
+            if (!this._cancelDeferredRowLoad) {
+                this._cancelDeferredRowLoad = scrollController.whenIdle(() => {
+                    this._cancelDeferredRowLoad = null;
+                    const pending = this._deferredRowLoad;
+                    this._deferredRowLoad = null;
+                    if (pending && !this._isDestroyed && pending.grid.isConnected) {
+                        this._loadVisibleGridRows(pending.grid, pending.currentRow, pending.totalRows);
+                    }
+                });
+            }
+        }
+        for (let r = Math.max(0, currentRow - 1); r <= lastRow; r++) {
             const rowEl = grid.querySelector(`.virtual-grid-row[data-row-index="${r}"]`);
             if (!rowEl || rowEl.dataset.skeleton === 'true') continue;
 
@@ -5357,14 +5684,10 @@ class LibraryPage extends Page {
         // Eagerly force-load posters for visible and upcoming cards (target row + forward buffer)
         // so media appears instantly without waiting on IntersectionObserver
         const visibleEnd = Math.min(allCards.length, Math.max(0, cardDomIndex) + columns * 4);
-        for (let i = Math.max(0, cardDomIndex); i < visibleEnd; i++) {
+        for (let i = Math.max(0, cardDomIndex - columns); i < visibleEnd; i++) {
             const img = allCards[i].querySelector('img[data-src]');
             if (img) lazyLoader.forceLoad(img);
         }
-        if (this.state.isInfinite || this.state.limit >= 60) {
-            lazyLoader.observe(grid);
-        }
-
         // Resolve target card either by computed index offset or unique item identifier
         let targetCard =
             cardDomIndex >= 0 && cardDomIndex < allCards.length
@@ -5486,6 +5809,18 @@ class LibraryPage extends Page {
             this.state.scrollAlphaChar = char;
             const picker = this.$('#alpha-picker');
             if (picker) {
+                // The letter follows the scroll without fading: the rail's colour fades run
+                // on the main thread, and while scrolling Films the letter changes every
+                // other row, so they repainted the page nearly every frame of the glide.
+                // Removed two frames later, so focusing the rail keeps its animations.
+                picker.classList.add('alpha-picker--instant');
+                if (this._alphaInstantFrame) cancelAnimationFrame(this._alphaInstantFrame);
+                this._alphaInstantFrame = requestAnimationFrame(() => {
+                    this._alphaInstantFrame = requestAnimationFrame(() => {
+                        this._alphaInstantFrame = null;
+                        picker.classList.remove('alpha-picker--instant');
+                    });
+                });
                 const allBtns = picker.querySelectorAll('.alpha-btn');
                 allBtns.forEach((b) => b.classList.toggle('active', b.dataset.char === char));
             }
@@ -5672,23 +6007,11 @@ class LibraryPage extends Page {
         if (this.state._hasMoreInfinite === false) return;
         if (this.state.totalRecordCount > 0 && this.state.items.length >= this.state.totalRecordCount) return;
 
-        // If viewport is running an active scroll animation and this is a background prefetch,
-        // defer the fetch until scrolling settles to keep compositor frame rates steady at 60fps.
-        if (
-            silent &&
-            (scrollController.isVerticalAnimating ||
-                (window.__scrollController && window.__scrollController.isAnimating))
-        ) {
-            const onScrollFinish = () => {
-                eventBus.off('scroll:finished', onScrollFinish);
-                if (!this._isDestroyed && !this._suspended && !this._isLoadingMore) {
-                    this._loadNextInfiniteBatch(true);
-                }
-            };
-            eventBus.on('scroll:finished', onScrollFinish);
-            return;
-        }
-
+        // No waiting for the scroll to settle: callers ask for the next batch when focus
+        // is within a few rows of the loaded end, and with fast presses the glides chain,
+        // so a wait for scroll:finished started the fetch only once the user hit the end
+        // and stopped (TV: 2.5 s stuck on the last loaded row). The far-ahead background
+        // prefetch (_scheduleLibraryIdlePrefetch) still waits for idle by itself.
         this._isLoadingMore = true;
 
         // Only display visible loading indicator when the user explicitly reaches the edge
@@ -5948,10 +6271,47 @@ class LibraryPage extends Page {
             // Run pre-warm on the next idle animation frame
             requestAnimationFrame(() => {
                 if (!this._isDestroyed) {
-                    this._preWarmUpcomingRows(targetRow, rowCount);
+                    const [fromRow, rows, keep] = this._posterPrefetchRange(targetRow, rowCount);
+                    this._preWarmUpcomingRows(fromRow, rows, keep);
                 }
             });
         }, 150);
+    }
+
+    /**
+     * Rows whose posters to pre-load (setting "Pre-load library posters", off by default).
+     * A fixed page size pre-loads the whole page (150 items at most) once; infinite scroll
+     * keeps the posters of the next 100 items ready and adds another 100 when the focus
+     * gets within 50 items of the end. These posters are kept in memory until the page is
+     * left, so the grid gets them from the memory cache like a library visited before.
+     * The image cache only loads them while nothing scrolls. With the setting off, only
+     * the row after the rendered rows is pre-loaded (as before).
+     * @param {number} targetRow - First row after the rendered rows
+     * @param {number} rowCount - Rows the caller asked for
+     * @returns {Array} [fromRow, rowCount, keep]
+     * @private
+     */
+    _posterPrefetchRange(targetRow, rowCount) {
+        const items = this.state.items;
+        const columns = this.state._gridColumns;
+        if (storage.getItem('pref:libraryPosterPrefetch') !== 'true' || !items || !items.length || !columns) {
+            return [targetRow, rowCount, false];
+        }
+        if (this._posterPrefetchItems !== items) {
+            this._posterPrefetchItems = items;
+            this._posterPrefetchEnd = 0;
+        }
+        if (!this.state.isInfinite) {
+            if (this._posterPrefetchEnd) return [targetRow, rowCount, false];
+            this._posterPrefetchEnd = items.length;
+            return [0, Math.ceil(items.length / columns), true];
+        }
+        const BATCH = 100;
+        const fromRow = Math.max(0, targetRow);
+        const from = fromRow * columns;
+        if (this._posterPrefetchEnd - from >= BATCH / 2) return [targetRow, rowCount, false];
+        this._posterPrefetchEnd = Math.min(items.length, Math.max(this._posterPrefetchEnd, from) + BATCH);
+        return [fromRow, Math.ceil(this._posterPrefetchEnd / columns) - fromRow, true];
     }
 
     /**
@@ -5968,9 +6328,10 @@ class LibraryPage extends Page {
      *
      * @param {number} targetRow - The starting row index to pre-warm
      * @param {number} [rowCount=1] - Number of forward rows to pre-warm (defaults to 1)
+     * @param {boolean} [keep=false] - Keep the pre-loaded images in memory (see ImageCache)
      * =========================================================================
      */
-    _preWarmUpcomingRows(targetRow, rowCount = 1) {
+    _preWarmUpcomingRows(targetRow, rowCount = 1, keep = false) {
         if (!imageCache || this._isDestroyed) return;
         const items = this.state.items;
         const columns = this.state._gridColumns;
@@ -5984,12 +6345,11 @@ class LibraryPage extends Page {
         const endIdx = Math.min(items.length, endR * columns);
         if (startIdx >= endIdx) return;
 
-        const slice = items.slice(startIdx, endIdx);
-        const ctx = this.state._gridRenderContext || {};
-        const isLandscape = ctx.isLandscape || false;
-        const isSquare = this.state.viewMode === 'square' || this.state.viewMode === 'artist';
-        const sizeType = isLandscape ? 'card-backdrop' : isSquare ? 'square' : 'poster';
-        const { maxWidth, quality } = imageService.getParams(sizeType, 'library');
+        // The exact URLs the grid cards will request (same size and quality), taken from
+        // the card markup itself (cached by CardRenderer). A URL built separately asked
+        // for another size, so the browser cache never served a pre-loaded poster.
+        const html = this._buildGridChunkHtml(items.slice(startIdx, endIdx));
+        const SRC = 'data-src="';
 
         // Track pre-warmed image URLs in an instance Set to avoid repeating work
         if (!this._preWarmedUrls) {
@@ -5997,28 +6357,10 @@ class LibraryPage extends Page {
         }
 
         const urls = [];
-        for (let i = 0; i < slice.length; i++) {
-            const item = slice[i];
-            const itemId = item.Id;
-            let url = null;
-            if (isLandscape) {
-                if (item.ImageTags?.Thumb) {
-                    url = api.getImageUrl(itemId, 'Thumb', { maxWidth, quality, tag: item.ImageTags.Thumb });
-                } else if (item.BackdropImageTags?.length > 0) {
-                    url = api.getImageUrl(itemId, 'Backdrop', { maxWidth, quality });
-                } else if (item.SeriesId && item.SeriesThumbImageTag) {
-                    url = api.getImageUrl(item.SeriesId, 'Thumb', { maxWidth, quality, tag: item.SeriesThumbImageTag });
-                } else if (item.ImageTags?.Primary) {
-                    url = api.getImageUrl(itemId, 'Primary', { maxWidth, quality, tag: item.ImageTags.Primary });
-                }
-            } else {
-                if (item.ImageTags?.Primary) {
-                    url = api.getImageUrl(itemId, 'Primary', { maxWidth, quality, tag: item.ImageTags.Primary });
-                } else if (item.SeriesId) {
-                    url = api.getImageUrl(item.SeriesId, 'Primary', { maxWidth, quality });
-                }
-            }
-            if (url && !this._preWarmedUrls.has(url)) {
+        for (let at = html.indexOf(SRC); at !== -1; at = html.indexOf(SRC, at + 1)) {
+            const end = html.indexOf('"', at + SRC.length);
+            const url = html.slice(at + SRC.length, end).replace(/&amp;/g, '&');
+            if (url && !url.startsWith('data:') && !this._preWarmedUrls.has(url)) {
                 this._preWarmedUrls.add(url);
                 urls.push(url);
             }
@@ -6030,7 +6372,7 @@ class LibraryPage extends Page {
         }
 
         if (urls.length > 0) {
-            imageCache.preload(urls);
+            imageCache.preload(urls, { keep });
         }
     }
 

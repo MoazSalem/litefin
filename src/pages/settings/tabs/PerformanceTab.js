@@ -210,6 +210,28 @@ ${tizenDisplaySetting}
                 </div>
 
                 <div class="setting-item">
+                    <div class="setting-label"><span class="setting-name" data-i18n="LabelLibraryPosterPrefetch">${i18n.t('LabelLibraryPosterPrefetch') || 'Pre-load Library Posters'}</span><span class="setting-description" data-i18n="LibraryPosterPrefetchDescription">${i18n.t('LibraryPosterPrefetchDescription') || 'Loads the posters of the whole page (or the next 100 in infinite scroll) while idle, for smoother scrolling.'}</span></div>
+                    <div class="setting-control"><button class="toggle-switch ${storage.getItem('pref:libraryPosterPrefetch') === 'true' ? 'active' : ''}" id="toggle-library-poster-prefetch" tabindex="0"></button></div>
+                </div>
+
+                <div class="setting-item">
+                    <div class="setting-label"><span class="setting-name" data-i18n="LabelLibraryLoadAllPosters">${i18n.t('LabelLibraryLoadAllPosters') || 'Load All Posters When a Library Opens'}</span><span class="setting-description" data-i18n="LibraryLoadAllPostersDescription">${i18n.t('LibraryLoadAllPostersDescription') || 'Pages with a fixed number of items put every poster in place right after opening, so the first scroll through the page is as smooth as the next ones. Newer TVs only, not in Low VRAM mode.'}</span></div>
+                    <div class="setting-control"><button class="toggle-switch ${storage.getItem('pref:libraryLoadAllPosters') === 'true' ? 'active' : ''}" id="toggle-library-load-all-posters" tabindex="0"></button></div>
+                </div>
+
+                <div class="setting-item">
+                    <div class="setting-label"><span class="setting-name" data-i18n="LabelLibraryFastScroll">${i18n.t('LabelLibraryFastScroll') || 'Library Fast Scrolling'}</span><span class="setting-description" data-i18n="LibraryFastScrollDescription">${i18n.t('LibraryFastScrollDescription') || 'Presses closer together than this count as fast scrolling: posters wait until you stop. Lower it if posters stay empty while you tap at a normal pace.'}</span></div>
+                    <div class="setting-control">${this._renderDropdown(
+                        'library-fast-scroll-select',
+                        [150, 160, 170, 175, 180, 190, 200, 210, 220, 225, 230, 240, 250].map((ms) => ({
+                            value: String(ms),
+                            label: ms === 175 ? `${ms} ms (${i18n.t('Default') || 'Default'})` : `${ms} ms`
+                        })),
+                        storage.getItem('pref:libraryFastScrollMs') || '175'
+                    )}</div>
+                </div>
+
+                <div class="setting-item">
                     <div class="setting-label"><span class="setting-name" data-i18n="LabelPlayQueueEpisodeLimit">${i18n.t('LabelPlayQueueEpisodeLimit') || 'Episode Queue Window Size'}</span><span class="setting-description" data-i18n="PlayQueueEpisodeLimitDescription">${i18n.t('PlayQueueEpisodeLimitDescription') || 'Number of episodes to load into queue around active item.'}</span></div>
                     <div class="setting-control">${this._renderDropdown(
                         'play-queue-episode-limit-select',
@@ -370,6 +392,28 @@ ${tizenDisplaySetting}
                 storage.setItem('pref:alphaPickerScrollMode', String(nextState));
                 alphaPickerToggle.classList.toggle('active', nextState);
                 log.info(`Alpha picker quick jump preference set to: ${nextState}`);
+            });
+        }
+
+        // Toggle Load All Posters When a Library Opens
+        const loadAllPostersToggle = root.querySelector('#toggle-library-load-all-posters');
+        if (loadAllPostersToggle) {
+            this._addListener(loadAllPostersToggle, 'click', () => {
+                const nextState = storage.getItem('pref:libraryLoadAllPosters') !== 'true';
+                storage.setItem('pref:libraryLoadAllPosters', String(nextState));
+                loadAllPostersToggle.classList.toggle('active', nextState);
+                log.info(`Library load all posters preference set to: ${nextState}`);
+            });
+        }
+
+        // Toggle Pre-load Library Posters
+        const posterPrefetchToggle = root.querySelector('#toggle-library-poster-prefetch');
+        if (posterPrefetchToggle) {
+            this._addListener(posterPrefetchToggle, 'click', () => {
+                const nextState = storage.getItem('pref:libraryPosterPrefetch') !== 'true';
+                storage.setItem('pref:libraryPosterPrefetch', String(nextState));
+                posterPrefetchToggle.classList.toggle('active', nextState);
+                log.info(`Library poster pre-load preference set to: ${nextState}`);
             });
         }
 

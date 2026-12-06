@@ -298,7 +298,7 @@ class Page extends Component {
         if (this._resumeScroll && document.contains(this._resumeScroll.el)) {
             this._resumeScroll.el.scrollTop = this._resumeScroll.top;
         }
-        lazyLoader.observe(this.el);
+        this.reobserveImages();
         this.onResume();
 
         const target = this._resumeFocus;
@@ -308,6 +308,11 @@ class Page extends Component {
         } else if (this._focusSections.length) {
             focusManager.setActiveSection(this._focusSections[0], true);
         }
+    }
+
+    /** Hook: give the page's images back to the lazy loader after a resume. */
+    reobserveImages() {
+        lazyLoader.observe(this.el);
     }
 
     /** Hook: pause timers / background work while hidden. */

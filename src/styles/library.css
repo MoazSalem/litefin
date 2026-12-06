@@ -1372,6 +1372,11 @@ html[data-alpha-picker-position="right"] .alpha-btn.active {
     -webkit-transform: scale(1.18) !important;
 }
 
+/* Letter changes that follow the grid scroll are instant (LibraryPage._updateAlphaPickerActiveLetter) */
+#alpha-picker.alpha-picker--instant .alpha-btn {
+    transition: none !important;
+}
+
 html[data-alpha-picker-position="right"] .alpha-btn:focus,
 html[data-alpha-picker-position="right"] .alpha-btn.focused,
 html[data-alpha-picker-position="right"] .alpha-btn:hover {

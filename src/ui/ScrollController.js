@@ -615,6 +615,44 @@ class ScrollController {
     }
 
     /**
+     * Run non-urgent work once nothing is scrolling.
+     *
+     * DOM changes while content glides (rebuilding off-screen rows, re-indexing)
+     * make the TV run a heavy main-thread frame and commit in the middle of the
+     * motion, which shows as repeated frames. Work that is not needed for the
+     * current frame waits for `scroll:finished`; `maxWaitMs` bounds the wait
+     * when glides keep chaining (a held or rapidly pressed key). Callers keep
+     * their own urgency check and do the work at once when it is needed now.
+     *
+     * @param {() => void} fn
+     * @param {number} [maxWaitMs=1500]
+     * @returns {() => void} Cancels the pending call
+     */
+    whenIdle(fn, maxWaitMs = 1500) {
+        let done = false;
+        let timer = null;
+        const run = () => {
+            if (done) return;
+            done = true;
+            if (timer) clearTimeout(timer);
+            eventBus.off('scroll:finished', run);
+            fn();
+        };
+        if (!this.isAnimating) {
+            timer = setTimeout(run, 0);
+        } else {
+            eventBus.on('scroll:finished', run);
+            timer = setTimeout(run, maxWaitMs);
+        }
+        return () => {
+            if (done) return;
+            done = true;
+            if (timer) clearTimeout(timer);
+            eventBus.off('scroll:finished', run);
+        };
+    }
+
+    /**
      * Suspends ImageCache pre-warming while the viewport is in motion. Keeping
      * image decodes off the main thread during D-pad scrolling is the single
      * biggest win for smooth TV navigation on legacy panels.

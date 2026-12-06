@@ -70,6 +70,11 @@ class LazyLoader {
         // or scroll event). Deferred work stays parked while the user is active.
         this._lastInteractionAt = 0;
 
+        // performance.now() until which no image starts loading. A page sets it while
+        // the user scrolls faster than images can be shown (LibraryPage fast scroll)
+        // and loads what is on screen itself afterwards; it expires on its own.
+        this.holdLoadsUntil = 0;
+
         // Track cancellable post-scroll marquee/BlurHash settle work so rapid
         // consecutive key presses never collide with ScrollController.finish.
         this._postScrollSettleTimerId = null;
@@ -998,6 +1003,7 @@ class LazyLoader {
     }
 
     _loadImage(img) {
+        if (this.holdLoadsUntil && performance.now() < this.holdLoadsUntil) return;
         if (!img || !img.dataset.src || img.classList.contains('loaded')) return;
         // Prevent re-entering while a load is in-flight.
         // The IntersectionObserver may fire before onload completes on

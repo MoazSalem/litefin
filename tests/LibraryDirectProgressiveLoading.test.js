@@ -80,9 +80,9 @@ test('LibraryPage: Skip lazy loading and row recycling for grids with limit < 60
 
     // 2. Pool rows must match totalRows in skip-lazy mode
     assert.strictEqual(
-        librarySource.includes('const POOL_ROWS = isSkipLazy ? totalRows : (isListView ? 22 : 14);'),
+        librarySource.includes('const POOL_ROWS = isSkipLazy || keepAllRows ? totalRows : (isListView ? 22 : 14);'),
         true,
-        'POOL_ROWS must expand to totalRows in skip-lazy mode so all rows exist in DOM'
+        'POOL_ROWS must expand to totalRows in skip-lazy mode (and for fixed-size pages) so all rows exist in DOM'
     );
 
     // 3. In _syncVirtualGrid, row recycling must be bypassed in skip-lazy mode
@@ -92,25 +92,19 @@ test('LibraryPage: Skip lazy loading and row recycling for grids with limit < 60
         '_syncVirtualGrid must bail out without recycling when isSkipLazy is true'
     );
 
-    // 4. In _restoreGridFocus, lazyLoader.observe(grid) must be bypassed in skip-lazy mode
+    // 4. The grid loads its own images around the focus; the grid is never handed to
+    // the IntersectionObserver (it recomputed every pooled image on each glide frame)
     assert.strictEqual(
-        librarySource.includes(
-            'if (this.state.isInfinite || this.state.limit >= 60) {\n            lazyLoader.observe(grid);\n        }'
-        ),
-        true,
-        '_restoreGridFocus must only observe grid when limit >= 60 or infinite'
+        librarySource.includes('lazyLoader.observe(grid)'),
+        false,
+        '_restoreGridFocus must not hand the grid to the IntersectionObserver'
     );
 
-    // 5. In _hookGridCards, lazyLoader.observer.observe must be skipped when limit < 60
+    // 5. _hookGridCards never registers grid images with the IntersectionObserver
     assert.strictEqual(
-        librarySource.includes('const skipLazy = !this.state.isInfinite && this.state.limit < 60;'),
-        true,
-        '_hookGridCards must derive skipLazy based on limit < 60'
-    );
-    assert.strictEqual(
-        librarySource.includes('else if (!skipLazy && lazyLoader && lazyLoader.observer) {'),
-        true,
-        '_hookGridCards must avoid registering images with lazyLoader.observer when skipLazy is true'
+        librarySource.includes('lazyLoader.observer.observe(img)'),
+        false,
+        '_hookGridCards must not register grid images with lazyLoader.observer'
     );
 });
 
