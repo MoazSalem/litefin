@@ -2503,13 +2503,19 @@ html[dir="rtl"][data-layout-quirks="c26"] .episode-row-rating svg {
    height, and one never drawn uses the poster row height until it comes near the screen.
    Mobile layouts give episode rows an automatic height, so this is for TVs only.
    The size needs the "auto" keyword (Chromium 95+); without it a skipped section
-   would collapse, so older engines keep every row drawn. */
-@supports (contain-intrinsic-size: auto 1px) {
+   would collapse, so older engines keep every row drawn.
+   A skipped row also clips its paint to its own box, and the focused episode card is
+   scaled a little past its row: the clip margin keeps its rounded focus ring whole.
+   Engines without overflow-clip-margin keep every episode row drawn. */
+@supports (contain-intrinsic-size: auto 1px) and (overflow-clip-margin: 1px) {
     html[data-device-type="tv"]:not([data-litefin-scaled]):not([data-litefin-portrait]) .episode-list-container > .episode-row {
         content-visibility: auto;
         contain-intrinsic-size: auto 250px;
+        overflow-clip-margin: 24px;
     }
+}
 
+@supports (contain-intrinsic-size: auto 1px) {
     html[data-device-type="tv"] .details-content section.media-row {
         content-visibility: auto;
         contain-intrinsic-size: auto 511px;
