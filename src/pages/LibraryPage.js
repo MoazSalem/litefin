@@ -3972,7 +3972,8 @@ class LibraryPage extends Page {
             // Direct D-pad focus takes precedence over manual scroll tracking
             this._isManualScroll = false;
             this._lastFocusTime = Date.now();
-            this._noteGridPress();
+            // The grid putting focus back after a re-index is not a press
+            if (!this._refocusingGrid) this._noteGridPress();
 
             this._gridFocusElement = element;
             this._pendingFocusEval = true;
@@ -4634,7 +4635,14 @@ class LibraryPage extends Page {
             focusManager.invalidateCache('library-grid');
             if (keepFocusIndex >= this.state.gridWindowStart && keepFocusIndex < this.state.gridWindowEnd) {
                 const card = grid.querySelectorAll('.media-card')[keepFocusIndex - this.state.gridWindowStart];
-                if (card) focusManager.focusElement(card, { skipScroll: true });
+                if (card) {
+                    this._refocusingGrid = true;
+                    try {
+                        focusManager.focusElement(card, { skipScroll: true });
+                    } finally {
+                        this._refocusingGrid = false;
+                    }
+                }
             }
             // Schedule speculative lookahead image pre-warm after the navigation frame settles
             this._schedulePreWarm(this._currentEndRow + 1, 1);
