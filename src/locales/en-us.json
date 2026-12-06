@@ -1464,6 +1464,7 @@
     "Series": "TV Shows",
     "SeriesYearToPresent": "{0} - Present",
     "ServerOffline": "Server Offline",
+    "ServerUrlSubtitle": "Enter the URL or IP address of your Jellyfin server.",
     "ServerUnreachable": "Server Unreachable",
     "ServerUnreachableMessage": "Server is unreachable. Check your network and server status.",
     "SetAsPrimary": "Set as Primary",

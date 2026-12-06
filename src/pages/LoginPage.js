@@ -131,6 +131,7 @@ class LoginPage extends Page {
                                 id="server-url"
                                 class="text-input tv-input server-url-input"
                                 placeholder="192.168.x.x"
+                                dir="ltr"
                                 autocomplete="off"
                                 readonly
                                 tabindex="0"
@@ -312,6 +313,8 @@ class LoginPage extends Page {
                     <!-- Server URL Form -->
                     <div class="login-section server-section" data-section="server">
                         <h2 class="section-title" data-i18n="HeaderConnectToServer">${i18n.t('HeaderConnectToServer')}</h2>
+                        <!-- Translated subtitle replacing the former CSS ::after pseudo-element -->
+                        <p class="section-subtitle" data-i18n="ServerUrlSubtitle">${i18n.t('ServerUrlSubtitle')}</p>
                         <label class="input-label" data-i18n="HeaderConnectToServer">${i18n.t('HeaderConnectToServer')}</label>
                         <div class="server-input-container">
                             <input
@@ -319,6 +322,7 @@ class LoginPage extends Page {
                                 id="server-url"
                                 class="text-input tv-input server-url-input"
                                 placeholder="192.168.x.x"
+                                dir="ltr"
                                 autocomplete="off"
                                 readonly
                                 tabindex="0"

@@ -7,13 +7,17 @@ html[data-layout-login="modern"] .server-section {
     width: 100%;
 }
 
-html[data-layout-login="modern"] .server-section .section-title::after {
-    content: 'Enter the URL or IP address of your Jellyfin server.';
+/* Remove title bottom margin so the translated subtitle controls spacing */
+html[data-layout-login="modern"] .server-section .section-title {
+    margin-bottom: 0;
+}
+
+html[data-layout-login="modern"] .server-section .section-subtitle {
     display: block;
     font-size: 1.3rem;
     font-weight: 400;
     opacity: 0.4;
-    margin-top: 12px;
+    margin: 12px 0 8px 0;
 }
 
 html[data-layout-login="modern"] .server-input-container {

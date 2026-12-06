@@ -2756,15 +2756,18 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         line-height: 1.15 !important;
     }
 
+    html[data-litefin-portrait] .server-section .section-title {
+        margin-bottom: 0 !important;
+    }
+
     /* Modern subtitle typography under section title with crisp, readable contrast */
-    html[data-litefin-portrait] .server-section .section-title::after {
-        content: 'Enter the URL or IP address of your Jellyfin server.' !important;
+    html[data-litefin-portrait] .server-section .section-subtitle {
         display: block !important;
         font-size: 1.35rem !important;
         font-weight: 400 !important;
         color: rgba(255, 255, 255, 0.82) !important;
         -webkit-text-fill-color: rgba(255, 255, 255, 0.82) !important;
-        margin-top: 10px !important;
+        margin: 10px 0 8px 0 !important;
         letter-spacing: normal !important;
         line-height: 1.4 !important;
     }

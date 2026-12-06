@@ -1453,6 +1453,7 @@
     "Series": "المسلسل",
     "SeriesYearToPresent": "{0} - حتى الآن",
     "ServerOffline": "الخادم غير متصل",
+    "ServerUrlSubtitle": "أدخل عنوان URL أو عنوان IP لخادم Jellyfin الخاص بك.",
     "ServerUnreachable": "الخادم غير متاح",
     "ServerUnreachableMessage": "الخادم غير متاح. تأكد من الشبكة وحالة الخادم.",
     "SetAsPrimary": "تعيين كأولي",
