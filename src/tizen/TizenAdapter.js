@@ -256,6 +256,7 @@ class TizenAdapter {
      */
     restoreUiFrameRate() {
         if (!this._isTizen || this._frameRateClip || this._warmupActive) return false;
+        if (storage.getItem('pref:keepDisplay60Hz') === 'false') return false;
         if (typeof document === 'undefined' || !document.body) return false;
         const hash = (typeof window !== 'undefined' && window.location && window.location.hash) || '';
         if (/^#\/?player(\/|$)/.test(hash)) return false;
