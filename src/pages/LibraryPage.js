@@ -4771,7 +4771,7 @@ class LibraryPage extends Page {
     }
 
     /**
-     * Setting "Load All Posters When a Library Opens" (on by default): once a fixed-size
+     * Setting "Load All Posters When a Library Opens" (off by default): once a fixed-size
      * page has built its rows, every poster of the page is put in place, one row per idle
      * moment (never during a scroll), nearest to the focus first. The first pass through
      * the page then scrolls like a page seen before, instead of loading and revealing
@@ -4781,7 +4781,7 @@ class LibraryPage extends Page {
      * @private
      */
     _loadAllGridPosters(grid) {
-        if (storage.getItem('pref:libraryLoadAllPosters') === 'false') return;
+        if (storage.getItem('pref:libraryLoadAllPosters') !== 'true') return;
         if (this._cancelLoadAllPosters) this._cancelLoadAllPosters();
         const step = () => {
             this._cancelLoadAllPosters = null;

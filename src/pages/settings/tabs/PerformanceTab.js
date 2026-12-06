@@ -229,7 +229,7 @@ ${avplayBootWarmupSetting}
 
                 <div class="setting-item">
                     <div class="setting-label"><span class="setting-name" data-i18n="LabelLibraryLoadAllPosters">${i18n.t('LabelLibraryLoadAllPosters') || 'Load All Posters When a Library Opens'}</span><span class="setting-description" data-i18n="LibraryLoadAllPostersDescription">${i18n.t('LibraryLoadAllPostersDescription') || 'Pages with a fixed number of items put every poster in place right after opening, so the first scroll through the page is as smooth as the next ones. Newer TVs only, not in Low VRAM mode.'}</span></div>
-                    <div class="setting-control"><button class="toggle-switch ${storage.getItem('pref:libraryLoadAllPosters') !== 'false' ? 'active' : ''}" id="toggle-library-load-all-posters" tabindex="0"></button></div>
+                    <div class="setting-control"><button class="toggle-switch ${storage.getItem('pref:libraryLoadAllPosters') === 'true' ? 'active' : ''}" id="toggle-library-load-all-posters" tabindex="0"></button></div>
                 </div>
 
                 <div class="setting-item">
@@ -435,7 +435,7 @@ ${avplayBootWarmupSetting}
         const loadAllPostersToggle = root.querySelector('#toggle-library-load-all-posters');
         if (loadAllPostersToggle) {
             this._addListener(loadAllPostersToggle, 'click', () => {
-                const nextState = storage.getItem('pref:libraryLoadAllPosters') === 'false';
+                const nextState = storage.getItem('pref:libraryLoadAllPosters') !== 'true';
                 storage.setItem('pref:libraryLoadAllPosters', String(nextState));
                 loadAllPostersToggle.classList.toggle('active', nextState);
                 log.info(`Library load all posters preference set to: ${nextState}`);
