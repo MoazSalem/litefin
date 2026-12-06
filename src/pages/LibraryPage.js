@@ -22,6 +22,7 @@ import { imageService } from '../utils/ImageService.js';
 import { imageCache } from '../utils/ImageCache.js';
 import { VirtualCardRow } from '../components/VirtualCardRow.js';
 import { lazyLoader } from '../utils/LazyLoader.js';
+import { platformInfo } from '../utils/PlatformInfo.js';
 import { logger } from '../utils/Logger.js';
 import { i18n } from '../utils/i18n.js';
 import { state } from '../core/StateManager.js';
@@ -3552,7 +3553,9 @@ class LibraryPage extends Page {
         // a row's cards and reloaded their posters on almost every single press, while the
         // scroll ran (Samsung Tizen 9, Films, slow presses: repeated frames 8.0 -> 4.8% at
         // 100 items, 5.0 -> 1.9% at 150). Infinite scroll keeps the smaller pools below.
-        const keepAllRows = !isSkipLazy && !this.state.isInfinite;
+        // Modern-tier engines outside Low VRAM mode only: older engines may keep every
+        // decoded poster of the page in memory, so they keep recycling rows.
+        const keepAllRows = !isSkipLazy && !this.state.isInfinite && this._canKeepAllGridRows();
         // prettier-ignore
         const POOL_ROWS = isSkipLazy || keepAllRows ? totalRows : (isListView ? 22 : 14);
         let poolRows = Math.min(totalRows, POOL_ROWS);
@@ -4748,6 +4751,17 @@ class LibraryPage extends Page {
                 this._loadAfterFastScroll();
             });
         }, STOPPED_MS);
+    }
+
+    /**
+     * Whether a fixed-size page may keep all its grid rows (and load all its posters):
+     * modern-tier engines outside Low VRAM mode.
+     * @returns {boolean}
+     * @private
+     */
+    _canKeepAllGridRows() {
+        if (platformInfo.isLegacyEngine || platformInfo.layoutTier !== 'modern') return false;
+        return document.documentElement.getAttribute('data-low-vram') !== 'true';
     }
 
     /** @private */
