@@ -84,6 +84,25 @@
     }
 
     // ------------------------------------------------------------------------
+    // Node.isConnected — added in Chrome 54
+    // ------------------------------------------------------------------------
+    // Without it, node.isConnected is undefined (falsy) on older engines
+    // (webOS 3-4, Tizen 2.4-3), so a check like `if (row.isConnected)` would
+    // never pass there and the work behind it would silently not run.
+    // ------------------------------------------------------------------------
+    if (typeof Node !== 'undefined' && !('isConnected' in Node.prototype)) {
+        Object.defineProperty(Node.prototype, 'isConnected', {
+            get: function () {
+                var doc = this.ownerDocument;
+                if (!doc) return this.nodeType === 9;
+                return Boolean(doc.documentElement) && doc.documentElement.contains(this);
+            },
+            configurable: true,
+            enumerable: true
+        });
+    }
+
+    // ------------------------------------------------------------------------
     // IntersectionObserverEntry.prototype.isIntersecting — added in Chrome 58
     // ------------------------------------------------------------------------
     // Samsung Tizen 4.0 (2018 models) runs Chromium 56. Chromium 51+ provides
