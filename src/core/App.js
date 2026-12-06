@@ -26,6 +26,7 @@ import { webAdapter } from '../web/WebAdapter.js';
 import { platformInfo } from '../utils/PlatformInfo.js';
 import { webCodecsProbe } from '../utils/WebCodecsProbe.js';
 import { layoutManager } from '../ui/LayoutManager.js';
+import { cssPruner } from '../utils/CssPruner.js';
 import { isFallbackFont } from '../utils/FallbackFonts.js';
 import { i18n } from '../utils/i18n.js';
 import { syncPlayGroupMenu } from './syncplay/SyncPlayGroupMenu.js';
@@ -1180,6 +1181,16 @@ class App {
         }
 
         document.documentElement.setAttribute('dir', isRtl ? 'rtl' : 'ltr');
+
+        // 3.6.1. Keep inactive look variants (other layouts, themes, tiers, RTL) out
+        // of the style engine; they come back the moment an <html> attribute changes.
+        if (
+            !platformInfo.isLegacyEngine &&
+            platformInfo.layoutTier === 'modern' &&
+            storage.getItem('pref:cssPruning') !== 'false'
+        ) {
+            cssPruner.start();
+        }
 
         // RTL mirror rules are needed only when the resolved direction is rtl.
         // Load the 29KB stylesheet as an async chunk right away so RTL users
