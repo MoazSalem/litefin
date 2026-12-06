@@ -263,7 +263,11 @@ html[data-layout-tier="ultra-legacy"] .settings-menu-btn .menu-icon {
     align-items: center;
     padding: 24px 24px;
     min-height: 80px;
-    transition: background-color 0.2s ease;
+    /*
+     * No background-color fade for the focus highlight: the row is painted into
+     * the panel's scrolling layer, so every frame of the fade repainted the whole
+     * panel (Samsung Tizen 9 TV, scrolling the panel: 17% -> 10.5% repeated frames).
+     */
     border-radius: var(--jf-border-radius);
     margin: 8px 0;
     border: 1px solid transparent;

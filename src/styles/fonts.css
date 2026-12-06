@@ -253,9 +253,11 @@
    Nuclear font override: 
    Force all libjass rendered elements (spans, SVG text) to inherit the 
    font-family from our wrapper's class, overriding libjass's inline styles.
+   (A marker class, not [class*="font-"]: that selector made every class change
+   in the app restyle all spans below the changed element.)
 */
-.libjass-wrapper[class*="font-"] span,
-.libjass-wrapper[class*="font-"] text {
+.libjass-wrapper.libjass-font-override span,
+.libjass-wrapper.libjass-font-override text {
     font-family: inherit !important;
 }
 

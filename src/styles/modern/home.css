@@ -269,6 +269,15 @@ html[data-layout-media-rows="modern-posters"] .media-card .card-subtitle {
 /* =========================================================================
    Expanding Media Card (Row Tracks Only)
    ========================================================================= */
+/* VirtualCardRow sets --focused-index on the row track on every focus change. As an
+   inherited custom property it made every element in the row (300-500) restyle on
+   each D-pad move (100-117 ms frames on Tizen 9); nothing below the track needs it
+   to inherit. Engines without @property ignore this and behave as before. */
+@property --focused-index {
+    syntax: '*';
+    inherits: false;
+}
+
 /* Exclude grid-based cards and episode cards to preserve their specialized sizing and layout. */
 html[data-layout-media-rows="expanding"] .media-card:not(.grid-card):not(.episode-row-card):not(.episode-card) {
     width: var(--card-width, 175.5px);

@@ -209,6 +209,7 @@ export function getSettingsDropdownMap() {
         'hero-carousel-indicator-style-select': { key: 'pref:heroCarouselIndicatorStyle', type: 'local' },
         'hero-image-quality-select': { key: 'pref:heroImageQuality', type: 'local' },
         'hero-carousel-interval-select': { key: 'pref:heroCarouselInterval', type: 'local' },
+        'hero-carousel-auto-rotate-select': { key: 'pref:heroCarouselAutoRotate', type: 'local' },
         'hero-carousel-count-select': { key: 'pref:heroCarouselCount', type: 'local' },
         'hero-carousel-vignette-select': { key: 'pref:heroCarouselVignette', type: 'local' },
 

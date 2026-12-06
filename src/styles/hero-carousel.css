@@ -487,8 +487,11 @@
 }
 
 /*
- * Accent ring overlay — fades in on focus.
+ * Accent ring overlay — shown on focus.
  * Uses a simple gradient rather than mask-image for GPU compositing.
+ * No opacity transition: fading this full-size gradient repaints the whole hero
+ * on every frame, which dropped ~1 in 7 frames on Tizen when moving between the
+ * hero and the first row.
  */
 .hero-carousel-container::after {
     content: '';
@@ -503,20 +506,19 @@
         var(--jf-accent) 20%,
         transparent 100%);
     opacity: 0;
-    transition: opacity 0.3s ease;
     pointer-events: none;
     z-index: 100;
 }
 
 .hero-carousel-container:focus,
-.hero-carousel-container.focused,
+.hero-carousel-container.hero-focused,
 .hero-carousel-container:hover,
 .hero-carousel-container.hovered {
     outline: none;
 }
 
 .hero-carousel-container:focus::after,
-.hero-carousel-container.focused::after,
+.hero-carousel-container.hero-focused::after,
 .hero-carousel-container:hover::after,
 .hero-carousel-container.hovered::after {
     opacity: 0.15;
@@ -527,6 +529,14 @@
  * We keep it for immersive mode where there is no border.
  */
 .hero-carousel-container.banner::after {
+    display: none !important;
+}
+
+/*
+ * Focus Glow off (Settings > Home > Hero Carousel). Showing the full-size glow
+ * re-rasterizes the whole hero on the TV CPU (~100 ms on every focus on Tizen 9).
+ */
+.hero-carousel-container.no-focus-glow::after {
     display: none !important;
 }
 
@@ -602,7 +612,7 @@
    ============================================================================ */
 
 .hero-carousel-container.banner:focus,
-.hero-carousel-container.banner.focused,
+.hero-carousel-container.banner.hero-focused,
 .hero-carousel-container.banner:hover,
 .hero-carousel-container.banner.hovered {
     border-color: var(--jf-accent);
@@ -622,7 +632,7 @@
 }
 
 .hero-carousel-container.banner:focus::before,
-.hero-carousel-container.banner.focused::before {
+.hero-carousel-container.banner.hero-focused::before {
     border-color: rgba(255, 255, 255, 0.3);
 }
 
@@ -711,6 +721,13 @@
     /* Apply smooth linear fill over the active interval duration */
     -webkit-animation: heroProgress var(--indicator-duration, 8s) linear;
     animation: heroProgress var(--indicator-duration, 8s) linear;
+}
+
+/* Rotation paused (Auto-Rotate setting, or focus elsewhere): keep the active
+   bar empty instead of filling towards a switch that will not happen. */
+.hero-carousel-container.hero-rotation-paused .hero-dot.active .hero-dot-progress {
+    -webkit-animation: none;
+    animation: none;
 }
 
 /* 
@@ -1962,3 +1979,27 @@ html[data-layout-quirks="c26"] .hero-content {
 }
 
 
+/*
+ * Pre-baked immersive-performance hero (see HeroCarousel._bakeBackdrop): the side,
+ * bottom and fill fades are drawn into canvas pixels, so the per-frame CSS masks
+ * are dropped once a slide is baked. Kept last so it wins over the mask rules.
+ */
+.hero-carousel-container.immersive-performance .hero-item.hero-item--baked,
+.hero-carousel-container.immersive-performance .hero-item .hero-backdrop.hero-backdrop--baked,
+.hero-carousel-container.immersive-performance .hero-fill--baked .hero-blurhash-fill-canvas {
+    -webkit-mask-image: none;
+    mask-image: none;
+}
+
+.hero-backdrop--baked > .hero-backdrop-img {
+    visibility: hidden;
+}
+
+.hero-backdrop-baked {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}

@@ -84,6 +84,25 @@
     }
 
     // ------------------------------------------------------------------------
+    // Node.isConnected — added in Chrome 54
+    // ------------------------------------------------------------------------
+    // Without it, node.isConnected is undefined (falsy) on older engines
+    // (webOS 3-4, Tizen 2.4-3), so a check like `if (row.isConnected)` would
+    // never pass there and the work behind it would silently not run.
+    // ------------------------------------------------------------------------
+    if (typeof Node !== 'undefined' && !('isConnected' in Node.prototype)) {
+        Object.defineProperty(Node.prototype, 'isConnected', {
+            get: function () {
+                var doc = this.ownerDocument;
+                if (!doc) return this.nodeType === 9;
+                return Boolean(doc.documentElement) && doc.documentElement.contains(this);
+            },
+            configurable: true,
+            enumerable: true
+        });
+    }
+
+    // ------------------------------------------------------------------------
     // IntersectionObserverEntry.prototype.isIntersecting — added in Chrome 58
     // ------------------------------------------------------------------------
     // Samsung Tizen 4.0 (2018 models) runs Chromium 56. Chromium 51+ provides
@@ -183,6 +202,32 @@
                 return true;
             }
             return false;
+        };
+    }
+
+    // ------------------------------------------------------------------------
+    // Number.isFinite() — ES2015 static number check (missing on Tizen 2.x JSC)
+    // ------------------------------------------------------------------------
+    // Unlike global isFinite(), Number.isFinite() does NOT coerce its argument
+    // to a number first (e.g. Number.isFinite('0') === false). Required by
+    // PlayerSettings.getRememberedSpeed(), CardRenderer, and ratingsFormatter.
+    if (typeof Number.isFinite !== 'function') {
+        Number.isFinite = function (value) {
+            // Only real number primitives that are not NaN, Infinity, or -Infinity pass
+            return typeof value === 'number' && isFinite(value);
+        };
+    }
+
+    // ------------------------------------------------------------------------
+    // Number.isNaN() — ES2015 strict NaN check (missing on Tizen 2.x JSC)
+    // ------------------------------------------------------------------------
+    // Unlike global isNaN(), Number.isNaN() does NOT coerce non-numbers
+    // (e.g. Number.isNaN('foo') === false). Required by ratingsFormatter,
+    // BecauseYouWatched, and HomeScreenSectionsMapper.
+    if (typeof Number.isNaN !== 'function') {
+        Number.isNaN = function (value) {
+            // Strict type guard avoids coercing strings/objects before checking NaN
+            return typeof value === 'number' && isNaN(value);
         };
     }
 

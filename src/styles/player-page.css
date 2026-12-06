@@ -25,6 +25,12 @@
     /* Above sidebar (1000) */
 }
 
+/* The player page never shows a theme's page gradient (.page::before): the page is
+   transparent and above everything, so it would cover the video or flash on close. */
+.page.player-page::before {
+    display: none !important;
+}
+
 /* ==========================================================================
    Loading Overlay & Backdrop Transition Layer
    ========================================================================== */

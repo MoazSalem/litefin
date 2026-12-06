@@ -131,6 +131,7 @@ class LoginPage extends Page {
                                 id="server-url"
                                 class="text-input tv-input server-url-input"
                                 placeholder="192.168.x.x"
+                                dir="ltr"
                                 autocomplete="off"
                                 readonly
                                 tabindex="0"
@@ -156,13 +157,27 @@ class LoginPage extends Page {
                         <div class="discovered-servers" id="discovered-servers">
                             <div class="discovered-header">
                                 <h3 data-i18n="DiscoveredServers">Discovered Servers</h3>
-                                <button class="btn-icon-small refresh-btn" id="refresh-discovery" title="Refresh">
-                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                        <path d="M23 4v6h-6"></path>
-                                        <path d="M1 20v-6h6"></path>
-                                        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-                                    </svg>
-                                </button>
+                                <div class="discovered-header-actions">
+                                    <button
+                                        type="button"
+                                        class="btn-icon-small clear-saved-servers-btn hidden"
+                                        id="clear-saved-servers"
+                                        title="${i18n.t('ClearSavedServers')}"
+                                        aria-label="${i18n.t('ClearSavedServers')}"
+                                    >
+                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                            <polyline points="3 6 5 6 21 6"></polyline>
+                                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                                        </svg>
+                                    </button>
+                                    <button type="button" class="btn-icon-small refresh-btn" id="refresh-discovery" title="Refresh">
+                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                            <path d="M23 4v6h-6"></path>
+                                            <path d="M1 20v-6h6"></path>
+                                            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                                        </svg>
+                                    </button>
+                                </div>
                             </div>
                             <ul class="server-list" id="saved-server-list"></ul>
                             <ul class="server-list" id="server-list"></ul>
@@ -312,6 +327,8 @@ class LoginPage extends Page {
                     <!-- Server URL Form -->
                     <div class="login-section server-section" data-section="server">
                         <h2 class="section-title" data-i18n="HeaderConnectToServer">${i18n.t('HeaderConnectToServer')}</h2>
+                        <!-- Translated subtitle replacing the former CSS ::after pseudo-element -->
+                        <p class="section-subtitle" data-i18n="ServerUrlSubtitle">${i18n.t('ServerUrlSubtitle')}</p>
                         <label class="input-label" data-i18n="HeaderConnectToServer">${i18n.t('HeaderConnectToServer')}</label>
                         <div class="server-input-container">
                             <input
@@ -319,6 +336,7 @@ class LoginPage extends Page {
                                 id="server-url"
                                 class="text-input tv-input server-url-input"
                                 placeholder="192.168.x.x"
+                                dir="ltr"
                                 autocomplete="off"
                                 readonly
                                 tabindex="0"
@@ -344,13 +362,27 @@ class LoginPage extends Page {
                         <div class="discovered-servers" id="discovered-servers">
                             <div class="discovered-header">
                                 <h3 data-i18n="DiscoveredServers">Discovered Servers</h3>
-                                <button class="btn-icon-small refresh-btn" id="refresh-discovery" title="Refresh">
-                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                        <path d="M23 4v6h-6"></path>
-                                        <path d="M1 20v-6h6"></path>
-                                        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-                                    </svg>
-                                </button>
+                                <div class="discovered-header-actions">
+                                    <button
+                                        type="button"
+                                        class="btn-icon-small clear-saved-servers-btn hidden"
+                                        id="clear-saved-servers"
+                                        title="${i18n.t('ClearSavedServers')}"
+                                        aria-label="${i18n.t('ClearSavedServers')}"
+                                    >
+                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                            <polyline points="3 6 5 6 21 6"></polyline>
+                                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                                        </svg>
+                                    </button>
+                                    <button type="button" class="btn-icon-small refresh-btn" id="refresh-discovery" title="Refresh">
+                                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                            <path d="M23 4v6h-6"></path>
+                                            <path d="M1 20v-6h6"></path>
+                                            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+                                        </svg>
+                                    </button>
+                                </div>
                             </div>
                             <ul class="server-list hidden" id="saved-server-list" style="display: none !important;"></ul>
                             <ul class="server-list" id="server-list"></ul>
@@ -622,6 +654,11 @@ class LoginPage extends Page {
             if (!this._isDiscovering) {
                 this._startDiscovery({ isManual: true });
             }
+        });
+
+        // Clear saved servers button — wipes stored server sessions and updates the list
+        this.$('#clear-saved-servers')?.addEventListener('click', () => {
+            this._clearSavedServers();
         });
 
         // Login button
@@ -1720,6 +1757,22 @@ class LoginPage extends Page {
      * not been triggered yet, display the Search icon. Otherwise, display Refresh icon.
      * @private
      */
+    /**
+     * Clear all saved servers and stored sessions, then refresh the server list UI.
+     * @private
+     */
+    _clearSavedServers() {
+        auth.clearSavedServers();
+        // Remove saved entries from the in-memory list while preserving any non-saved LAN results
+        this._discoveredServers = this._discoveredServers.filter((s) => !s.isSaved);
+        this._renderDiscoveredServers();
+
+        // Move focus away from the now-hidden clear button so spatial nav stays on a visible control
+        if (document.activeElement?.id === 'clear-saved-servers') {
+            (this.$('#refresh-discovery') || this._serverInput)?.focus();
+        }
+    }
+
     _updateRefreshButtonIcon() {
         const btn = this.$('#refresh-discovery');
         if (!btn) return;
@@ -1851,6 +1904,12 @@ class LoginPage extends Page {
         // Separate servers into saved and discovered categories for traditional classic rendering
         const savedServers = this._discoveredServers.filter((s) => s.isSaved);
         const otherServers = this._discoveredServers.filter((s) => !s.isSaved);
+
+        // Show the clear-saved-servers button only when at least one saved server exists
+        const clearSavedBtn = this.$('#clear-saved-servers');
+        if (clearSavedBtn) {
+            clearSavedBtn.classList.toggle('hidden', savedServers.length === 0);
+        }
 
         // Update discovery status indicator visibility based on discovery state
         if (this._discoveryStatus) {
