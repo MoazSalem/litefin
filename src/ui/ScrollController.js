@@ -741,6 +741,7 @@ class ScrollController {
             // containers will exit early and must NOT be cached (stale values).
             if (current === relativeTo) {
                 this._offsetCache.set(el, { container: relativeTo, value: top });
+                this._watchRowSize(el);
             }
         }
     }
@@ -2277,6 +2278,7 @@ class ScrollController {
             hasPersonGrid: Boolean(row.querySelector('.person-grid'))
         };
         this._rowMetrics.set(row, metrics);
+        this._watchRowSize(row);
         return metrics;
     }
 
@@ -2288,6 +2290,39 @@ class ScrollController {
     invalidateMetrics() {
         this._rowMetrics = new WeakMap();
         this._containerMetrics = new WeakMap();
+    }
+
+    /**
+     * Drop the row caches when a cached row changes height. Rows skipped with
+     * content-visibility: auto (Home, details) measure their placeholder height
+     * (contain-intrinsic-size) until first drawn; when one gets its real height,
+     * every row below it moves, and the cached offsets would scroll focus lower
+     * and lower (Samsung Tizen 9 Home: 63 px per row below the first skipped one).
+     * @param {HTMLElement} row - A `.media-row` whose offset or height was cached
+     * @private
+     */
+    _watchRowSize(row) {
+        if (typeof ResizeObserver !== 'function') return;
+        if (!this._rowSizeObserver) {
+            this._rowHeights = new WeakMap();
+            this._rowSizeObserver = new ResizeObserver((entries) => {
+                let changed = false;
+                for (let i = 0; i < entries.length; i++) {
+                    const height = entries[i].contentRect.height;
+                    const known = this._rowHeights.get(entries[i].target);
+                    if (known !== undefined && known !== height) changed = true;
+                    this._rowHeights.set(entries[i].target, height);
+                }
+                if (changed) {
+                    this._offsetCache = new WeakMap();
+                    this.invalidateMetrics();
+                }
+            });
+        }
+        if (this._rowHeights.has(row)) return;
+        // Placeholder until the observer's first report for this row
+        this._rowHeights.set(row, undefined);
+        this._rowSizeObserver.observe(row);
     }
 
     /**
@@ -2412,6 +2447,7 @@ class ScrollController {
                 // stale scroll targets that throw the focused element off-screen.
                 if (el.classList.contains('media-row')) {
                     this._offsetCache.set(el, { container: relativeTo, value: top });
+                    this._watchRowSize(el);
                 }
             } else {
                 // Fallback: the chain broke early (e.g. CSS transform on an ancestor
@@ -3079,6 +3115,10 @@ class ScrollController {
         // Clear the offsetTop cache so stale row positions don't persist
         // across page navigations (rows on the new page have different offsets).
         this._offsetCache = new WeakMap();
+        if (this._rowSizeObserver) {
+            this._rowSizeObserver.disconnect();
+            this._rowHeights = new WeakMap();
+        }
         // Row heights and viewport dimensions also belong to the old page.
         this.invalidateMetrics();
     }
