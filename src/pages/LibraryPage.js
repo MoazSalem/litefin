@@ -3548,10 +3548,15 @@ class LibraryPage extends Page {
          * and native GPU scrolling without continuous main-thread layout thrashing.
          */
         const isSkipLazy = !this.state.isInfinite && this.state.limit < 60;
+        // A page of fixed size (at most 150 items) keeps all its rows. Recycling rows rebuilt
+        // a row's cards and reloaded their posters on almost every single press, while the
+        // scroll ran (Samsung Tizen 9, Films, slow presses: repeated frames 8.0 -> 4.8% at
+        // 100 items, 5.0 -> 1.9% at 150). Infinite scroll keeps the smaller pools below.
+        const keepAllRows = !isSkipLazy && !this.state.isInfinite;
         // prettier-ignore
-        const POOL_ROWS = isSkipLazy ? totalRows : (isListView ? 22 : 14);
+        const POOL_ROWS = isSkipLazy || keepAllRows ? totalRows : (isListView ? 22 : 14);
         let poolRows = Math.min(totalRows, POOL_ROWS);
-        this._gridPoolRows = null;
+        this._gridPoolRows = keepAllRows ? totalRows : null;
         this._gridBufferAbove = null;
 
         // Reset virtual window and row tracking cursors
@@ -3619,7 +3624,13 @@ class LibraryPage extends Page {
         // focus+4). Every pooled card is a compositor layer, and each main frame pays for
         // all of them (Samsung Tizen 9, Films: 14 -> 7 rows took ~3 ms off every frame).
         const TALL_ROW_POOL = 9;
-        if (!isSkipLazy && !isListView && poolRows > TALL_ROW_POOL && rowHeight * 3 >= (window.innerHeight || 1080)) {
+        if (
+            !isSkipLazy &&
+            !keepAllRows &&
+            !isListView &&
+            poolRows > TALL_ROW_POOL &&
+            rowHeight * 3 >= (window.innerHeight || 1080)
+        ) {
             const pooled = grid.querySelectorAll('.virtual-grid-row');
             for (let r = TALL_ROW_POOL; r < pooled.length; r++) grid.removeChild(pooled[r]);
             poolRows = TALL_ROW_POOL;
