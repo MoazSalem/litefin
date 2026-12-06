@@ -4492,11 +4492,10 @@ class HomePage extends Page {
                 const meta = await mdblist.plugin.getItemMetadata(item.Id, imdbId, false, item);
                 if (meta) {
                     item._mdbMetadata = meta;
-                    // Only update the DOM of the currently active hero slide if its metadata changed
+                    // Update the slide's meta row whether or not it is showing: slides are built
+                    // once, so a slide that was not active when its ratings arrived never got them
                     if (this._hero && typeof this._hero.updateSlideMeta === 'function') {
-                        if (this._hero._currentIndex === index) {
-                            this._hero.updateSlideMeta(index);
-                        }
+                        this._hero.updateSlideMeta(index);
                     }
                 }
             };

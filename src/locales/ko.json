@@ -83,8 +83,6 @@
     "AutoUpdateCheck": "자동으로 업데이트 확인",
     "AutoUpdateCheckDesc": "GitHub에서 새 버전을 사용할 수 있을 때 알림을 받습니다.",
     "AvailableProviderImages": "사용 가능한 원격 이미지",
-    "AvplayBootWarmup": "Tizen 부팅 가속: AVPlay 사전 예열 (Tizen)",
-    "AvplayBootWarmupDescription": "Tizen은 앱을 절전 모드로 시작합니다. Tizen 시작 화면 뒤에서 짧은 하드웨어 비디오를 재생하여 첫 화면이 렌더링되기 전에 TV 비디오 플레인을 미리 예열함으로써 앱 성능을 대폭 향상시킵니다. 시작이 지연되는 느낌이 들면 비활성화하십시오.",
     "AwaitTracksBeforePlayback": "재생 전 트랙 대기",
     "AwaitTracksBeforePlaybackDescription": "재생을 시작하고 로딩 화면을 숨기기 전에 오디오 및 자막 트랙이 완전히 로드될 때까지 대기합니다. 일부 파일의 경우 초기 로딩 시간이 크게 늘어날 수 있습니다.",
     "BackUpNowDescription": "현재 기본 설정과 플레이어 설정을 Jellyfin 서버에 업로드합니다.",

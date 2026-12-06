@@ -83,8 +83,6 @@
     "AutoUpdateCheck": "Automatisch nach Updates suchen",
     "AutoUpdateCheckDesc": "Benachrichtige mich, wenn eine neue Version auf GitHub verfügbar ist.",
     "AvailableProviderImages": "Verfügbare Remote-Bilder",
-    "AvplayBootWarmup": "Tizen-Optimierung: AVPlay-Boot-Warmup (Tizen)",
-    "AvplayBootWarmupDescription": "Tizen startet die App im Energiesparmodus; spielt hinter dem Startbildschirm ein kurzes Hardware-Video ab, um die Videoebene des Fernsehers vor dem Rendern des ersten Bildschirms aufzuwärmen und die App-Leistung erheblich zu steigern. Deaktivieren, falls der Start verzögert wirkt.",
     "AwaitTracksBeforePlayback": "Auf Spuren vor der Wiedergabe warten",
     "AwaitTracksBeforePlaybackDescription": "Warten Sie vollständig, bis Audio- und Untertitelspuren geladen sind, bevor Sie die Wiedergabe starten und den Ladebildschirm ausblenden. Dies könnte die anfängliche Ladezeit bei einigen Dateien erheblich verlängern.",
     "BackUpNowDescription": "Lädt Ihre aktuellen Präferenzen und Spielereinstellungen auf den Jellyfin-Server hoch.",

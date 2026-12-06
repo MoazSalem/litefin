@@ -83,8 +83,6 @@
     "AutoUpdateCheck": "Sprawdzaj aktualizacje automatycznie",
     "AutoUpdateCheckDesc": "Powiadamiaj mnie, gdy nowa wersja będzie dostępna na GitHubie.",
     "AvailableProviderImages": "Dostępne obrazy zdalne",
-    "AvplayBootWarmup": "Optymalizacja Tizen: Rozgrzewka AVPlay podczas startu (Tizen)",
-    "AvplayBootWarmupDescription": "Tizen uruchamia aplikację w trybie oszczędzania energii; odtwarza krótkie wideo sprzętowe w tle ekranu startowego, aby rozgrzać warstwę wideo telewizora przed wyrenderowaniem pierwszego ekranu, co znacznie przyspiesza działanie. Wyłącz, jeśli start wydaje się opóźniony.",
     "AwaitTracksBeforePlayback": "Czekaj na ścieżki przed odtwarzaniem",
     "AwaitTracksBeforePlaybackDescription": "Czekaj w pełni na załadowanie ścieżek audio i napisów przed rozpoczęciem odtwarzania i ukryciem ekranu ładowania. Może znacznie wydłużyć początkowy czas ładowania niektórych plików.",
     "BackUpNowDescription": "Przesyła Twoje aktualne preferencje i ustawienia odtwarzacza na serwer Jellyfin.",

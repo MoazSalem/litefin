@@ -584,8 +584,8 @@ export class TizenAVPlayer {
      * Mounts the <object type="application/avplayer"> element that hosts the
      * hardware video plane for this playback session.
      *
-     * TizenAVPlayer owns this node so the boot warmup can remove its full-screen
-     * plane completely instead of leaving a dormant placeholder behind. The host
+     * TizenAVPlayer owns this node so it can remove the full-screen plane
+     * completely instead of leaving a dormant placeholder behind. The host
      * spans the whole viewport because AVPlay composites through setDisplayRect()
      * screen coordinates — the element itself just has to give the plugin a
      * surface. pointer-events stays 'none' so the OSD overlay keeps receiving
@@ -636,9 +636,10 @@ export class TizenAVPlayer {
      * Removes the AVPlay hardware plane host once the native session is fully
      * closed, so no dormant plugin node is left on screen for the next page.
      * Also triggers a WAM compositor layer reset to restore full 60Hz UI.
+     * @param {boolean} [resetCompositor=true] - Also reset the WAM compositor (drops player-active)
      * @private
      */
-    _removeAvPlayerObject() {
+    _removeAvPlayerObject(resetCompositor = true) {
         const el =
             this._avplayObjectEl ||
             (typeof document !== 'undefined' && typeof document.getElementById === 'function'
@@ -679,6 +680,7 @@ export class TizenAVPlayer {
         // ---------------------------------------------------------------------
         // 3. Force WAM compositor to exit hardware overlay mode and restore 60Hz UI
         // ---------------------------------------------------------------------
+        if (!resetCompositor) return;
         try {
             if (tizenAdapter && typeof tizenAdapter.resetCompositorLayer === 'function') {
                 tizenAdapter.resetCompositorLayer();
@@ -702,13 +704,6 @@ export class TizenAVPlayer {
         }
 
         log.info('Starting playback');
-
-        // Abort any in-flight boot compositor warmup cycle so native AVPlay state
-        // cleanly returns to NONE before real playback calls avplay.open().
-        if (tizenAdapter && typeof tizenAdapter.abortWarmup === 'function' && tizenAdapter.abortWarmup()) {
-            log.info('Aborted active Tizen compositor warmup before opening playback');
-            await new Promise((resolve) => setTimeout(resolve, 50));
-        }
 
         try {
             // Track if we were actually active to know if a cleanup sleep is needed
@@ -761,7 +756,7 @@ export class TizenAVPlayer {
             }
 
             // Open the media
-            // Mount our own AVPlay plane host first: the boot warmup removes its
+            // Mount our own AVPlay plane host first: the previous session removed its
             // element on teardown, so nothing is guaranteed to be in the DOM here.
             this._ensureAvPlayerObject();
             this._avplay.open(options.url);
@@ -2962,8 +2957,10 @@ export class TizenAVPlayer {
     async stop() {
         this._stopPositionTracking();
         await this._stopInternal();
-        // Native session is closed — release the plane host we mounted for it.
-        this._removeAvPlayerObject();
+        // Native session is closed — release the plane host we mounted for it. The
+        // compositor is not reset here: stop() also runs between two items, while the
+        // player page stays open and needs player-active; the page resets it when it closes.
+        this._removeAvPlayerObject(false);
 
         this._currentSrc = null;
         this._currentPlayOptions = null;

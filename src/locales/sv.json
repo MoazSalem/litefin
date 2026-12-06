@@ -83,8 +83,6 @@
     "AutoUpdateCheck": "Kontrollera uppdateringar automatiskt",
     "AutoUpdateCheckDesc": "Meddela mig när en ny version finns tillgänglig på GitHub.",
     "AvailableProviderImages": "Tillgängliga fjärrbilder",
-    "AvplayBootWarmup": "Tizen-hack: AVPlay-startuppvärmning (Tizen)",
-    "AvplayBootWarmupDescription": "Tizen startar appen i batterisparläge; spelar en kort hårdvaruvideo bakom startskärmen på Tizen för att värma upp tv:ns videoplan innan första skärmen ritas upp, vilket ökar appens prestanda avsevärt. Inaktivera om starten känns fördröjd.",
     "AwaitTracksBeforePlayback": "Vänta på spår före uppspelning",
     "AwaitTracksBeforePlaybackDescription": "Vänta helt tills ljud- och undertextspår har laddats innan uppspelningen startar och laddningsskärmen döljs. Detta kan öka den initiala laddningstiden avsevärt för vissa filer.",
     "BackUpNowDescription": "Laddar upp dina nuvarande inställningar och spelarinställningar till Jellyfin-servern.",

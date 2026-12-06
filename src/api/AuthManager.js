@@ -1520,6 +1520,20 @@ class AuthManager {
             }));
     }
 
+    /**
+     * Clear all saved servers, stored sessions, and cached server metadata.
+     * Used from the login screen to wipe stale server entries without triggering
+     * an auth:logout navigation event.
+     */
+    clearSavedServers() {
+        log.info('Clearing all saved servers and stored sessions...');
+        storage.setItem(STORAGE_KEYS.SERVER_SESSIONS, JSON.stringify({}));
+        storage.removeItem(STORAGE_KEYS.SERVER_NAMES);
+        storage.removeItem(STORAGE_KEYS.SERVER_INFO_MAP);
+        storage.removeItem(STORAGE_KEYS.ACTIVE_USER);
+        storage.removeItem(STORAGE_KEYS.SERVER_URL);
+    }
+
     // ========================================================================
     // Event Handlers
     // ========================================================================
