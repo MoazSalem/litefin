@@ -3627,6 +3627,26 @@ class LibraryPage extends Page {
             this._gridBufferAbove = 3;
             this._currentEndRow = poolRows - 1;
             this.state.gridWindowEnd = Math.min(items.length, poolRows * columns);
+        } else if (!isSkipLazy && poolRows < totalRows) {
+            // Short rows (banner, list, many columns): more rows fit above a focused row at the
+            // bottom of the screen than the default buffer keeps, which left the top of the
+            // screen empty. Keep a screenful above the focused row and one below it.
+            const perScreen = Math.ceil((window.innerHeight || 1080) / rowHeight);
+            const bufferAbove = Math.max(isListView ? 6 : 4, perScreen);
+            const wanted = Math.min(totalRows, Math.max(poolRows, bufferAbove + perScreen + 2));
+            if (bufferAbove > (isListView ? 6 : 4)) this._gridBufferAbove = bufferAbove;
+            if (wanted > poolRows) {
+                let extraHtml = '';
+                for (let r = poolRows; r < wanted; r++) {
+                    const rowItems = items.slice(r * columns, Math.min(items.length, (r + 1) * columns));
+                    extraHtml += `<div class="virtual-grid-row" data-row-index="${r}" data-skeleton="true">${CardRenderer.createSkeletonHtml(rowItems.length, isLandscape, viewMode, skeletonHideLabels)}</div>`;
+                }
+                grid.insertAdjacentHTML('beforeend', extraHtml);
+                poolRows = wanted;
+                this._gridPoolRows = wanted;
+                this._currentEndRow = poolRows - 1;
+                this.state.gridWindowEnd = Math.min(items.length, poolRows * columns);
+            }
         }
 
         // Assign explicit absolute top positions to all pool rows
