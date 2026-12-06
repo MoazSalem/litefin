@@ -97,6 +97,10 @@ export class PerformanceTab {
                     <div class="setting-label"><span class="setting-name" data-i18n="AvplayBootWarmup">${i18n.t('AvplayBootWarmup') || 'AVPlay Boot Warmup (Tizen)'}</span><span class="setting-description" data-i18n="AvplayBootWarmupDescription">${i18n.t('AvplayBootWarmupDescription') || 'Play a short hardware video behind the startup splash on Tizen to warm the TV video plane before the first screen renders. Disable if startup feels delayed on this TV.'}</span></div>
                     <div class="setting-control"><button class="toggle-switch ${avplayBootWarmupEnabled ? 'active' : ''}" id="toggle-avplay-boot-warmup" tabindex="0"></button></div>
                 </div>
+                <div class="setting-item">
+                    <div class="setting-label"><span class="setting-name" data-i18n="LabelKeepDisplay60Hz">${i18n.t('LabelKeepDisplay60Hz') || 'Keep the Display at 60 Hz (Tizen)'}</span><span class="setting-description" data-i18n="KeepDisplay60HzDescription">${i18n.t('KeepDisplay60HzDescription') || 'After startup, standby or 25/50 fps video, some Samsung TVs show the app at 50 Hz, which makes scrolling judder. Plays a short hidden clip to switch the display back to 60 Hz.'}</span></div>
+                    <div class="setting-control"><button class="toggle-switch ${storage.getItem('pref:keepDisplay60Hz') !== 'false' ? 'active' : ''}" id="toggle-keep-display-60hz" tabindex="0"></button></div>
+                </div>
             `
             : '';
 
@@ -305,6 +309,17 @@ ${avplayBootWarmupSetting}
 
         const root =
             container || (this.page && typeof this.page.$ === 'function' ? this.page.element : null) || document;
+
+        // Toggle the hidden 60 Hz clip (Tizen only; row is absent on other targets)
+        const keep60HzToggle = root.querySelector('#toggle-keep-display-60hz');
+        if (keep60HzToggle) {
+            this._addListener(keep60HzToggle, 'click', () => {
+                const nextState = storage.getItem('pref:keepDisplay60Hz') === 'false';
+                storage.setItem('pref:keepDisplay60Hz', String(nextState));
+                keep60HzToggle.classList.toggle('active', nextState);
+                log.info(`Keep display at 60 Hz preference set to: ${nextState}`);
+            });
+        }
 
         // Toggle AVPlay boot warmup (Tizen only; row is absent on other targets)
         const avplayBootWarmupToggle = root.querySelector('#toggle-avplay-boot-warmup');
