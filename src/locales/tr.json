@@ -83,8 +83,6 @@
     "AutoUpdateCheck": "Güncellemeleri otomatik olarak kontrol et",
     "AutoUpdateCheckDesc": "GitHub'da yeni bir sürüm mevcut olduğunda bana bildir.",
     "AvailableProviderImages": "Mevcut Uzak Görseller",
-    "AvplayBootWarmup": "Tizen Hilesi: Başlangıçta AVPlay Isınması (Tizen)",
-    "AvplayBootWarmupDescription": "Tizen uygulamayı güç tasarrufu modunda başlatır; ilk ekran oluşturulmadan önce TV video katmanını ısıtmak için başlangıç ekranının arkasında kısa bir donanım videosu oynatarak uygulama performansını önemli ölçüde artırır. Başlangıç gecikmeli hissettiriyorsa kapatın.",
     "AwaitTracksBeforePlayback": "Oynatmadan Önce Parçaları Bekle",
     "AwaitTracksBeforePlaybackDescription": "Oynatmaya başlamadan ve yükleme ekranını gizlemeden önce ses ve altyazı parçalarının yüklenmesini tamamen bekler. Bazı dosyalarda başlangıç yükleme süresini önemli ölçüde artırabilir.",
     "BackUpNowDescription": "Mevcut tercihlerinizi ve oynatıcı ayarlarınızı Jellyfin sunucusuna yükler.",

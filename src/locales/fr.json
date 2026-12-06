@@ -83,8 +83,6 @@
     "AutoUpdateCheck": "Vérifier les mises à jour automatiquement",
     "AutoUpdateCheckDesc": "M'avertir lorsqu'une nouvelle version est disponible sur GitHub.",
     "AvailableProviderImages": "Images distantes disponibles",
-    "AvplayBootWarmup": "Optimisation Tizen : Préchauffage AVPlay au démarrage (Tizen)",
-    "AvplayBootWarmupDescription": "Tizen lance l'application en mode d'économie d'énergie ; lit une courte vidéo matérielle derrière l'écran de démarrage pour réveiller le plan vidéo du téléviseur avant le premier affichage, améliorant grandement la fluidité. Désactivez si le démarrage semble ralenti.",
     "AwaitTracksBeforePlayback": "Attendre les pistes avant la lecture",
     "AwaitTracksBeforePlaybackDescription": "Attendre complètement le chargement des pistes audio et de sous-titres avant de lancer la lecture et de masquer l'écran de chargement. Peut augmenter considérablement le temps de chargement initial pour certains fichiers.",
     "BackUpNowDescription": "Télécharge vos préférences actuelles et les paramètres du joueur sur le serveur Jellyfin.",

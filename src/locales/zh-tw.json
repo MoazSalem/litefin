@@ -83,8 +83,6 @@
     "AutoUpdateCheck": "自動檢查更新",
     "AutoUpdateCheckDesc": "GitHub 上有新版本時通知我。",
     "AvailableProviderImages": "可用的遠端圖片",
-    "AvplayBootWarmup": "Tizen 開機加速: AVPlay 預熱 (Tizen)",
-    "AvplayBootWarmupDescription": "Tizen 預設以省電模式啟動應用程式，在 Tizen 開機畫面後播放一小段硬體視訊，在首個畫面繪製前預熱電視視訊層，大幅提升效能。若開機感覺延遲可關閉此選項。",
     "AwaitTracksBeforePlayback": "播放前等待音軌載入",
     "AwaitTracksBeforePlaybackDescription": "在開始播放並隱藏載入畫面之前，完整等待音軌與字幕載入完成。某些檔案的初次載入時間可能因此大幅增加。",
     "BackUpNowDescription": "將目前的偏好與播放器設定上傳到 Jellyfin 伺服器。",

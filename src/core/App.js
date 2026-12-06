@@ -1422,34 +1422,6 @@ class App {
             // Remove the body class that blocks duplicate page-level spinners
             document.body.classList.remove('app-splash-active');
 
-            /*
-             * ================================================================
-             * TIZEN BOOT WARMUP HAND-OFF (before the splash starts fading)
-             * ================================================================
-             * warmupCompositor() may still be inside the native AVPlay cycle
-             * (and the parallel HTML5 <video>) behind the opaque splash. On a
-             * cold-booted TV the FIRST native prepareAsync() takes 2.5-3.5s
-             * plus a 400ms PLAYING hold, so aborting here left AVPlay cold for
-             * the user's first real playback.
-             *
-             * hideWarmupBehindApp() hands the screen back without killing the
-             * native session: it removes the visible HTML5 warmup layer, drops
-             * the temporary player-active transparency classes (so html/body
-             * paint the solid opaque theme canvas again) and docks the AVPlay
-             * <object> at z-index:-1 / opacity:0 beneath the opaque UI while
-             * AVPlay finishes its 400ms hardware play cycle. The cycle's own
-             * 8000ms watchdog bounds it, and TizenAVPlayer.play() still calls
-             * abortWarmup() before opening a real stream.
-             * ================================================================
-             */
-            try {
-                if (tizenAdapter && typeof tizenAdapter.hideWarmupBehindApp === 'function') {
-                    tizenAdapter.hideWarmupBehindApp();
-                }
-            } catch (err) {
-                log.warn('Tizen boot warmup hand-off failed:', err);
-            }
-
             const splash = document.getElementById('app-splash');
             if (splash) {
                 log.info('Hiding initial splash screen');

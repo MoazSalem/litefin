@@ -132,15 +132,11 @@ test('Tizen 60 Hz clip: runs after the first screen and after playback, never du
     }
 });
 
-test('Tizen 60 Hz clip: skipped off Tizen, on the player route and during the boot warmup', () => {
+test('Tizen 60 Hz clip: skipped off Tizen and on the player route', () => {
     videos.length = 0;
     const offTizen = new TizenAdapter();
     offTizen._isTizen = false;
     assert.equal(offTizen.restoreUiFrameRate(), false);
-
-    const warming = tizenAdapterForTest();
-    warming._warmupActive = true;
-    assert.equal(warming.restoreUiFrameRate(), false);
 
     window.location.hash = '#/player/abc';
     try {
