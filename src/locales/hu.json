@@ -83,8 +83,6 @@
     "AutoUpdateCheck": "Frissítések automatikus keresése",
     "AutoUpdateCheckDesc": "Értesítés, ha új verzió jelenik meg a GitHubon.",
     "AvailableProviderImages": "Elérhető távoli képek",
-    "AvplayBootWarmup": "Tizen-optimalizálás: AVPlay bemelegítés indításkor (Tizen)",
-    "AvplayBootWarmupDescription": "A Tizen energiatakarékos módban indítja az alkalmazást; a betöltőképernyő mögött egy rövid hardveres videót játszik le a TV videorétegének bemelegítésére az első képernyő megjelenítése előtt, ami jelentősen növeli a sebességet. Kapcsolja ki, ha az indítás lassúnak tűnik.",
     "AwaitTracksBeforePlayback": "Sávok megvárása lejátszás előtt",
     "AwaitTracksBeforePlaybackDescription": "A lejátszás indítása és a betöltőképernyő elrejtése előtt megvárja, amíg a hang- és feliratsávok teljesen betöltődnek. Egyes fájloknál ez jelentősen megnövelheti a kezdeti betöltési időt.",
     "BackUpNowDescription": "A jelenlegi beállításokat és lejátszópreferenciákat feltölti a Jellyfin-kiszolgálóra.",

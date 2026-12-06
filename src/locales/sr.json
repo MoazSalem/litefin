@@ -83,8 +83,6 @@
     "AutoUpdateCheck": "Automatska provera ažuriranja",
     "AutoUpdateCheckDesc": "Obavesti me kada nova verzija postane dostupna na GitHub-u.",
     "AvailableProviderImages": "Доступне удаљене слике",
-    "AvplayBootWarmup": "Tizen трик: AVPlay загревање при покретању (Tizen)",
-    "AvplayBootWarmupDescription": "Tizen покреће апликацију у режиму уштеде енергије; репродукује кратак хардверски видео иза почетног екрана на Tizen-у како би загрејао видео раван телевизора пре него што се исцрта први екран, што значајно побољшава перформансе апликације. Онемогућите ако се покретање чини успореним.",
     "AwaitTracksBeforePlayback": "Сачекај аудио и титл записе пре репродукције",
     "AwaitTracksBeforePlaybackDescription": "Сачекајте да се аудио записи и титлови потпуно учитају пре почетка репродукције и скривања екрана за учитавање. Ово може значајно повећати почетно време учитавања за поједине датотеке.",
     "BackUpNowDescription": "Отпрема ваше тренутне преференције и подешавања плејера на Jellyfin сервер.",

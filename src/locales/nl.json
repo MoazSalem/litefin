@@ -83,8 +83,6 @@
     "AutoUpdateCheck": "Automatisch controleren op updates",
     "AutoUpdateCheckDesc": "Meld het mij wanneer er een nieuwe versie beschikbaar is op GitHub.",
     "AvailableProviderImages": "Beschikbare externe afbeeldingen",
-    "AvplayBootWarmup": "Tizen-hack: AVPlay-opstartopwarming (Tizen)",
-    "AvplayBootWarmupDescription": "Tizen start de app in batterijbesparende modus; speelt een korte hardwarevideo af achter het opstartscherm om het videovlak van de tv op te warmen vóór het eerste scherm rendert, wat de app-prestaties aanzienlijk verbetert. Schakel uit als het opstarten vertraagd aanvoelt.",
     "LabelKeepDisplay60Hz": "Beeldscherm op 60 Hz houden (Tizen)",
     "KeepDisplay60HzDescription": "Na het opstarten, stand-by of video met 25/50 fps tonen sommige Samsung-tv's de app op 50 Hz, waardoor scrollen hapert. Speelt een korte verborgen clip af om het scherm terug op 60 Hz te zetten.",
     "AwaitTracksBeforePlayback": "Wacht op tracks voor afspelen",

@@ -243,9 +243,8 @@ if (fs.existsSync(targetWebDir)) {
 fs.cpSync(distClientDir, targetWebDir, { recursive: true });
 
 /*
- * The AVPlay boot warmup clip is Tizen-only: the web client plugin runs in a
- * browser and has no hardware AVPlay plane, so it never requests or needs the
- * asset. Drop it from the bundled web/ copy (the source dist/<tier> folder is
+ * The 60 Hz clip (assets/warmup.mp4) is Tizen-only: the web client plugin runs
+ * in a browser, so it never requests or needs the asset. Drop it from the bundled web/ copy (the source dist/<tier> folder is
  * left untouched for Tizen WGT packaging).
  */
 const warmupAssetPath = path.join(targetWebDir, 'assets', 'warmup.mp4');

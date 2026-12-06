@@ -584,8 +584,8 @@ export class TizenAVPlayer {
      * Mounts the <object type="application/avplayer"> element that hosts the
      * hardware video plane for this playback session.
      *
-     * TizenAVPlayer owns this node so the boot warmup can remove its full-screen
-     * plane completely instead of leaving a dormant placeholder behind. The host
+     * TizenAVPlayer owns this node so it can remove the full-screen plane
+     * completely instead of leaving a dormant placeholder behind. The host
      * spans the whole viewport because AVPlay composites through setDisplayRect()
      * screen coordinates — the element itself just has to give the plugin a
      * surface. pointer-events stays 'none' so the OSD overlay keeps receiving
@@ -705,13 +705,6 @@ export class TizenAVPlayer {
 
         log.info('Starting playback');
 
-        // Abort any in-flight boot compositor warmup cycle so native AVPlay state
-        // cleanly returns to NONE before real playback calls avplay.open().
-        if (tizenAdapter && typeof tizenAdapter.abortWarmup === 'function' && tizenAdapter.abortWarmup(true)) {
-            log.info('Aborted active Tizen compositor warmup before opening playback');
-            await new Promise((resolve) => setTimeout(resolve, 50));
-        }
-
         try {
             // Track if we were actually active to know if a cleanup sleep is needed
             const wasActive = this._isPlaying || this._isPrepared;
@@ -763,7 +756,7 @@ export class TizenAVPlayer {
             }
 
             // Open the media
-            // Mount our own AVPlay plane host first: the boot warmup removes its
+            // Mount our own AVPlay plane host first: the previous session removed its
             // element on teardown, so nothing is guaranteed to be in the DOM here.
             this._ensureAvPlayerObject();
             this._avplay.open(options.url);
