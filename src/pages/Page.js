@@ -249,7 +249,16 @@ class Page extends Component {
         const focused = focusManager.getFocused();
         this._resumeFocus = focused && this.el.contains(focused) ? focused : null;
         this._savedSections = [];
-        for (const name of this._focusSections) {
+        // Also the sections registered straight through focusManager (e.g. LibraryPage's
+        // grid): left registered, a page opened on top that registers the same names
+        // would take them over and leave this page's grid without a section on Back.
+        const names = this._focusSections.slice();
+        if (focusManager._sections) {
+            focusManager._sections.forEach((config, name) => {
+                if (names.indexOf(name) === -1 && config && this.el.contains(config.container)) names.push(name);
+            });
+        }
+        for (const name of names) {
             const config = focusManager.getSectionConfig(name);
             if (!config) continue;
             this._savedSections.push({
