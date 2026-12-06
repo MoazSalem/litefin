@@ -92,15 +92,22 @@ class Router {
                 keep.push(entry);
                 continue;
             }
-            try {
-                const pageId = entry.page._routePattern ? entry.page._routePattern.split('/')[1] : 'unknown';
-                pluginManager.notifyPageUnload(pageId);
-                entry.page.destroy();
-            } catch (err) {
-                log.warn('Failed to destroy kept page', err);
-            }
+            this._destroyKeptPage(entry);
         }
         this._keptPages = keep;
+    }
+
+    /**
+     * Destroy one kept page. Plugins already got its unload when it was suspended.
+     * @param {{path: string, page: Object}} entry
+     * @private
+     */
+    _destroyKeptPage(entry) {
+        try {
+            entry.page.destroy();
+        } catch (err) {
+            log.warn('Failed to destroy kept page', err);
+        }
     }
 
     /**
@@ -407,15 +414,19 @@ class Router {
                 const leavingPath = state.get('router:currentPath');
                 if (this._currentPage) {
                     const leaving = this._currentPage;
-                    if (!this._isBackNavigation && leavingPath && this._mayKeep(leaving, path)) {
+                    const prevPageId = leaving._routePattern ? leaving._routePattern.split('/')[1] : 'unknown';
+                    // Only a page Back can return to is kept (a replace navigation has
+                    // already taken the leaving path out of the history)
+                    const canReturn = this._history.some((entry) => entry.path === leavingPath);
+                    if (!this._isBackNavigation && leavingPath && canReturn && this._mayKeep(leaving, path)) {
+                        // Plugins see a kept page leave and come back (load again on resume)
+                        pluginManager.notifyPageUnload(prevPageId);
                         leaving.suspend();
                         this._keptPages.push({ path: leavingPath, page: leaving });
                         while (this._keptPages.length > MAX_KEPT_PAGES) {
-                            const oldest = this._keptPages.shift();
-                            oldest.page.destroy();
+                            this._destroyKeptPage(this._keptPages.shift());
                         }
                     } else if (typeof leaving.destroy === 'function') {
-                        const prevPageId = leaving._routePattern ? leaving._routePattern.split('/')[1] : 'unknown';
                         pluginManager.notifyPageUnload(prevPageId);
                         leaving.destroy();
                     }
@@ -437,7 +448,7 @@ class Router {
                         const stay = [];
                         for (const entry of this._keptPages) {
                             if (entry.page.canKeepAlive(path)) stay.push(entry);
-                            else entry.page.destroy();
+                            else this._destroyKeptPage(entry);
                         }
                         this._keptPages = stay;
                     }
