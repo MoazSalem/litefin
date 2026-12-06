@@ -10,7 +10,7 @@ import test from 'node:test';
  * Validates that:
  * 1. PerformanceTab offers the compositor camera first (where supported), then
  *    Smooth ('native'), and shows the controller's resolved defaults.
- * 2. ScrollController defaults to the camera on TVs with Web Animations and to
+ * 2. ScrollController defaults to the camera on modern-tier TVs with Web Animations and to
  *    'native' (Smooth) everywhere else, for both axes.
  * 3. VirtualCardRow resolves the horizontal mode through ScrollController.
  * ============================================================================
@@ -30,14 +30,14 @@ test('PerformanceTab: camera first, then smooth, with the controller defaults', 
     assert.match(tabSource, /vertScrollMode\s*=\s*scrollController\.getVerticalScrollMode\(\)/);
 });
 
-test('ScrollController: camera on TVs with Web Animations, native elsewhere', () => {
+test('ScrollController: camera on modern-tier TVs with Web Animations, native elsewhere', () => {
     const controllerPath = path.resolve('src/ui/ScrollController.js');
     const controllerSource = readFileSync(controllerPath, 'utf8');
 
     assert.match(
         controllerSource,
-        /_defaultScrollMode\(\)\s*\{\s*return platformInfo\.isTv && isCameraSupported\(\) \? 'camera' : 'native';/,
-        'default mode must be camera only on TVs that support it'
+        /_defaultScrollMode\(\)\s*\{\s*const modern = !platformInfo\.isLegacyEngine && platformInfo\.layoutTier === 'modern';\s*return platformInfo\.isTv && modern && isCameraSupported\(\) \? 'camera' : 'native';/,
+        'default mode must be camera only on modern-tier TVs that support it'
     );
     assert.match(controllerSource, /getVerticalScrollMode\(\)\s*\{[\s\S]*?return this\._defaultScrollMode\(\);/);
     assert.match(

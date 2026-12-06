@@ -341,13 +341,16 @@ class ScrollController {
     }
 
     /**
-     * Default scroll mode for an axis: the compositor camera on TVs whose engine
-     * has Web Animations, the JS easing path ('native') everywhere else.
+     * Default scroll mode for an axis: the compositor camera on modern-tier TVs
+     * whose engine has Web Animations, the JS easing path ('native') everywhere
+     * else. Older engines keep the upstream default until the camera is measured
+     * there; it can still be chosen in the settings.
      * @returns {'camera'|'native'}
      * @private
      */
     _defaultScrollMode() {
-        return platformInfo.isTv && isCameraSupported() ? 'camera' : 'native';
+        const modern = !platformInfo.isLegacyEngine && platformInfo.layoutTier === 'modern';
+        return platformInfo.isTv && modern && isCameraSupported() ? 'camera' : 'native';
     }
 
     /**
