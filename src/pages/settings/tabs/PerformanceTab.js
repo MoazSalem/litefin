@@ -224,7 +224,7 @@ ${avplayBootWarmupSetting}
 
                 <div class="setting-item">
                     <div class="setting-label"><span class="setting-name" data-i18n="LabelLibraryPosterPrefetch">${i18n.t('LabelLibraryPosterPrefetch') || 'Pre-load Library Posters'}</span><span class="setting-description" data-i18n="LibraryPosterPrefetchDescription">${i18n.t('LibraryPosterPrefetchDescription') || 'Loads the posters of the whole page (or the next 100 in infinite scroll) while idle, for smoother scrolling.'}</span></div>
-                    <div class="setting-control"><button class="toggle-switch ${storage.getItem('pref:libraryPosterPrefetch') !== 'false' ? 'active' : ''}" id="toggle-library-poster-prefetch" tabindex="0"></button></div>
+                    <div class="setting-control"><button class="toggle-switch ${storage.getItem('pref:libraryPosterPrefetch') === 'true' ? 'active' : ''}" id="toggle-library-poster-prefetch" tabindex="0"></button></div>
                 </div>
 
                 <div class="setting-item">
@@ -446,7 +446,7 @@ ${avplayBootWarmupSetting}
         const posterPrefetchToggle = root.querySelector('#toggle-library-poster-prefetch');
         if (posterPrefetchToggle) {
             this._addListener(posterPrefetchToggle, 'click', () => {
-                const nextState = storage.getItem('pref:libraryPosterPrefetch') === 'false';
+                const nextState = storage.getItem('pref:libraryPosterPrefetch') !== 'true';
                 storage.setItem('pref:libraryPosterPrefetch', String(nextState));
                 posterPrefetchToggle.classList.toggle('active', nextState);
                 log.info(`Library poster pre-load preference set to: ${nextState}`);

@@ -6239,7 +6239,7 @@ class LibraryPage extends Page {
     }
 
     /**
-     * Rows whose posters to pre-load (setting "Pre-load library posters", on by default).
+     * Rows whose posters to pre-load (setting "Pre-load library posters", off by default).
      * A fixed page size pre-loads the whole page (150 items at most) once; infinite scroll
      * keeps the posters of the next 100 items ready and adds another 100 when the focus
      * gets within 50 items of the end. These posters are kept in memory until the page is
@@ -6254,7 +6254,7 @@ class LibraryPage extends Page {
     _posterPrefetchRange(targetRow, rowCount) {
         const items = this.state.items;
         const columns = this.state._gridColumns;
-        if (storage.getItem('pref:libraryPosterPrefetch') === 'false' || !items || !items.length || !columns) {
+        if (storage.getItem('pref:libraryPosterPrefetch') !== 'true' || !items || !items.length || !columns) {
             return [targetRow, rowCount, false];
         }
         if (this._posterPrefetchItems !== items) {
