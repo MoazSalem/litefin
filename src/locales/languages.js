@@ -91,6 +91,11 @@ export const availableLanguages = [
         "completeness": 99.1
     },
     {
+        "value": "he",
+        "label": "עברית",
+        "completeness": 99.5
+    },
+    {
         "value": "ar",
         "label": "العربية",
         "completeness": 99.55
