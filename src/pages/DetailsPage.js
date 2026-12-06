@@ -47,6 +47,7 @@ import { MediaHelper } from '../player/core/MediaHelper.js';
 import { lazyLoader } from '../utils/LazyLoader.js';
 import { prewarmManager } from '../player/core/PrewarmManager.js';
 import { VirtualCardRow } from '../components/VirtualCardRow.js';
+import { scrollController } from '../ui/ScrollController.js';
 import { logger } from '../utils/Logger.js';
 import { toast } from '../ui/Toast.js';
 import { i18n } from '../utils/i18n.js';
@@ -2324,6 +2325,7 @@ class DetailsPage extends Page {
 
         if (!this._virtualRows) this._virtualRows = {};
         this._virtualRows[focusSectionName] = virtualRow;
+        this._warmVirtualRow(virtualRow);
 
         lazyLoader.observe(list);
 
@@ -2431,6 +2433,28 @@ class DetailsPage extends Page {
         });
 
         this._updateLeaveDown(upwardLink, focusSectionName);
+    }
+
+    /**
+     * Builds a virtual row's full card window while nothing scrolls, instead of on the
+     * first press into the row: building it there made that key press take 35-55 ms on
+     * a Samsung Tizen 9 TV (one or two extra repeated frames per first visit to a row).
+     * One row per idle moment; rows that were removed in the meantime are skipped.
+     * @param {VirtualCardRow} virtualRow
+     * @private
+     */
+    _warmVirtualRow(virtualRow) {
+        if (!this._rowWarmQueue) this._rowWarmQueue = [];
+        this._rowWarmQueue.push(virtualRow);
+        if (this._cancelRowWarm) return;
+        const warmNext = () => {
+            this._cancelRowWarm = null;
+            const row = this._rowWarmQueue && this._rowWarmQueue.shift();
+            if (!row) return;
+            if (row.track && row.track.isConnected) row._updateWindow(row.currentIndex);
+            if (this._rowWarmQueue && this._rowWarmQueue.length > 0) this._cancelRowWarm = scrollController.whenIdle(warmNext);
+        };
+        this._cancelRowWarm = scrollController.whenIdle(warmNext);
     }
 
     _renderCollectionRow(sectionId, listId, items, leaveUpTarget, isLandscape = false, cardType = 'poster') {
@@ -7779,6 +7803,9 @@ class DetailsPage extends Page {
         // race conditions from launching theme playback in the background.
         // --------------------------------------------------------------------
         this._isDestroyed = true;
+        if (this._cancelRowWarm) this._cancelRowWarm();
+        this._cancelRowWarm = null;
+        this._rowWarmQueue = null;
 
         // --------------------------------------------------------------------
         // Stop background ambient theme score loop playback.
