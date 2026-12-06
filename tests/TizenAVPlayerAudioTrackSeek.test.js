@@ -112,7 +112,7 @@ test('TizenAVPlayer: audio track re-assertion behavior in simulated environment'
     assert.equal(player.getActiveTizenAudioIndex(), 1);
 });
 
-test('TizenAVPlayer: cleanup routines cleanly sequence stop/close, reset display rect, detach DOM object, and trigger compositor reset', async () => {
+test('TizenAVPlayer: cleanup routines cleanly sequence stop/close, reset display rect, detach DOM object, and reset the compositor on destroy only', async () => {
     let stopCalls = 0;
     let closeCalls = 0;
     let setListenerCalls = 0;
@@ -163,7 +163,8 @@ test('TizenAVPlayer: cleanup routines cleanly sequence stop/close, reset display
         assert.deepEqual(setDisplayRectCalls, [[0, 0, 0, 0]], 'setDisplayRect(0, 0, 0, 0) must be called to release video overlay');
         assert.equal(closeCalls, 1, 'close() must be called');
         assert.equal(mockObj.parentNode, null, 'Host node must be unmounted from parent');
-        assert.equal(layerResets, 1, 'resetCompositorLayer must be triggered');
+        // stop() also runs between two items: the player page keeps player-active then
+        assert.equal(layerResets, 0, 'stop() must not reset the compositor (drops player-active)');
 
         // Verify destroy() also cleans up even if stop() throws
         const failingAvplay = {
@@ -185,6 +186,7 @@ test('TizenAVPlayer: cleanup routines cleanly sequence stop/close, reset display
         player2.destroy();
 
         assert.equal(closeCalls, 2, 'close() must still be called in destroy() when stop() throws');
+        assert.equal(layerResets, 1, 'destroy() must reset the compositor');
         assert.deepEqual(setDisplayRectCalls[setDisplayRectCalls.length - 1], [0, 0, 0, 0]);
     } finally {
         tizenAdapter.resetCompositorLayer = origReset;

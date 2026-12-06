@@ -788,7 +788,7 @@ test('TizenAdapter.hideWarmupBehindApp: App.hideSplash docks the native plane in
         // TizenAVPlayer still owns the hard abort before real playback opens
         assert.match(
             readSrc('src/player/core/TizenAVPlayer.js'),
-            /tizenAdapter\.abortWarmup\(\)/,
+            /tizenAdapter\.abortWarmup\(true\)/,
             'TizenAVPlayer.play() must still abort the warmup before opening a real stream'
         );
     } finally {

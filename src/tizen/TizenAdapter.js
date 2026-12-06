@@ -286,9 +286,11 @@ class TizenAdapter {
      * Also tears down the full-screen warmup layers and drops the temporary
      * player-active transparency classes.
      *
+     * @param {boolean} [forPlayback=false] - A real stream opens next: keep player-active
+     *   and the video plane (see _teardownWarmupLayers)
      * @returns {boolean} true if an active warmup cycle was cancelled
      */
-    abortWarmup() {
+    abortWarmup(forPlayback = false) {
         const wasActive = !!this._warmupActive;
         // Advance generation token so late async prepareAsync callbacks cannot touch a
         // subsequent real video session opened after abortWarmup() returns.
@@ -301,7 +303,7 @@ class TizenAdapter {
             this._releaseAvplaySession(this._getAvplay());
         }
 
-        this._teardownWarmupLayers();
+        this._teardownWarmupLayers(forPlayback);
 
         if (wasActive) {
             log.info('AVPlay hardware warmup aborted for real playback');
@@ -806,9 +808,13 @@ class TizenAdapter {
      * Removes the full-screen warmup layers, drops player-active and restores
      * the splash background. Idempotent — safe to call from abortWarmup(),
      * _finishWarmup() and hideWarmupBehindApp().
+     * @param {boolean} [forPlayback=false] - A real stream opens next: the player page owns
+     *   player-active and the video plane, so neither is dropped. Dropping them here made
+     *   html/body and every page paint again during playback (the theme's page gradient
+     *   showed over the video).
      * @private
      */
-    _teardownWarmupLayers() {
+    _teardownWarmupLayers(forPlayback = false) {
         this._teardownWarmupVideoLayer();
 
         /*
@@ -843,6 +849,12 @@ class TizenAdapter {
             }
         }
         this._warmupDockedBehindUi = false;
+
+        if (forPlayback) {
+            this._warmupPlayerActive = false;
+            this._restoreWarmupSplash();
+            return;
+        }
 
         // Restore solid UI background on document element and body
         this._applyWarmupPlayerActive(false);

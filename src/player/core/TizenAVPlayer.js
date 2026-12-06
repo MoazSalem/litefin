@@ -636,9 +636,10 @@ export class TizenAVPlayer {
      * Removes the AVPlay hardware plane host once the native session is fully
      * closed, so no dormant plugin node is left on screen for the next page.
      * Also triggers a WAM compositor layer reset to restore full 60Hz UI.
+     * @param {boolean} [resetCompositor=true] - Also reset the WAM compositor (drops player-active)
      * @private
      */
-    _removeAvPlayerObject() {
+    _removeAvPlayerObject(resetCompositor = true) {
         const el =
             this._avplayObjectEl ||
             (typeof document !== 'undefined' && typeof document.getElementById === 'function'
@@ -679,6 +680,7 @@ export class TizenAVPlayer {
         // ---------------------------------------------------------------------
         // 3. Force WAM compositor to exit hardware overlay mode and restore 60Hz UI
         // ---------------------------------------------------------------------
+        if (!resetCompositor) return;
         try {
             if (tizenAdapter && typeof tizenAdapter.resetCompositorLayer === 'function') {
                 tizenAdapter.resetCompositorLayer();
@@ -705,7 +707,7 @@ export class TizenAVPlayer {
 
         // Abort any in-flight boot compositor warmup cycle so native AVPlay state
         // cleanly returns to NONE before real playback calls avplay.open().
-        if (tizenAdapter && typeof tizenAdapter.abortWarmup === 'function' && tizenAdapter.abortWarmup()) {
+        if (tizenAdapter && typeof tizenAdapter.abortWarmup === 'function' && tizenAdapter.abortWarmup(true)) {
             log.info('Aborted active Tizen compositor warmup before opening playback');
             await new Promise((resolve) => setTimeout(resolve, 50));
         }
@@ -2962,8 +2964,10 @@ export class TizenAVPlayer {
     async stop() {
         this._stopPositionTracking();
         await this._stopInternal();
-        // Native session is closed — release the plane host we mounted for it.
-        this._removeAvPlayerObject();
+        // Native session is closed — release the plane host we mounted for it. The
+        // compositor is not reset here: stop() also runs between two items, while the
+        // player page stays open and needs player-active; the page resets it when it closes.
+        this._removeAvPlayerObject(false);
 
         this._currentSrc = null;
         this._currentPlayOptions = null;
