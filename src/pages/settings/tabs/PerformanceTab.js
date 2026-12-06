@@ -15,6 +15,8 @@ import { normalizeScrollPhysics, resolveScrollSmoothingDuration } from '../../..
 import { PlayerSettings } from '../../../utils/PlayerSettings.js';
 import { i18n } from '../../../utils/i18n.js';
 import { logger } from '../../../utils/Logger.js';
+import { scrollController } from '../../../ui/ScrollController.js';
+import { isCameraSupported } from '../../../ui/CameraAnimator.js';
 
 const log = logger.create('PerformanceTab');
 
@@ -54,13 +56,17 @@ export class PerformanceTab {
         const savedReloadPref = storage.getItem('pref:reloadOnResume');
         const reloadOnResumeEnabled = savedReloadPref !== null ? savedReloadPref === 'true' : isTv;
 
-        const vertScrollMode = storage.getItem('pref:verticalScrollMode') || 'native';
+        const vertScrollMode = scrollController.getVerticalScrollMode();
+        // Compositor camera (motion runs off the main thread); offered where Web Animations exist
+        const cameraOption = isCameraSupported()
+            ? [{ value: 'camera', label: i18n.t('ScrollModeCamera') || 'Smooth (Compositor)' }]
+            : [];
         /*
          * Horizontal scrolling mode resolution.
          * Defaults to 'native' (Smooth) across all environments.
          * Eliminates platform-specific fragmentation so all targets share smooth scrolling.
          */
-        const horizScrollMode = storage.getItem('pref:horizontalScrollMode') || 'native';
+        const horizScrollMode = scrollController.getHorizontalScrollMode();
         /*
          * Vertical scroll smoothing duration resolution.
          * Defaults to 'instant' on c26 / ancient Chrome and 'smooth' elsewhere.
@@ -115,6 +121,7 @@ ${tizenDisplaySetting}
                     <div class="setting-control">${this._renderDropdown(
                         'vertical-scroll-mode-select',
                         [
+                            ...cameraOption,
                             { value: 'current', label: i18n.t('ScrollModeCurrent') || 'Normal (Current)' },
                             { value: 'native', label: i18n.t('ScrollModeNative') || 'Smooth (Native)' },
                             { value: 'gpu', label: i18n.t('ScrollModeGpu') || 'Fast (GPU Accelerated)' },
@@ -128,12 +135,9 @@ ${tizenDisplaySetting}
                     <div class="setting-label"><span class="setting-name" data-i18n="HorizontalScrollMode">${i18n.t('HorizontalScrollMode') || 'Horizontal Scroll Animation'}</span><span class="setting-description" data-i18n="HorizontalScrollModeDescription">${i18n.t('HorizontalScrollModeDescription') || 'Choose how horizontal media row scrolling is animated.'}</span></div>
                     <div class="setting-control">${this._renderDropdown(
                         'horizontal-scroll-mode-select',
+                        // Compositor camera (TV default), Smooth (JS), Fast (GPU CSS transition), Instant
                         [
-                            /*
-                             * Option 1: Smooth (Native container scrolling) - standard default for all targets
-                             * Option 2: Fast (GPU Accelerated translate3d)
-                             * Option 3: Instant (Immediate jump without animation)
-                             */
+                            ...cameraOption,
                             { value: 'native', label: i18n.t('ScrollModeNative') || 'Smooth (Native)' },
                             { value: 'gpu', label: i18n.t('ScrollModeGpu') || 'Fast (GPU Accelerated)' },
                             { value: 'instant', label: i18n.t('ScrollModeInstant') || 'Instant (No Animation)' }

@@ -27,6 +27,7 @@ import { platformInfo } from '../utils/PlatformInfo.js';
 import { webCodecsProbe } from '../utils/WebCodecsProbe.js';
 import { layoutManager } from '../ui/LayoutManager.js';
 import { cssPruner } from '../utils/CssPruner.js';
+import { compositorKeepAwake } from '../ui/CompositorKeepAwake.js';
 import { isFallbackFont } from '../utils/FallbackFonts.js';
 import { i18n } from '../utils/i18n.js';
 import { syncPlayGroupMenu } from './syncplay/SyncPlayGroupMenu.js';
@@ -1190,6 +1191,17 @@ class App {
             storage.getItem('pref:cssPruning') !== 'false'
         ) {
             cssPruner.start();
+        }
+
+        // 3.6.2. Keep the compositor awake while the user navigates: a glide that
+        // starts from an idle compositor misses 2-3 display refreshes on Tizen 9.
+        // Modern-tier TVs only until it is measured on older engines.
+        if (
+            !platformInfo.isLegacyEngine &&
+            platformInfo.layoutTier === 'modern' &&
+            platformInfo.isTv
+        ) {
+            compositorKeepAwake.start();
         }
 
         // RTL mirror rules are needed only when the resolved direction is rtl.
