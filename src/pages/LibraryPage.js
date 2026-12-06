@@ -1360,6 +1360,38 @@ class LibraryPage extends Page {
         return !this._isDestroyed && storage.getItem('pref:disableLibraryCache') !== 'true';
     }
 
+    /**
+     * Leaving for a sub-page ends fast-scroll mode: its image hold is app-wide and
+     * would keep the page opened on top from loading its first images.
+     */
+    onSuspend() {
+        this._cancelFastScroll();
+        if (this._cancelDeferredRowLoad) {
+            this._cancelDeferredRowLoad();
+            this._cancelDeferredRowLoad = null;
+        }
+        this._deferredRowLoad = null;
+    }
+
+    /**
+     * After a resume the poster grid loads its own rows again, as while it was shown,
+     * instead of an IntersectionObserver on every pooled image (recomputed on every
+     * frame of a glide). Views without the poster grid use the lazy loader.
+     */
+    reobserveImages() {
+        const grid = this.$('#library-grid');
+        const columns = this.state._gridColumns;
+        const items = this.state.items;
+        if (!grid || !grid.querySelector('.virtual-grid-row') || !columns || !items || !items.length) {
+            super.reobserveImages();
+            return;
+        }
+        const focused = this._resumeFocus && grid.contains(this._resumeFocus) ? this._resumeFocus : null;
+        const rowEl = focused && focused.closest('.virtual-grid-row');
+        const currentRow = rowEl ? parseInt(rowEl.dataset.rowIndex, 10) || 0 : 0;
+        this._loadVisibleGridRows(grid, currentRow, Math.ceil(items.length / columns));
+    }
+
     _saveState(focusSectionId, focusItemId) {
         if (storage.getItem('pref:disableLibraryCache') === 'true') return;
         state.set(this._getCacheKey(), {
