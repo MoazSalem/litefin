@@ -228,6 +228,7 @@
     "ClearDebugFiltersDescription": "Removes stored filter settings for deleted or renamed modules.",
     "ClearImageCache": "Clear Image Cache",
     "ClearImageCacheDescription": "Removes cached library thumbnail URLs. Safe — does not affect settings or auth.",
+    "ClearSavedServers": "Clear Saved Servers",
     "ClientRendersRecommended": "Client renders recommended",
     "Codec": "Codec",
     "CollapsedSidebarColorDescription": "Choose the background transparency or style for the collapsed sidebar.",

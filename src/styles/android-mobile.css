@@ -2916,7 +2916,14 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         display: none !important;
     }
 
-    html[data-litefin-portrait] .login-page .refresh-btn {
+    html[data-litefin-portrait] .login-page .discovered-header-actions {
+        display: flex !important;
+        align-items: center !important;
+        gap: 4px !important;
+    }
+
+    html[data-litefin-portrait] .login-page .refresh-btn,
+    html[data-litefin-portrait] .login-page .clear-saved-servers-btn {
         color: rgba(255, 255, 255, 0.65) !important;
         min-width: 44px !important;
         min-height: 44px !important;
@@ -2928,7 +2935,8 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         cursor: pointer !important;
     }
 
-    html[data-litefin-portrait] .login-page .refresh-btn svg {
+    html[data-litefin-portrait] .login-page .refresh-btn svg,
+    html[data-litefin-portrait] .login-page .clear-saved-servers-btn svg {
         width: 22px !important;
         height: 22px !important;
     }
@@ -2940,6 +2948,9 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         padding: 0 !important;
         margin: 0 !important;
         list-style: none !important;
+        max-height: 38vh !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
     }
 
     html[data-litefin-portrait] .login-page .server-item {

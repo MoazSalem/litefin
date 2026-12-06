@@ -344,6 +344,12 @@ body.app-splash-active .loading-section .loading-spinner {
     margin-bottom: 20px;
 }
 
+.discovered-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
 .discovered-servers h3 {
     color: #888;
     font-size: 0.8rem;
