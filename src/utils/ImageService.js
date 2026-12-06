@@ -7,6 +7,7 @@
  */
 
 import { storage } from './StorageService.js';
+import { platformInfo } from './PlatformInfo.js';
 
 /** Height / width ratios used to derive a bounded `maxHeight` per image type. */
 const ASPECT_POSTER = 1.5; // 2:3
@@ -38,13 +39,19 @@ function _resolveAspectRatio(type) {
 
 /**
  * Widest image the screen can show, in device pixels (0 when unknown).
+ * Clamps DPR to at least 1 so sub-1.0 ratios cannot under-cap the screen width.
  * @returns {number}
  * @private
  */
 function _screenPixelWidth() {
     if (typeof window === 'undefined' || !window.screen) return 0;
+
+    // Use the longest screen edge so portrait/landscape reporting quirks cannot shrink the cap
     const width = Math.max(window.screen.width || 0, window.screen.height || 0);
-    return Math.round(width * (window.devicePixelRatio || 1));
+
+    // Clamp DPR to >= 1 so zoom-out or fractional scaling never caps below native pixels
+    const dpr = Math.max(1, window.devicePixelRatio || 1);
+    return Math.round(width * dpr);
 }
 
 class ImageService {
@@ -673,12 +680,15 @@ class ImageService {
          */
         const isFullScreenArtwork = type === 'backdrop' || type === 'details-backdrop' || type.startsWith('hero-');
 
-        // ...but never wider than the screen can show: a 2880 px details backdrop on a
-        // 1920x1080 TV costs over twice the decode and raster work for no visible gain
-        // (first frame after opening details ~440 ms -> ~175 ms on Tizen 9).
-        const screenWidth = _screenPixelWidth();
-        if (isFullScreenArtwork && typeof maxWidth === 'number' && screenWidth > 0 && maxWidth > screenWidth) {
-            maxWidth = screenWidth;
+        // Gate the screen-width cap to Tizen / webOS TVs so desktop users on Very High / Ultra
+        // aren't capped and don't hit multi-monitor or browser-zoom edge cases. On a 1920x1080 TV,
+        // a 2880 px details backdrop costs over twice the decode/raster work for no visible gain.
+        const isTvPlatform = platformInfo.isTizen || platformInfo.isWebOS;
+        if (isTvPlatform && isFullScreenArtwork && typeof maxWidth === 'number') {
+            const screenWidth = _screenPixelWidth();
+            if (screenWidth > 0 && maxWidth > screenWidth) {
+                maxWidth = screenWidth;
+            }
         }
 
         let maxHeight = null;

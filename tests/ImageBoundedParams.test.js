@@ -35,6 +35,7 @@ globalThis.window = {
 };
 
 const { storage } = await import('../src/utils/StorageService.js');
+const { platformInfo } = await import('../src/utils/PlatformInfo.js');
 const { imageService } = await import('../src/utils/ImageService.js');
 
 test('ImageService: hero backdrops keep their preset resolution for 4K panels', () => {
@@ -122,22 +123,62 @@ test('ImageService: square artwork keeps a 1:1 height bound', () => {
     assert.equal(square.maxHeight, 388);
 });
 
-test('ImageService: full-screen artwork is never wider than the screen', () => {
+test('ImageService: full-screen artwork is capped to screen width on Tizen and webOS only', () => {
     storage.setItem('pref:imageQuality', 'ultra');
     storage.removeItem('pref:detailsImageQuality');
     storage.setItem('pref:heroImageQuality', 'ultra');
     window.screen = { width: 1920, height: 1080 };
     window.devicePixelRatio = 1;
+
     try {
-        assert.equal(imageService.getParams('details-backdrop').maxWidth, 1920, '1080p TV: 2880 is capped');
-        assert.equal(imageService.getParams('hero-immersive').maxWidth, 1920, 'hero capped too');
+        // Desktop / Web platforms must never be capped even when screen.width is 1920
+        assert.equal(imageService.getParams('details-backdrop').maxWidth, 2880, 'Desktop/web keeps 2880 preset');
+        assert.equal(imageService.getParams('hero-immersive').maxWidth, 3840, 'Desktop/web keeps 3840 hero preset');
+
+        // Tizen TV: cap full-screen artwork to screen pixel width
+        window.tizen = {};
+        assert.equal(imageService.getParams('details-backdrop').maxWidth, 1920, '1080p Tizen TV: 2880 is capped');
+        assert.equal(imageService.getParams('hero-immersive').maxWidth, 1920, 'Tizen hero capped too');
+
+        // Sub-1.0 DPR must clamp to 1 so it cannot under-cap below 1920
+        window.devicePixelRatio = 0.5;
+        assert.equal(imageService.getParams('details-backdrop').maxWidth, 1920, 'DPR < 1 clamps to 1');
+
+        // HiDPI TV screen keeps the higher preset
         window.devicePixelRatio = 2;
         assert.equal(imageService.getParams('details-backdrop').maxWidth, 2880, 'HiDPI screen keeps the preset');
+
+        // Smaller presets remain untouched
         storage.setItem('pref:imageQuality', 'low');
         window.devicePixelRatio = 1;
         assert.equal(imageService.getParams('backdrop').maxWidth < 1920, true, 'smaller presets are untouched');
+
+        // webOS TV: cap full-screen artwork as well
+        delete window.tizen;
+        storage.setItem('pref:imageQuality', 'ultra');
+        const originalUA = globalThis.navigator?.userAgent;
+        Object.defineProperty(globalThis, 'navigator', {
+            value: { userAgent: 'Mozilla/5.0 (Web0S; Linux/SmartTV)' },
+            configurable: true
+        });
+        platformInfo.reset();
+        try {
+            assert.equal(imageService.getParams('details-backdrop').maxWidth, 1920, '1080p webOS TV: 2880 is capped');
+        } finally {
+            if (originalUA === undefined) {
+                delete globalThis.navigator;
+            } else {
+                Object.defineProperty(globalThis, 'navigator', {
+                    value: { userAgent: originalUA },
+                    configurable: true
+                });
+            }
+            platformInfo.reset();
+        }
     } finally {
+        delete window.tizen;
         delete window.screen;
         delete window.devicePixelRatio;
+        platformInfo.reset();
     }
 });
