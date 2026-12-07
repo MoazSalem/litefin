@@ -91,3 +91,42 @@ test('ApiClient: WOL on request timeout coalesces recovery, marks urgent, and bo
         '_probeServerOnline must bound both native fetch and legacy XHR probes with a timeout'
     );
 });
+
+test('ApiClient & App: early slow-start WOL probe, stale-socket retry guard, and speculative WOL on idle/resume', () => {
+    const apiClientPath = path.resolve('src/api/ApiClient.js');
+    const apiSource = fs.readFileSync(apiClientPath, 'utf8');
+
+    // Verify early probe constants and speculative WOL state tracking
+    assert.ok(
+        apiSource.includes('const WOL_EARLY_PROBE_DELAY_MS = 3000;') &&
+            apiSource.includes('const WOL_EARLY_PROBE_TIMEOUT_MS = 2000;'),
+        'ApiClient must define bounded early WOL probe constants'
+    );
+    assert.ok(
+        apiSource.includes('this._lastSuccessfulResponseAt = 0;') &&
+            apiSource.includes('this._lastSpeculativeWolAt = 0;'),
+        'ApiClient constructor must initialize activity and speculative WOL timestamps'
+    );
+
+    // Verify request() runs early probe, sets wolEarlyAborted, and guards stale-socket GET retry
+    assert.ok(
+        apiSource.includes('wolEarlyAborted = true;') &&
+            apiSource.includes('!wolEarlyAborted') &&
+            apiSource.includes('shouldRetryStaleSocket = await this._probeServerOnline(WOL_EARLY_PROBE_TIMEOUT_MS);'),
+        'ApiClient.request must abort stalled requests on failed early probe and skip blind 30s GET retries'
+    );
+
+    // Verify maybeSendSpeculativeWol exists and is wired into idle requests and App.js resume
+    assert.ok(
+        apiSource.includes('maybeSendSpeculativeWol(') &&
+            apiSource.includes("this.maybeSendSpeculativeWol('idle-request')"),
+        'ApiClient must expose maybeSendSpeculativeWol and invoke it on idle requests'
+    );
+
+    const appPath = path.resolve('src/core/App.js');
+    const appSource = fs.readFileSync(appPath, 'utf8');
+    assert.ok(
+        appSource.includes("api.maybeSendSpeculativeWol?.('app-resume');"),
+        'App.js must dispatch speculative WOL when resuming from background'
+    );
+});

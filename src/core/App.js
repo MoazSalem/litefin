@@ -1908,6 +1908,8 @@ class App {
                 // Reopen WebSocket when app becomes visible again
                 // This makes user appear online again without re-login
                 if (state.get('user:authenticated')) {
+                    // Proactively wake a sleeping server on foreground resume
+                    api.maybeSendSpeculativeWol?.('app-resume');
                     api.openWebSocket();
                 }
 

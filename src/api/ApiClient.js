@@ -37,6 +37,15 @@ export class ServerUnreachableError extends Error {
 // API request timeout (ms)
 const REQUEST_TIMEOUT = 30000; // Increased from 10s to 30s for weaker hardware (Tizen/WebOS)
 
+// Early slow-start WOL probe thresholds (ms)
+// When WOL-on-timeout is enabled, we keep the 30s budget for genuinely slow
+// queries on weak TV hardware, but probe /System/Info/Public after 3s so a
+// sleeping server is detected and woken in ~5s instead of waiting 30-60s.
+const WOL_EARLY_PROBE_DELAY_MS = 3000;
+const WOL_EARLY_PROBE_TIMEOUT_MS = 2000;
+const WOL_SPECULATIVE_IDLE_MS = 60000;
+const WOL_SPECULATIVE_COOLDOWN_MS = 15000;
+
 // Plugin Id of the Litefin server companion plugin (fixed in its Plugin.cs, without dashes)
 const LITEFIN_COMPANION_PLUGIN_ID = 'f5c68360ca474648b47c3da5f112aa8f';
 
@@ -290,6 +299,14 @@ export class ApiClient {
         // failing requests coalesce onto one magic packet + probe loop instead
         // of aborting each other's WOL dispatch or racing api:offline.
         this._wolRecoveryPromise = null;
+
+        // Timestamp of the last confirmed server response (used to detect idle
+        // gaps where the server may have entered sleep while the app stayed open).
+        this._lastSuccessfulResponseAt = 0;
+
+        // Timestamp of the last speculative Wake-on-LAN packet dispatch to
+        // prevent burst requests or rapid resume events from spamming UDP packets.
+        this._lastSpeculativeWolAt = 0;
     }
 
     // ========================================================================
@@ -718,7 +735,18 @@ export class ApiClient {
 
         log.debug(`${method} ${endpoint}`);
 
+        const wolTimeoutEnabled = storage.getItem('pref:enableWolOnTimeout') === 'true';
+        const wolMac = storage.getItem('pref:wolMacAddress');
+        let wolEarlyAborted = false;
+
         try {
+            // If the app has been idle long enough for the server to sleep, fire
+            // a speculative WOL packet in parallel with this request so wake-up
+            // begins immediately instead of waiting for a timeout.
+            if (wolTimeoutEnabled && wolMac && !options._isWolTimeoutRetry && !options.keepalive) {
+                this.maybeSendSpeculativeWol('idle-request');
+            }
+
             // Create abort controller for timeout
             // Support per-request timeout override via options.timeout
             // Note: keepalive requests must not attach an AbortSignal in older
@@ -726,8 +754,54 @@ export class ApiClient {
             const timeout = options.timeout || (options.keepalive ? 0 : REQUEST_TIMEOUT);
             const controller = new AbortController();
             let timeoutId = null;
+            let wolEarlyProbeTimer = null;
+            let requestSettled = false;
             if (timeout) {
                 fetchOptions.signal = controller.signal;
+            }
+
+            // =================================================================
+            // EARLY SLOW-START WOL PROBE
+            // =================================================================
+            // Keep the 30s timeout for genuinely slow queries on weak TV hardware,
+            // but if WOL-on-timeout is enabled and no response arrives within 3s,
+            // run a fast 2s /System/Info/Public health check. If the server is
+            // awake, let the request keep its full 30s budget; if it is asleep,
+            // abort immediately so WOL recovery starts in ~5s instead of 30-60s.
+            // =================================================================
+            if (
+                wolTimeoutEnabled &&
+                wolMac &&
+                timeout > WOL_EARLY_PROBE_DELAY_MS + WOL_EARLY_PROBE_TIMEOUT_MS &&
+                !options._isWolTimeoutRetry &&
+                !options.keepalive
+            ) {
+                wolEarlyProbeTimer = setTimeout(async () => {
+                    if (requestSettled) return;
+
+                    // If another concurrent request already started WOL recovery,
+                    // abort immediately to coalesce onto that recovery promise.
+                    if (this._wolRecoveryPromise) {
+                        wolEarlyAborted = true;
+                        try {
+                            controller.abort();
+                        } catch (_) {}
+                        return;
+                    }
+
+                    const isOnline = await this._probeServerOnline(WOL_EARLY_PROBE_TIMEOUT_MS);
+                    if (requestSettled) return;
+
+                    if (!isOnline) {
+                        log.info(
+                            `Early WOL probe failed for ${method} ${endpoint} — aborting stalled request to wake server`
+                        );
+                        wolEarlyAborted = true;
+                        try {
+                            controller.abort();
+                        } catch (_) {}
+                    }
+                }, WOL_EARLY_PROBE_DELAY_MS);
             }
 
             log.debug(`Fetching ${url} (timeout: ${timeout || 'none'}ms)...`);
@@ -779,6 +853,11 @@ export class ApiClient {
                     response = await executeXhrRequest(url, fetchOptions, timeout, controller);
                 }
             } finally {
+                requestSettled = true;
+                if (wolEarlyProbeTimer) {
+                    clearTimeout(wolEarlyProbeTimer);
+                    wolEarlyProbeTimer = null;
+                }
                 if (timeoutId) {
                     clearTimeout(timeoutId);
                     timeoutId = null;
@@ -787,6 +866,7 @@ export class ApiClient {
 
             // Handle 304 Not Modified — return cached response body
             if (response.status === 304 && etagEntry) {
+                this._lastSuccessfulResponseAt = Date.now();
                 log.debug(`304 ${endpoint} — returning cached response`);
                 return etagEntry.body;
             }
@@ -806,6 +886,9 @@ export class ApiClient {
                 const error = await this._handleError(response, endpoint, options);
                 throw error;
             }
+
+            // Server responded with a 2xx status — record activity timestamp
+            this._lastSuccessfulResponseAt = Date.now();
 
             // Handle 204 No Content (common for session reporting endpoints)
             if (response.status === 204) {
@@ -881,10 +964,27 @@ export class ApiClient {
             // after long video playback or router conntrack idle timeouts), perform a
             // single immediate retry on a fresh connection. Aborting the previous request
             // closed the dead socket, allowing the retry to succeed instantly.
+            //
+            // Guard: If an early WOL probe already confirmed the server is asleep, skip
+            // the fresh-connection retry and go straight to WOL recovery. Likewise,
+            // when WOL-on-timeout is enabled, verify the server is reachable before
+            // spending another full timeout cycle on a blind GET retry.
             // =========================================================================
-            if ((isTimeout || isNetworkError) && !isRetry && method === 'GET' && !options._isWolTimeoutRetry) {
-                log.info(`GET ${endpoint} timed out or stalled on socket; retrying on fresh connection...`);
-                return this.request(endpoint, options, true);
+            if (
+                (isTimeout || isNetworkError) &&
+                !isRetry &&
+                method === 'GET' &&
+                !options._isWolTimeoutRetry &&
+                !wolEarlyAborted
+            ) {
+                let shouldRetryStaleSocket = true;
+                if (wolTimeoutEnabled && wolMac) {
+                    shouldRetryStaleSocket = await this._probeServerOnline(WOL_EARLY_PROBE_TIMEOUT_MS);
+                }
+                if (shouldRetryStaleSocket) {
+                    log.info(`GET ${endpoint} timed out or stalled on socket; retrying on fresh connection...`);
+                    return this.request(endpoint, options, true);
+                }
             }
 
             if (isTimeout || isNetworkError) {
@@ -909,9 +1009,6 @@ export class ApiClient {
                 // a valid MAC address, broadcast a magic packet (coalesced
                 // across concurrent requests) and retry once the server wakes.
                 // =============================================================
-                const wolTimeoutEnabled = storage.getItem('pref:enableWolOnTimeout') === 'true';
-                const wolMac = storage.getItem('pref:wolMacAddress');
-
                 if (wolTimeoutEnabled && wolMac && !options._isWolTimeoutRetry) {
                     log.info(
                         `Request failed/timed out. Wake-on-LAN on timeout active. Broadcasting packet to ${wolMac}...`
@@ -1001,7 +1098,11 @@ export class ApiClient {
                     controller
                 );
             }
-            return Boolean(testRes && testRes.ok);
+            const isOnline = Boolean(testRes && testRes.ok);
+            if (isOnline) {
+                this._lastSuccessfulResponseAt = Date.now();
+            }
+            return isOnline;
         } catch (_) {
             return false;
         } finally {
@@ -1010,6 +1111,43 @@ export class ApiClient {
                 timeoutId = null;
             }
         }
+    }
+
+    /**
+     * Dispatch a non-blocking speculative Wake-on-LAN magic packet when the app
+     * has been idle or backgrounded long enough that the server may have gone
+     * to sleep. A UDP magic packet is harmless if the server is already awake,
+     * and eliminates the timeout wait on the next user interaction.
+     *
+     * @param {string} [reason='idle'] - Diagnostic label for logging
+     */
+    maybeSendSpeculativeWol(reason = 'idle') {
+        // Only fire when WOL-on-timeout is configured with a target MAC and server URL
+        if (!this._serverUrl || this._wolRecoveryPromise) {
+            return;
+        }
+        const wolTimeoutEnabled = storage.getItem('pref:enableWolOnTimeout') === 'true';
+        const wolMac = storage.getItem('pref:wolMacAddress');
+        if (!wolTimeoutEnabled || !wolMac) {
+            return;
+        }
+
+        const now = Date.now();
+        // Enforce a cooldown so burst requests on navigation/resume only send one packet
+        if (now - this._lastSpeculativeWolAt < WOL_SPECULATIVE_COOLDOWN_MS) {
+            return;
+        }
+
+        // Skip if we heard back from the server recently — it is almost certainly awake
+        if (this._lastSuccessfulResponseAt && now - this._lastSuccessfulResponseAt < WOL_SPECULATIVE_IDLE_MS) {
+            return;
+        }
+
+        this._lastSpeculativeWolAt = now;
+        log.info(`Dispatching speculative WOL (${reason}) to ${wolMac}...`);
+        sendWakeOnLan(wolMac, { urgent: true }).catch((wolErr) =>
+            log.warn(`Speculative WOL (${reason}) failed:`, wolErr)
+        );
     }
 
     /**
