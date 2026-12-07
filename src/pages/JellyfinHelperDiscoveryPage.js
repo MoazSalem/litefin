@@ -308,8 +308,7 @@ class JellyfinHelperDiscoveryPage extends Page {
         if (item.year) metaParts.push(String(item.year));
         if (item.genres?.length) metaParts.push(item.genres.slice(0, 2).join(', '));
 
-        const localizedReason = jellyfinHelper.resolveReason(item.reasonKey, item.reason);
-        const reasonText = item.relatedInfo ? `${localizedReason} • ${item.relatedInfo}` : localizedReason;
+        const reasonText = jellyfinHelper.resolveReason(item.reasonKey, item.reason, item.relatedInfo);
 
         return `
             <button type="button" class="jfh-card" data-index="${index}" tabindex="0">
@@ -371,8 +370,8 @@ class JellyfinHelperDiscoveryPage extends Page {
                         <h2 class="jfh-modal-title">${escapeHtml(item.title)}</h2>
                         <div class="jfh-modal-sub">${escapeHtml(meta)}</div>
                         ${
-                            jellyfinHelper.resolveReason(item.reasonKey, item.reason)
-                                ? `<div class="jfh-modal-reason">${escapeHtml(jellyfinHelper.resolveReason(item.reasonKey, item.reason))}</div>`
+                            jellyfinHelper.resolveReason(item.reasonKey, item.reason, item.relatedInfo)
+                                ? `<div class="jfh-modal-reason">${escapeHtml(jellyfinHelper.resolveReason(item.reasonKey, item.reason, item.relatedInfo))}</div>`
                                 : ''
                         }
                         ${item.overview ? `<p class="jfh-modal-overview">${escapeHtml(item.overview)}</p>` : ''}

@@ -21,6 +21,25 @@ const log = logger.create('JellyfinHelperClient');
 
 const DISCOVERY_BASE = '/JellyfinHelper/Discovery/My';
 
+// Reason keys whose localized text embeds a {0} anchor (person, genre, studio, franchise)
+const REASON_TEMPLATES = {
+    reasonPersonNamed: 'Featuring {0}',
+    reasonGenre: 'Because you enjoy {0}',
+    reasonFranchiseNamed: 'More from the {0} collection',
+    reasonStudioNamed: 'From {0}'
+};
+
+// Reason keys that render as a plain localized phrase with no anchor
+const REASON_PHRASES = {
+    reasonTrending: 'Trending - new and highly rated',
+    reasonPopular: 'Popular and highly rated',
+    reasonHighlyRated: 'Highly rated',
+    reasonPopularAmongViewers: 'Popular with other viewers',
+    reasonFranchise: 'From a franchise you follow',
+    reasonCollectionContinuation: 'Because you like this collection',
+    reasonDefault: 'Recommended for you'
+};
+
 /**
  * Normalize a single DiscoveryRecommendation payload from PascalCase or camelCase
  * into a consistent camelCase shape for Litefin components.
@@ -403,19 +422,56 @@ class JellyfinHelperClient {
     }
 
     /**
-     * Resolve a recommendation reason key (e.g. 'reasonHighlyRated') using
-     * JellyfinHelper's translation dictionary, falling back to the raw reason.
+     * Resolve a recommendation reason key (e.g. 'reasonGenre' + relatedInfo) using
+     * JellyfinHelper's translation dictionary, substituting {0} placeholders and
+     * falling back cleanly when translations or relatedInfo are absent.
      * @param {string|null} reasonKey
      * @param {string|null} fallbackReason
+     * @param {string|null} [relatedInfo]
      * @returns {string}
      */
-    resolveReason(reasonKey, fallbackReason) {
-        const dict = this._translations;
-        if (dict) {
-            if (reasonKey && dict[reasonKey]) return dict[reasonKey];
-            if (fallbackReason && dict[fallbackReason]) return dict[fallbackReason];
+    resolveReason(reasonKey, fallbackReason, relatedInfo = null) {
+        if (!reasonKey && !fallbackReason) return '';
+        const dict = this._translations || {};
+        const key = reasonKey || '';
+        const anchor = relatedInfo ? String(relatedInfo).trim() : '';
+
+        if (anchor && REASON_TEMPLATES[key]) {
+            const template = dict[key] || REASON_TEMPLATES[key];
+            return template.replace('{0}', anchor);
         }
-        return fallbackReason || reasonKey || '';
+
+        if (REASON_PHRASES[key]) {
+            return dict[key] || REASON_PHRASES[key];
+        }
+
+        if (key && dict[key]) {
+            const val = dict[key];
+            if (val.includes('{0}')) {
+                return anchor ? val.replace('{0}', anchor) : '';
+            }
+            return val;
+        }
+
+        // Fallback for raw "reasonKey: anchor" text or bare "reason*" tokens
+        if (fallbackReason && fallbackReason.startsWith('reason')) {
+            const sepIndex = fallbackReason.indexOf(': ');
+            if (sepIndex !== -1) {
+                const rawKey = fallbackReason.slice(0, sepIndex);
+                const rawAnchor = fallbackReason.slice(sepIndex + 2);
+                return this.resolveReason(rawKey, null, rawAnchor);
+            }
+            if (dict[fallbackReason]) {
+                const val = dict[fallbackReason];
+                if (val.includes('{0}')) {
+                    return anchor ? val.replace('{0}', anchor) : '';
+                }
+                return val;
+            }
+            return REASON_PHRASES[fallbackReason] || '';
+        }
+
+        return fallbackReason || '';
     }
 
     /**
