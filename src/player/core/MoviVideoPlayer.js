@@ -27,6 +27,7 @@ import { MediaHelper } from './MediaHelper.js';
 import { PlayerEvent } from './JellyfinPlayer.js';
 import { storage } from '../../utils/StorageService.js';
 import { eventBus } from '../../core/EventBus.js';
+import { platformInfo } from '../../utils/PlatformInfo.js';
 
 
 // Dedicated logger channels
@@ -44,6 +45,77 @@ let cachedMoviModule = null;
 
 // Track whether the eventBus listener for debug log preference is registered
 let moviLoggingEventBusBound = false;
+
+// Symbol marker on wrapped window.AudioContext to keep patching idempotent
+const AUDIO_CONTEXT_PATCHED = Symbol('litefinLinuxWebKitAudioLatencyPatched');
+
+/**
+ * Ensures `window.AudioContext` defaults `"interactive"` (or omitted)
+ * `latencyHint` values to `"playback"` on Linux WebKitGTK runtimes.
+ *
+ * `movi-player` hardcodes `latencyHint: "interactive"` to keep Chromium's
+ * audio thread read-ahead short for `setPlaybackRate()`. On Linux WebKitGTK,
+ * however, `AudioDestinationGStreamer` translates `"interactive"` into a
+ * ~15 ms PipeWire/Pulse quantum (`720/48000`), causing `gstaudiobasesink`
+ * clock-skew corrections and `pulsesink` underflows over Bluetooth A2DP
+ * (`sbc_xq`) until audio goes silent. Upgrading `"interactive"` to
+ * `"playback"` avoids the 15 ms sink request while leaving Chromium, macOS,
+ * Windows, and explicit non-interactive hints untouched.
+ *
+ * @returns {boolean} True if the wrapper is active, false if not applicable.
+ */
+export function ensureLinuxWebKitAudioContextLatency() {
+    if (typeof window === 'undefined' || typeof window.AudioContext !== 'function') {
+        return false;
+    }
+
+    // Only target Linux desktop WebKitGTK (e.g. Tauri on Linux); Chromium,
+    // Firefox, macOS, Windows, and Android do not hit AudioDestinationGStreamer.
+    if (platformInfo.operatingSystem !== 'Linux') {
+        return false;
+    }
+
+    const ua = typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent : '';
+    const isChromium =
+        /\b(Chrome|Chromium|Edg|OPR|Brave|Vivaldi)\b/i.test(ua) || Boolean(window.chrome);
+    if (!/\bAppleWebKit\b/i.test(ua) || isChromium) {
+        return false;
+    }
+
+    const NativeAudioContext = window.AudioContext;
+    // Idempotency guard so repeated player startups never stack proxies
+    if (NativeAudioContext[AUDIO_CONTEXT_PATCHED]) {
+        return true;
+    }
+
+    try {
+        // Proxy construct trap preserves instanceof, prototype chain, and static
+        // properties while normalizing latencyHint before GStreamer initializes.
+        const WrappedAudioContext = new Proxy(NativeAudioContext, {
+            construct(target, args, newTarget) {
+                const opts = args[0];
+                const shouldUsePlaybackLatency =
+                    !opts || opts.latencyHint === undefined || opts.latencyHint === 'interactive';
+
+                if (!shouldUsePlaybackLatency) {
+                    return Reflect.construct(target, args, newTarget);
+                }
+
+                // Clone options so caller-owned objects (and sampleRate) stay intact
+                const nextOpts = Object.assign({}, opts || {}, { latencyHint: 'playback' });
+                return Reflect.construct(target, [nextOpts], newTarget);
+            }
+        });
+
+        WrappedAudioContext[AUDIO_CONTEXT_PATCHED] = true;
+        window.AudioContext = WrappedAudioContext;
+        log.info('Configured AudioContext latencyHint="playback" for Linux WebKitGTK');
+        return true;
+    } catch (err) {
+        log.warn('Could not wrap AudioContext latencyHint for Linux WebKitGTK:', err);
+        return false;
+    }
+}
 
 /**
  * Dynamically adjusts the log level on the underlying movi-player WebAssembly
@@ -287,6 +359,10 @@ export class MoviVideoPlayer {
         if (typeof window === 'undefined') {
             return false;
         }
+
+        // Apply Linux WebKitGTK AudioContext latency override before movi-player
+        // initializes its shared AudioContext in AudioRenderer.init().
+        ensureLinuxWebKitAudioContextLatency();
 
         // Check if the custom element is already registered
         if (window.customElements && window.customElements.get('movi-player')) {
