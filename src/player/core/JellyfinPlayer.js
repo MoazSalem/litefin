@@ -4852,6 +4852,12 @@ export class JellyfinPlayer extends EventEmitter {
                         log.info(
                             '[Prewarm] Prewarmed PlaybackInfo cached raw DirectPlay/DirectStream for MKV, but active policy requires Remux/Transcode. Discarding in favor of fresh request.'
                         );
+                    } else if (this._playbackMode === 'transcode' && (firstSource.SupportsDirectPlay || firstSource.SupportsDirectStream)) {
+                        // Discard cached DirectPlay/DirectStream metadata when transcode mode is active
+                        // (e.g. after DirectPlay error escalation or manual OSD transcode selection).
+                        log.info(
+                            '[Prewarm] Prewarmed PlaybackInfo cached DirectPlay/DirectStream, but active mode requires Transcode. Discarding in favor of fresh transcode request.'
+                        );
                     } else if (prewarmedStartTicks !== null && prewarmedStartTicks !== (options.startPositionTicks || 0)) {
                         // A progressive (non-HLS) transcode starts at the position in its URL;
                         // HLS playlists always cover the whole timeline

@@ -108,6 +108,12 @@ html[data-platform="webos"] .player-container {
     background: #000;
 }
 
+/* Keep the webOS <video> element transparent so it does not mask the native
+   hardware video plane rendered behind the Chromium webview. */
+html[data-platform="webos"] .player-container video {
+    background: transparent !important;
+}
+
 /* ExoPlayer Surface Proxy:
    Kept 100% transparent so the zero-copy hardware SurfaceView beneath
    the WebView remains visible with zero compositor overhead. */
