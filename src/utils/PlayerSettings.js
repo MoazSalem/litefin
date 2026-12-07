@@ -366,12 +366,16 @@ const DEFAULTS = {
     subtitleTextOpacityHdr: 100,
 
     /* -------------------------------------------------------------------------
-       OSD HDR DARKER WHITE
+       OSD HDR COLOR & BRIGHTNESS
        -------------------------------------------------------------------------
-       Toggle to make the whole OSD darker in HDR by overriding white/light-grey
-       elements with subtitle dark grey color instead.
+       Replaces bright white/light-grey OSD elements with a customizable color
+       and per-range brightness level during HDR/Dolby Vision playback to
+       prevent eye strain. Defaults to dark grey (#a9a9a9) at 100% for HDR10/HLG
+       and 55% for Dolby Vision.
        ------------------------------------------------------------------------- */
-    osdHdrDarkerWhite: true,
+    osdHdrColor: '#a9a9a9',
+    osdHdrBrightness: 100,
+    osdDoviBrightness: 55,
 
     // Subtitle background color
     subtitleTextBackground: 'transparent',
@@ -995,6 +999,14 @@ export const PlayerSettings = {
             if (key === 'playerBackend') {
                 return getRecommendedPlayerBackend();
             }
+
+            // Legacy migration: if the user previously disabled the old boolean
+            // osdHdrDarkerWhite toggle and has not chosen an osdHdrColor yet,
+            // default to white (#ffffff) so their preference is preserved.
+            if (key === 'osdHdrColor' && storage.getItem(STORAGE_PREFIX + 'osdHdrDarkerWhite') === 'false') {
+                return '#ffffff';
+            }
+
             return DEFAULTS[key];
         }
 

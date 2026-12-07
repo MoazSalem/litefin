@@ -155,36 +155,60 @@ test('isCurrentMediaDolbyVision distinguishes Dolby Vision from HDR10/HLG/SDR', 
 
 test('OSDController.updateHdrTheme toggles hdr-darker-white and dovi-darker-white on OSD and body', () => {
     storageMap.clear();
-    PlayerSettings.set('osdHdrDarkerWhite', true);
+
+    // Helper to capture inline CSS custom property updates
+    const createStyleMock = () => {
+        const props = new Map();
+        return {
+            setProperty: (k, v) => props.set(k, v),
+            removeProperty: (k) => props.delete(k),
+            getPropertyValue: (k) => props.get(k) || ''
+        };
+    };
 
     const mockOsd = {
-        _osdEl: { classList: createClassList() },
+        _osdEl: { classList: createClassList(), style: createStyleMock() },
         _player: {
             isCurrentMediaHDR: () => true,
             isCurrentMediaDolbyVision: () => false
         }
     };
 
-    // Standard HDR10: hdr-darker-white only
+    // Standard HDR10 with defaults (dark grey #a9a9a9 at 100% brightness)
     OSDController.prototype.updateHdrTheme.call(mockOsd);
     assert.equal(mockOsd._osdEl.classList.contains('hdr-darker-white'), true);
     assert.equal(document.body.classList.contains('hdr-darker-white'), true);
     assert.equal(mockOsd._osdEl.classList.contains('dovi-darker-white'), false);
     assert.equal(document.body.classList.contains('dovi-darker-white'), false);
+    assert.equal(mockOsd._osdEl.style.getPropertyValue('--hdr-dimmed-color'), 'rgb(169, 169, 169)');
 
-    // Dolby Vision: both hdr-darker-white and dovi-darker-white
+    // Dolby Vision with defaults uses osdDoviBrightness (55% of #a9a9a9 -> rgb(93, 93, 93))
     mockOsd._player.isCurrentMediaDolbyVision = () => true;
     OSDController.prototype.updateHdrTheme.call(mockOsd);
     assert.equal(mockOsd._osdEl.classList.contains('hdr-darker-white'), true);
     assert.equal(document.body.classList.contains('hdr-darker-white'), true);
     assert.equal(mockOsd._osdEl.classList.contains('dovi-darker-white'), true);
     assert.equal(document.body.classList.contains('dovi-darker-white'), true);
+    assert.equal(mockOsd._osdEl.style.getPropertyValue('--hdr-dimmed-color'), 'rgb(93, 93, 93)');
 
-    // Switching to SDR removes both classes from both targets
+    // Custom Dolby Vision brightness (80% of #a9a9a9 -> rgb(135, 135, 135))
+    PlayerSettings.set('osdDoviBrightness', 80);
+    OSDController.prototype.updateHdrTheme.call(mockOsd);
+    assert.equal(mockOsd._osdEl.style.getPropertyValue('--hdr-dimmed-color'), 'rgb(135, 135, 135)');
+
+    // Custom color (#ffffff) and brightness (50%) on HDR10 scales to rgb(128, 128, 128)
+    mockOsd._player.isCurrentMediaDolbyVision = () => false;
+    PlayerSettings.set('osdHdrColor', '#ffffff');
+    PlayerSettings.set('osdHdrBrightness', 50);
+    OSDController.prototype.updateHdrTheme.call(mockOsd);
+    assert.equal(mockOsd._osdEl.style.getPropertyValue('--hdr-dimmed-color'), 'rgb(128, 128, 128)');
+
+    // Switching to SDR removes both classes and inline CSS variables
     mockOsd._player.isCurrentMediaHDR = () => false;
     OSDController.prototype.updateHdrTheme.call(mockOsd);
     assert.equal(mockOsd._osdEl.classList.contains('hdr-darker-white'), false);
     assert.equal(document.body.classList.contains('hdr-darker-white'), false);
     assert.equal(mockOsd._osdEl.classList.contains('dovi-darker-white'), false);
     assert.equal(document.body.classList.contains('dovi-darker-white'), false);
+    assert.equal(mockOsd._osdEl.style.getPropertyValue('--hdr-dimmed-color'), '');
 });

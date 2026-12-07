@@ -2460,7 +2460,7 @@ body.hdr-darker-white {
     /* Mute primary container text fallback */
     --jf-text-primary: var(--hdr-dimmed-color) !important;
     /* Adjust unfilled track background to subtle dark grey */
-    --osd-slider-bg: rgba(169, 169, 169, 0.3) !important;
+    --osd-slider-bg: var(--hdr-dimmed-slider-bg, rgba(169, 169, 169, 0.3)) !important;
 }
 
 /* Dolby Vision UI compositors map SDR overlay luminance higher than HDR10;
@@ -2472,7 +2472,7 @@ body.hdr-darker-white.dovi-darker-white {
     --hdr-dimmed-badge-bg: rgba(89, 89, 89, 0.14);
     --hdr-dimmed-badge-border: rgba(89, 89, 89, 0.35);
     --hdr-dimmed-ring-bg: rgba(89, 89, 89, 0.25);
-    --osd-slider-bg: rgba(89, 89, 89, 0.32) !important;
+    --hdr-dimmed-slider-bg: rgba(89, 89, 89, 0.32);
 }
 
 .player-osd.hdr-darker-white .osd-time,

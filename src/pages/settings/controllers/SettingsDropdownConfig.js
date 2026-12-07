@@ -229,6 +229,8 @@ export function getSettingsDropdownMap() {
         'osd-focus-mode-select': { type: 'player', key: 'osdFocusRestoreMode' },
         'osd-time-display-select': { type: 'player', key: 'osdTimeDisplayMode' },
         'osd-logo-size-select': { type: 'player', key: 'osdLogoSize' },
+        // HDR OSD color override selector
+        'osd-hdr-color-select': { type: 'player', key: 'osdHdrColor' },
         'osd-buttons-location-select': { type: 'player', key: 'osdButtonsLocation' },
         'osd-layout-select': { type: 'player', key: 'osdLayout' },
         'next-up-dialog-style-select': { type: 'player', key: 'nextUpDialogStyle' },

@@ -34,7 +34,10 @@ const SLIDER_SETTINGS_MAP = {
     'subtitle-bottom-offset': 'subtitleBottomOffset',
     'subtitle-custom-size': 'subtitleSizeCustomValue',
     'osd-track-menu-bg-opacity': 'osdTrackMenuBgOpacity',
-    'osd-gradient-opacity': 'osdGradientOpacity'
+    'osd-gradient-opacity': 'osdGradientOpacity',
+    // HDR OSD brightness multipliers (10-100%)
+    'osd-hdr-brightness': 'osdHdrBrightness',
+    'osd-dovi-brightness': 'osdDoviBrightness'
 };
 
 const FLOAT_SETTING_KEYS = new Set([
