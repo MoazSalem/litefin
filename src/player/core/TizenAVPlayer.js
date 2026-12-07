@@ -189,6 +189,15 @@ export class TizenAVPlayer {
         // When play/pause is requested during seek, the operation is saved here
         // and applied after the seek completes.
         this._pendingOpAfterSeek = null;
+        // Track pending user seek requested while AVPlay was still in READY state
+        // (before play() / first frame). Flushed once playback starts so we
+        // never call seekTo() or setSilentSubtitle() in READY state.
+        this._pendingReadySeekTicks = null;
+        this._pendingReadySeekOptions = null;
+        this._readySeekRetryTimerId = null;
+        this._pendingResumeSeekTimerId = null;
+        this._activeSeekToken = 0;
+
         // If a second seek arrives while one is in flight, queue it here and
         // execute after the current seek finishes.
         this._queuedSeekPositionMs = null;
@@ -1343,6 +1352,18 @@ export class TizenAVPlayer {
                         this._bufferingDeadlockTimeoutId = null;
                     }
 
+                    // Apply any user seek that was deferred while AVPlay was still in READY state.
+                    // An explicit user seek supersedes any pending initial resume seek.
+                    if (this._pendingReadySeekTicks !== null) {
+                        const readySeekTicks = this._pendingReadySeekTicks;
+                        const readySeekOpts = this._pendingReadySeekOptions || {};
+                        this._pendingReadySeekTicks = null;
+                        this._pendingReadySeekOptions = null;
+                        this._pendingSeekMs = null;
+                        log.info(`Flushing user seek deferred from READY state (${readySeekTicks / 10000}ms)`);
+                        this.seek(readySeekTicks, readySeekOpts);
+                    }
+
                     // Apply the deferred resume seek only if there is NO native subtitle
                     // track pending. If a subtitle IS pending, the seek is deferred further
                     // to _applyPendingTracks where it fires AFTER the track is confirmed
@@ -1354,26 +1375,7 @@ export class TizenAVPlayer {
                         (this._pendingSubtitleIndex === null || this._pendingSubtitleIndex === -1)) {
                         const seekMs = this._pendingSeekMs;
                         this._pendingSeekMs = null;
-                        const resumeTicks = Math.round(seekMs * 10000);
-                        log.info(`Resume seek to ${seekMs}ms (post first frame, no subtitle pending)`);
-
-                        // Arm DirectPlay seek verification guard
-                        this._verifyDirectPlaySeek(resumeTicks);
-
-                        this._safeSeekTo(seekMs, null, (e) => {
-                            log.warn('Resume seek failed:', e);
-                            const isDirectPlay = this._currentPlayOptions?.playMethod === 'DirectPlay';
-                            const isLive = this._currentPlayOptions?.item?.Type === 'TvChannel' || Boolean(this._currentPlayOptions?.mediaSource?.LiveStreamId);
-                            // On DirectPlay seek error past 5s, escalate to server remuxing
-                            if (isDirectPlay && !isLive && seekMs >= 5000) {
-                                this._clearDirectSeekVerification();
-                                log.warn(`TizenAVPlayer: Resume seek to ${seekMs}ms failed natively — escalating to Remux`);
-                                this.onEvent({
-                                    type: 'resumeseekfailed',
-                                    data: { targetPositionTicks: resumeTicks }
-                                });
-                            }
-                        });
+                        this._executePendingResumeSeek(seekMs);
                     }
                 }
 
@@ -1399,8 +1401,8 @@ export class TizenAVPlayer {
                 // Apply pending tracks now. If they fail (e.g. index out of bounds or missing),
                 // they remain pending. We try for up to 5 seconds of watch time on older Tizen,
                 // then drop them to prevent infinite API polling performance penalties.
-                if (this._seekInProgress || this._deferredSeekTimerId !== null) {
-                    log.debug('oncurrentplaytime: deferring track applications — seek in progress or deferred');
+                if (this._seekInProgress || this._deferredSeekTimerId !== null || this._queuedSeekTimerId !== null) {
+                    log.debug('oncurrentplaytime: deferring track applications — seek in progress, queued, or deferred');
                 } else if (this._pendingAudioIndex !== null || this._pendingSubtitleIndex !== null || (this._playbackStabilized && this._delayedSubtitleIndex !== null)) {
                     // Throttle track parsing check to every 500ms. Since oncurrentplaytime fires
                     // almost continuously, spamming getTotalTrackInfo() synchronously locks
@@ -1441,26 +1443,8 @@ export class TizenAVPlayer {
                             if (this._pendingSeekMs !== null) {
                                 const stuckSeekMs = this._pendingSeekMs;
                                 this._pendingSeekMs = null;
-                                const resumeTicks = Math.round(stuckSeekMs * 10000);
                                 log.warn(`[SubtitleSeek] Subtitle timed out — flushing deferred seek to ${stuckSeekMs}ms`);
-
-                                // Arm DirectPlay seek verification guard
-                                this._verifyDirectPlaySeek(resumeTicks);
-
-                                this._safeSeekTo(stuckSeekMs, null, (e) => {
-                                    log.warn('[SubtitleSeek] Deferred seek after subtitle timeout failed:', e);
-                                    const isDirectPlay = this._currentPlayOptions?.playMethod === 'DirectPlay';
-                                    const isLive = this._currentPlayOptions?.item?.Type === 'TvChannel' || Boolean(this._currentPlayOptions?.mediaSource?.LiveStreamId);
-                                    // If hardware seek fails on DirectPlay, signal remux fallback
-                                    if (isDirectPlay && !isLive && stuckSeekMs >= 5000) {
-                                        this._clearDirectSeekVerification();
-                                        log.warn(`TizenAVPlayer: Deferred seek to ${stuckSeekMs}ms failed — escalating to Remux`);
-                                        this.onEvent({
-                                            type: 'resumeseekfailed',
-                                            data: { targetPositionTicks: resumeTicks }
-                                        });
-                                    }
-                                });
+                                this._executePendingResumeSeek(stuckSeekMs);
                             }
                         }
                     }
@@ -1718,8 +1702,8 @@ export class TizenAVPlayer {
                                 // called between seekTo() and its callback. Doing so causes a
                                 // permanent decoder freeze. The seek's own post-seek subtitle
                                 // re-apply path handles track restoration after seek completes.
-                                if (this._seekInProgress) {
-                                    log.debug('[SubtitleConfirm] Skipped — seek in progress, deferring to post-seek re-apply');
+                                if (this._seekInProgress || this._deferredSeekTimerId !== null || this._queuedSeekTimerId !== null) {
+                                    log.debug('[SubtitleConfirm] Skipped — seek in progress, queued, or deferred');
                                     return;
                                 }
 
@@ -1755,63 +1739,30 @@ export class TizenAVPlayer {
                                 const seekMs = this._pendingSeekMs;
                                 const seekSubIndex = tizenSubIndex; // capture for post-seek closure
                                 this._pendingSeekMs = null; // consume now to prevent double-apply
-                                const resumeTicks = Math.round(seekMs * 10000);
 
-                                log.info(`[SubtitleSeek] Subtitle confirmed — seeking to resume position ${seekMs}ms (deferred via setTimeout to decouple from subtitle call stack)`);
+                                log.info(`[SubtitleSeek] Subtitle confirmed — scheduling resume seek to ${seekMs}ms after subtitle cooldown`);
 
-                                // Arm DirectPlay seek verification guard
-                                this._verifyDirectPlaySeek(resumeTicks);
+                                this._executePendingResumeSeek(seekMs, () => {
+                                    if (!this._avplay || !this._isPrepared || !this._isPlaying) return;
+                                    if (this._activeTizenSubtitleIndex !== seekSubIndex) return;
 
-                                // Defer the seek to decouple it from the subtitle call chain.
-                                // After a close+open cycle on resume, the decoder is in a
-                                // transitional state. Calling _safeSeekTo immediately after
-                                // setSelectTrack + setSilentSubtitle calls within the same
-                                // execution tick can overwhelm the native AVPlay pipeline,
-                                // causing a permanent decoder hang.
-                                // Re-apply the subtitle track in the seekTo success callback.
-                                // seekTo() can internally reset the active TEXT track on some
-                                // Tizen firmware. Using the success callback instead of a raw
-                                // timer ensures we only re-apply after seek completes.
-                                setTimeout(() => {
-                                    this._safeSeekTo(
-                                        seekMs,
-                                        () => {
-                                            if (!this._avplay || !this._isPrepared || !this._isPlaying) return;
-                                            if (this._activeTizenSubtitleIndex !== seekSubIndex) return;
+                                    let seekState = 'UNKNOWN';
+                                    try { seekState = this._avplay.getState(); } catch (_) { }
+                                    if (seekState !== 'PLAYING' && seekState !== 'PAUSED') {
+                                        log.debug(`[SubtitleSeek] Skipped — AVPlay state is '${seekState}', not PLAYING/PAUSED`);
+                                        return;
+                                    }
 
-                                            let seekState = 'UNKNOWN';
-                                            try { seekState = this._avplay.getState(); } catch (_) { }
-                                            if (seekState !== 'PLAYING' && seekState !== 'PAUSED') {
-                                                log.debug(`[SubtitleSeek] Skipped — AVPlay state is '${seekState}', not PLAYING/PAUSED`);
-                                                return;
-                                            }
-
-                                            try {
-                                                log.info(`[SubtitleSeek] Post-seek re-apply of TEXT track ${seekSubIndex}`);
-                                                this._avplay.setSelectTrack('TEXT', seekSubIndex);
-                                                this._avplay.setSilentSubtitle(true);
-                                                this._avplay.setSilentSubtitle(false);
-                                                this._lastSubtitleTrackChangeTime = Date.now();
-                                            } catch (e) {
-                                                log.warn('[SubtitleSeek] Post-seek subtitle re-apply failed:', e.message || e);
-                                            }
-                                        },
-                                        (e) => {
-                                            log.warn('[SubtitleSeek] Deferred resume seek failed:', e);
-                                            const isDirectPlay = this._currentPlayOptions?.playMethod === 'DirectPlay';
-                                            const isLive = this._currentPlayOptions?.item?.Type === 'TvChannel' || Boolean(this._currentPlayOptions?.mediaSource?.LiveStreamId);
-                                            // Trigger server remux if direct progressive seek is unsupported
-                                            if (isDirectPlay && !isLive && seekMs >= 5000) {
-                                                this._clearDirectSeekVerification();
-                                                log.warn(`TizenAVPlayer: DirectPlay resume seek to ${seekMs}ms failed natively — escalating to Remux`);
-                                                this.onEvent({
-                                                    type: 'resumeseekfailed',
-                                                    data: { targetPositionTicks: resumeTicks }
-                                                });
-                                            }
-                                        }
-                                    );
-                                }, 0);
+                                    try {
+                                        log.info(`[SubtitleSeek] Post-seek re-apply of TEXT track ${seekSubIndex}`);
+                                        this._avplay.setSelectTrack('TEXT', seekSubIndex);
+                                        this._avplay.setSilentSubtitle(true);
+                                        this._avplay.setSilentSubtitle(false);
+                                        this._lastSubtitleTrackChangeTime = Date.now();
+                                    } catch (e) {
+                                        log.warn('[SubtitleSeek] Post-seek subtitle re-apply failed:', e.message || e);
+                                    }
+                                });
                             }
                         } catch (e) {
                             // If Tizen returns InvalidStateError, keep trying in the loop.
@@ -1861,8 +1812,8 @@ export class TizenAVPlayer {
                 }
             }
         } else if (this._playbackStabilized && this._delayedSubtitleIndex !== null && this._delayedSubtitleIndex !== -1) {
-            if (this._seekInProgress) {
-                // Defer post-stabilization subtitle re-apply if a seek is currently in progress.
+            if (this._seekInProgress || this._deferredSeekTimerId !== null || this._queuedSeekTimerId !== null) {
+                // Defer post-stabilization subtitle re-apply if a seek is currently in progress, queued, or deferred.
                 // Doing so avoids calling setSelectTrack during seekTo, which freezes the player.
                 // By not clearing _delayedSubtitleIndex, the next timeupdate tick after seek completion will pick it up.
                 log.debug('oncurrentplaytime: deferring post-stabilization subtitle re-apply — seek in progress');
@@ -2092,6 +2043,65 @@ export class TizenAVPlayer {
     }
 
     /**
+     * Execute a deferred initial resume seek safely, respecting active seeks
+     * and the 2000ms subtitle track-change cooldown window so seekTo() is never
+     * called right after setSelectTrack('TEXT') or concurrently with a user seek.
+     * @private
+     * @param {number} seekMs - Target resume position in milliseconds
+     * @param {Function} [onSuccess] - Optional callback after seek lands
+     */
+    _executePendingResumeSeek(seekMs, onSuccess) {
+        if (!this._avplay || !this._isPrepared) return;
+
+        // If a user seek is already active, queued, or deferred, it supersedes the resume seek
+        if (this._seekInProgress || this._queuedSeekTimerId !== null || this._deferredSeekTimerId !== null) {
+            log.debug(`_executePendingResumeSeek(${seekMs}ms): superseded by active/queued user seek`);
+            return;
+        }
+
+        const SUBTITLE_TRACK_CHANGE_COOLDOWN_MS = 2000;
+        const elapsedSinceSubChange = Date.now() - (this._lastSubtitleTrackChangeTime || 0);
+        if (elapsedSinceSubChange < SUBTITLE_TRACK_CHANGE_COOLDOWN_MS) {
+            const waitMs = (SUBTITLE_TRACK_CHANGE_COOLDOWN_MS - elapsedSinceSubChange) + 50;
+            log.debug(`_executePendingResumeSeek(${seekMs}ms): waiting ${waitMs}ms for subtitle track cooldown`);
+            if (this._pendingResumeSeekTimerId !== null) {
+                clearTimeout(this._pendingResumeSeekTimerId);
+            }
+            this._pendingResumeSeekTimerId = setTimeout(() => {
+                this._pendingResumeSeekTimerId = null;
+                this._executePendingResumeSeek(seekMs, onSuccess);
+            }, waitMs);
+            return;
+        }
+
+        const resumeTicks = Math.round(seekMs * 10000);
+        this._verifyDirectPlaySeek(resumeTicks);
+        this._seekInProgress = true;
+
+        this._safeSeekTo(
+            seekMs,
+            (landedMs) => {
+                this._seekInProgress = false;
+                if (onSuccess) onSuccess(landedMs);
+            },
+            (e) => {
+                this._seekInProgress = false;
+                log.warn('Resume seek failed:', e);
+                const isDirectPlay = this._currentPlayOptions?.playMethod === 'DirectPlay';
+                const isLive = this._currentPlayOptions?.item?.Type === 'TvChannel' || Boolean(this._currentPlayOptions?.mediaSource?.LiveStreamId);
+                if (isDirectPlay && !isLive && seekMs >= 5000) {
+                    this._clearDirectSeekVerification();
+                    log.warn(`TizenAVPlayer: Resume seek to ${seekMs}ms failed natively — escalating to Remux`);
+                    this.onEvent({
+                        type: 'resumeseekfailed',
+                        data: { targetPositionTicks: resumeTicks }
+                    });
+                }
+            }
+        );
+    }
+
+    /**
      * Wrapper around avplay.seekTo that uses success/error callbacks.
      * Per Samsung docs, no other AVPlay API may be called while seekTo
      * is in progress — the callbacks signal when it's safe.
@@ -2099,8 +2109,9 @@ export class TizenAVPlayer {
      * @param {number} ms - Target position in milliseconds
      * @param {Function} [onSuccess] - Called when seek completes
      * @param {Function} [onError] - Called if seek fails
+     * @param {number} [retryCount=0] - Bounded retry count for mid-playback READY transitions
      */
-    _safeSeekTo(ms, onSuccess, onError) {
+    _safeSeekTo(ms, onSuccess, onError, retryCount = 0) {
         if (!this._avplay) {
             if (onError) onError(new Error('No avplay instance'));
             return;
@@ -2112,24 +2123,19 @@ export class TizenAVPlayer {
         let state = 'UNKNOWN';
         try { state = this._avplay.getState(); } catch (_) {}
         if (state !== 'PLAYING' && state !== 'PAUSED') {
-            // When skipping chapters or scrubbing rapidly, a previous seek may have temporarily
-            // left the hardware pipeline in READY state waiting for buffer replenishment.
-            // If the user intends to play, proactively re-assert play() and defer the seek briefly
-            // to allow AVPlay to transition back to PLAYING instead of dropping the seek.
-            if (state === 'READY' && this._isPrepared) {
-                log.info(`_safeSeekTo(): AVPlay state is 'READY' — re-asserting play and deferring seek to ${ms}ms`);
-                if (this._isPlaying) {
-                    try {
-                        this._avplay.play();
-                        this._isTizenPlaying = true;
-                    } catch (playErr) {
-                        log.debug('_safeSeekTo(): play() assertion in READY failed:', playErr);
-                    }
+            // Only allow bounded retries in READY if playback has ALREADY started
+            // (_isTizenPlaying / _firstFrameRendered), e.g., transient mid-stream
+            // rebuffer during rapid chapter skipping. Never force play() in initial READY.
+            const MAX_READY_RETRIES = 10;
+            if (state === 'READY' && this._isPrepared && (this._isTizenPlaying || this._firstFrameRendered) && retryCount < MAX_READY_RETRIES) {
+                log.info(`_safeSeekTo(): AVPlay state is 'READY' mid-playback — deferring seek to ${ms}ms (retry ${retryCount + 1}/${MAX_READY_RETRIES})`);
+                if (this._readySeekRetryTimerId !== null) {
+                    clearTimeout(this._readySeekRetryTimerId);
                 }
-                // Schedule a deferred retry to give the native demuxer time to settle in PLAYING
-                setTimeout(() => {
+                this._readySeekRetryTimerId = setTimeout(() => {
+                    this._readySeekRetryTimerId = null;
                     if (this._avplay && this._isPrepared) {
-                        this._safeSeekTo(ms, onSuccess, onError);
+                        this._safeSeekTo(ms, onSuccess, onError, retryCount + 1);
                     } else if (onError) {
                         onError(new Error('Player closed during deferred seek'));
                     }
@@ -2154,6 +2160,7 @@ export class TizenAVPlayer {
         // Track that a native hardware seek operation is actively in flight
         this._seekInProgress = true;
         this._seekTimedOut = false;
+        const seekToken = ++this._activeSeekToken;
 
         /*
          * ====================================================================
@@ -2168,7 +2175,7 @@ export class TizenAVPlayer {
          * ====================================================================
          */
         const failsafeTimer = setTimeout(() => {
-            if (this._seekInProgress) {
+            if (this._seekInProgress && this._activeSeekToken === seekToken) {
                 log.warn(`[SeekTelemetry] hardware seekTo timed out after 6000ms for target=${requestedMs}ms — clearing seekInProgress flag`);
                 this._seekInProgress = false;
                 this._seekTimedOut = true;
@@ -2185,6 +2192,9 @@ export class TizenAVPlayer {
                 () => {
                     // Mark seek finished in native hardware
                     clearFailsafe();
+                    // Ignore late callback from a timed-out or stopped seek so it cannot
+                    // clobber a newer in-flight seek's state.
+                    if (!this._avplay || !this._isPrepared || this._activeSeekToken !== seekToken) return;
                     this._seekInProgress = false;
                     const durationMs = Date.now() - seekStartTime;
                     let landedMs = 0;
@@ -2233,6 +2243,7 @@ export class TizenAVPlayer {
                 (e) => {
                     // Mark seek finished on hardware error
                     clearFailsafe();
+                    if (!this._avplay || !this._isPrepared || this._activeSeekToken !== seekToken) return;
                     this._seekInProgress = false;
                     const durationMs = Date.now() - seekStartTime;
                     log.warn(`[SeekTelemetry] seekTo FAILED after ${durationMs}ms for target=${requestedMs}ms before=${beforeMs}ms:`, e);
@@ -2795,14 +2806,20 @@ export class TizenAVPlayer {
             this.onEvent({ type: 'play' });
             this._checkNativePlay();
         } else if (this._isPrepared) {
-            // Directly resume native playback now that we know it's safe.
-            try {
-                this._avplay.play();
-                this._isTizenPlaying = true;
-                log.info('unpause(): direct avplay.play() after mid-play seek resume');
-                this._emitPlaying();
-            } catch (e) {
-                log.error('unpause(): failed to resume after seek:', e);
+            // Only call avplay.play() directly when AVPlay is in a valid resumable state.
+            let avplayState = 'UNKNOWN';
+            try { avplayState = this._avplay.getState(); } catch (_) {}
+            if (avplayState === 'PAUSED' || (avplayState === 'READY' && this._bufferingComplete)) {
+                try {
+                    this._avplay.play();
+                    this._isTizenPlaying = true;
+                    log.info('unpause(): direct avplay.play() after mid-play seek resume');
+                    this._emitPlaying();
+                } catch (e) {
+                    log.error('unpause(): failed to resume after seek:', e);
+                }
+            } else if (avplayState !== 'PLAYING') {
+                this._checkNativePlay();
             }
         }
     }
@@ -2889,6 +2906,17 @@ export class TizenAVPlayer {
             clearTimeout(this._deferredSeekTimerId);
             this._deferredSeekTimerId = null;
         }
+        if (this._readySeekRetryTimerId !== null) {
+            clearTimeout(this._readySeekRetryTimerId);
+            this._readySeekRetryTimerId = null;
+        }
+        if (this._pendingResumeSeekTimerId !== null) {
+            clearTimeout(this._pendingResumeSeekTimerId);
+            this._pendingResumeSeekTimerId = null;
+        }
+        this._pendingReadySeekTicks = null;
+        this._pendingReadySeekOptions = null;
+        this._activeSeekToken++;
 
         if (this._avplay) {
             // ── Remove the event listener FIRST before stop/close. ────────────
@@ -2993,6 +3021,24 @@ export class TizenAVPlayer {
         }
 
         try {
+            // Per Samsung docs, seekTo() and setSilentSubtitle() are only valid in
+            // PLAYING or PAUSED states. If AVPlay is still in READY (initial load /
+            // buffering before play() + first frame), defer the seek until playback
+            // starts instead of calling native APIs in READY state.
+            let avplayState = 'UNKNOWN';
+            try { avplayState = this._avplay.getState(); } catch (_) {}
+            if (avplayState !== 'PLAYING' && avplayState !== 'PAUSED') {
+                if (avplayState === 'READY') {
+                    this._pendingReadySeekTicks = positionTicks;
+                    this._pendingReadySeekOptions = options;
+                    this._pendingSeekMs = null;
+                    log.info(`seek(): AVPlay state is 'READY' — deferred seek to ${positionTicks / 10000}ms until playback starts`);
+                } else {
+                    log.warn(`seek(): AVPlay state is '${avplayState}' — ignoring seek while not ready`);
+                }
+                return;
+            }
+
             if (options.suppressWaitingEvent) {
                 this._suppressWaitingEvent = true;
 
@@ -4088,6 +4134,17 @@ export class TizenAVPlayer {
             clearTimeout(this._deferredSeekTimerId);
             this._deferredSeekTimerId = null;
         }
+        if (this._readySeekRetryTimerId !== null) {
+            clearTimeout(this._readySeekRetryTimerId);
+            this._readySeekRetryTimerId = null;
+        }
+        if (this._pendingResumeSeekTimerId !== null) {
+            clearTimeout(this._pendingResumeSeekTimerId);
+            this._pendingResumeSeekTimerId = null;
+        }
+        this._pendingReadySeekTicks = null;
+        this._pendingReadySeekOptions = null;
+        this._activeSeekToken++;
 
         // ---------------------------------------------------------------------
         // Cleanly sequence native decoder release
