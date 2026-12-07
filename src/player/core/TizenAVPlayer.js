@@ -211,6 +211,7 @@ export class TizenAVPlayer {
         this._pendingReadySeekOptions = null;
         this._readySeekRetryTimerId = null;
         this._pendingResumeSeekTimerId = null;
+        this._resumeSeekInFlight = false;
         this._activeSeekToken = 0;
 
         // If a second seek arrives while one is in flight, queue it here and
@@ -764,6 +765,7 @@ export class TizenAVPlayer {
             this._playbackStabilized = false;
             this._firstFrameTimeMs = 0;
             this._pendingSeekMs = null;
+            this._resumeSeekInFlight = false;
             this._subtitleOffset = 0;
             this._playStartTime = Date.now();
             this._currentPlayOptions = options;
@@ -1365,7 +1367,7 @@ export class TizenAVPlayer {
                 if (!this._hasPendingSeek()) {
                     this._checkNativePlay();
 
-                    if (this._isPlaying && this._isTizenPlaying) {
+                    if (this._isPlaying && this._isTizenPlaying && this._pendingSeekMs === null && !this._resumeSeekInFlight) {
                         this._emitPlaying();
                     }
                 } else {
@@ -1406,6 +1408,7 @@ export class TizenAVPlayer {
                         this._pendingReadySeekTicks = null;
                         this._pendingReadySeekOptions = null;
                         this._pendingSeekMs = null;
+            this._resumeSeekInFlight = false;
                         log.info(`Flushing user seek deferred from READY state (${readySeekTicks / 10000}ms)`);
                         this.seek(readySeekTicks, readySeekOpts);
                     }
@@ -1421,6 +1424,7 @@ export class TizenAVPlayer {
                         (this._pendingSubtitleIndex === null || this._pendingSubtitleIndex === -1)) {
                         const seekMs = this._pendingSeekMs;
                         this._pendingSeekMs = null;
+            this._resumeSeekInFlight = false;
                         this._executePendingResumeSeek(seekMs);
                     }
                 }
@@ -1437,10 +1441,9 @@ export class TizenAVPlayer {
                 // We emit 'playing' only after the first frame has rendered (time >= 0).
                 // On some Tizen versions, time might stay at 0 for a moment after buffering complete,
                 // so we gate it on time >= 0 to be definitive.
-                if (this._isPlaying && !this._hasEmittedPlaying && time >= 0) {
+                if (this._isPlaying && !this._hasEmittedPlaying && time >= 0 && this._pendingSeekMs === null && !this._resumeSeekInFlight) {
                     log.debug(`First frame rendered (time ${time}), emitting playing`);
-                    this._hasEmittedPlaying = true;
-                    this.onEvent({ type: 'playing' });
+                    this._emitPlaying();
                 }
 
                 // AVPlay tracks are definitively fully populated once frames start rendering.
@@ -1489,6 +1492,7 @@ export class TizenAVPlayer {
                             if (this._pendingSeekMs !== null) {
                                 const stuckSeekMs = this._pendingSeekMs;
                                 this._pendingSeekMs = null;
+            this._resumeSeekInFlight = false;
                                 log.warn(`[SubtitleSeek] Subtitle timed out — flushing deferred seek to ${stuckSeekMs}ms`);
                                 this._executePendingResumeSeek(stuckSeekMs);
                             }
@@ -1790,7 +1794,8 @@ export class TizenAVPlayer {
                             if (this._pendingSeekMs !== null) {
                                 const seekMs = this._pendingSeekMs;
                                 const seekSubIndex = tizenSubIndex; // capture for post-seek closure
-                                this._pendingSeekMs = null; // consume now to prevent double-apply
+                                this._pendingSeekMs = null;
+            this._resumeSeekInFlight = false; // consume now to prevent double-apply
 
                                 log.info(`[SubtitleSeek] Subtitle confirmed — scheduling resume seek to ${seekMs}ms after subtitle cooldown`);
 
@@ -2032,11 +2037,11 @@ export class TizenAVPlayer {
                             if (this._activeTizenSubtitleIndex !== null && this._activeTizenSubtitleIndex !== -1) {
                                 try {
                                     this._avplay.setSelectTrack('TEXT', this._activeTizenSubtitleIndex);
+                                    this._lastSubtitleTrackChangeTime = Date.now();
                                 } catch (e) { }
                                 this._avplay.setSilentSubtitle(false);
                                 log.debug('Restored silence state (unmuted) for active TEXT track');
                             }
-                            this._lastSubtitleTrackChangeTime = Date.now();
                         } else {
                             log.debug('Deferred proactive subtitle silence — state is ' + postPlayState + ' after play()');
                         }
@@ -2046,10 +2051,12 @@ export class TizenAVPlayer {
                     }
                 }
 
-                // Emit 'playing' immediately after play() executes. Since Tizen's 
-                // oncurrentplaytime loop only ticks every 500ms, waiting for the first 
-                // tick causes audio to leak for half a second behind the loading screen.
-                this._emitPlaying();
+                // Emit 'playing' immediately after play() executes unless a resume seek
+                // (_pendingSeekMs / _resumeSeekInFlight) still needs to land first, so
+                // the loading overlay stays up until the video is at the resume point.
+                if (this._pendingSeekMs === null && !this._resumeSeekInFlight) {
+                    this._emitPlaying();
+                }
 
                 // If audio track re-assertion was deferred pending PLAYING state, execute it now
                 if (this._pendingAudioTrackReassert && !this._hasPendingSeek()) {
@@ -2068,6 +2075,7 @@ export class TizenAVPlayer {
                     const seekMs = this._pendingSeekMs;
                     const generation = this._playGeneration;
                     this._pendingSeekMs = null;
+            this._resumeSeekInFlight = false;
                     if (this._pendingResumeSeekTimerId !== null) {
                         clearTimeout(this._pendingResumeSeekTimerId);
                     }
@@ -2166,13 +2174,19 @@ export class TizenAVPlayer {
      * @param {Function} [onSuccess] - Optional callback after seek lands
      */
     _executePendingResumeSeek(seekMs, onSuccess) {
-        if (!this._avplay || !this._isPrepared || this._isSuspended) return;
+        if (!this._avplay || !this._isPrepared || this._isSuspended) {
+            this._resumeSeekInFlight = false;
+            return;
+        }
 
         // If a user seek is already active, queued, or deferred, it supersedes the resume seek
         if (this._nativeSeekInFlight || this._seekInProgress || this._queuedSeekTimerId !== null || this._deferredSeekTimerId !== null) {
+            this._resumeSeekInFlight = false;
             log.debug(`_executePendingResumeSeek(${seekMs}ms): superseded by active/queued user seek`);
             return;
         }
+
+        this._resumeSeekInFlight = true;
 
         const SUBTITLE_TRACK_CHANGE_COOLDOWN_MS = 2000;
         const elapsedSinceSubChange = Date.now() - (this._lastSubtitleTrackChangeTime || 0);
@@ -2185,7 +2199,10 @@ export class TizenAVPlayer {
             const generation = this._playGeneration;
             this._pendingResumeSeekTimerId = setTimeout(() => {
                 this._pendingResumeSeekTimerId = null;
-                if (generation !== this._playGeneration) return;
+                if (generation !== this._playGeneration) {
+                    this._resumeSeekInFlight = false;
+                    return;
+                }
                 this._executePendingResumeSeek(seekMs, onSuccess);
             }, waitMs);
             return;
@@ -2199,11 +2216,17 @@ export class TizenAVPlayer {
             seekMs,
             (landedMs) => {
                 this._seekInProgress = false;
+                this._resumeSeekInFlight = false;
                 if (this._scheduleQueuedSeekIfPending()) return;
                 if (onSuccess) onSuccess(landedMs);
+                // Now that the resume seek has landed, hide the loading overlay
+                if (this._isPlaying) {
+                    this._emitPlaying();
+                }
             },
             (e) => {
                 this._seekInProgress = false;
+                this._resumeSeekInFlight = false;
                 if (this._scheduleQueuedSeekIfPending()) return;
                 log.warn('Resume seek failed:', e);
                 const isDirectPlay = this._currentPlayOptions?.playMethod === 'DirectPlay';
@@ -2215,6 +2238,10 @@ export class TizenAVPlayer {
                         type: 'resumeseekfailed',
                         data: { targetPositionTicks: resumeTicks }
                     });
+                    return;
+                }
+                if (this._isPlaying) {
+                    this._emitPlaying();
                 }
             }
         );
@@ -3091,6 +3118,7 @@ export class TizenAVPlayer {
         this._queuedSeekOptions = null;
         this._pendingReadySeekTicks = null;
         this._pendingReadySeekOptions = null;
+        this._resumeSeekInFlight = false;
         this._activeSeekToken++;
 
         if (this._avplay) {
@@ -3239,6 +3267,7 @@ export class TizenAVPlayer {
                     this._pendingReadySeekTicks = positionTicks;
                     this._pendingReadySeekOptions = options;
                     this._pendingSeekMs = null;
+            this._resumeSeekInFlight = false;
                     log.info(`seek(): AVPlay state is 'READY' — deferred seek to ${positionTicks / 10000}ms until playback starts`);
                 } else {
                     log.warn(`seek(): AVPlay state is '${avplayState}' — ignoring seek while not ready`);
@@ -4293,6 +4322,7 @@ export class TizenAVPlayer {
         this._mutedSubtitlesForSeek = false;
         this._pendingReadySeekTicks = null;
         this._pendingReadySeekOptions = null;
+        this._resumeSeekInFlight = false;
         this._activeSeekToken++;
 
         // ---------------------------------------------------------------------

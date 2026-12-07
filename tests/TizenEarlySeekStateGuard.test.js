@@ -175,3 +175,22 @@ test('TizenAVPlayer: unpause() does not call avplay.play() when AVPlay is IDLE o
     player.unpause();
     assert.equal(calls.filter((c) => c.api === 'play').length, 0, 'Must not call play() in unbuffered READY');
 });
+
+test('TizenAVPlayer: holds playing event until resume seek lands and skips cooldown without TEXT track', (t) => {
+    const { player, calls, events, setState, getListener } = createMockPlayer(t, 'READY');
+    player._isPlaying = true;
+    player._bufferingComplete = true;
+    player._pendingSeekMs = 120000;
+    player._activeTizenSubtitleIndex = -1;
+
+    // _checkNativePlay starts playback and applies proactive silence without TEXT track
+    player._checkNativePlay();
+    assert.equal(player._lastSubtitleTrackChangeTime, 0, 'Routine setSilentSubtitle(true) must not arm track cooldown');
+    assert.equal(events.filter((e) => e.type === 'playing').length, 0, 'Must not emit playing before resume seek lands');
+
+    // First frame triggers resume seek immediately (no 2s cooldown) and emits playing on completion
+    setState('PLAYING');
+    getListener().oncurrentplaytime(0);
+    assert.equal(calls.filter((c) => c.api === 'seekTo').length, 1);
+    assert.equal(events.filter((e) => e.type === 'playing').length, 1, 'Should emit playing once resume seek completes');
+});
