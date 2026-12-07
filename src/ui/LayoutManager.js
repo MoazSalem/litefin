@@ -364,8 +364,7 @@ class LayoutManager {
         // Low VRAM mode defaults to enabled on c26 / ancient Chrome to avoid heavy GPU animations;
         // otherwise defaults to false unless explicitly enabled in storage.
         const savedLowVramPref = storage.getItem('litefin:lowVramMode');
-        const savedLowVram =
-            savedLowVramPref !== null ? savedLowVramPref === 'true' : platformInfo.isAncientChrome;
+        const savedLowVram = savedLowVramPref !== null ? savedLowVramPref === 'true' : platformInfo.isAncientChrome;
         const savedDisableScaling = storage.getItem('litefin:disableCardScaling') === 'true';
         /*
          * Retrieve user preference for loading indicator animation aesthetic.

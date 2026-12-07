@@ -490,7 +490,9 @@ class AuthManager {
                     const wolMac = storage.getItem('pref:wolMacAddress');
                     if (isUnreachable && enableWol && wolMac && !wolDispatched) {
                         wolDispatched = true;
-                        log.info(`Initial server probe unreachable. Broadcasting Wake-on-LAN magic packet to ${wolMac}...`);
+                        log.info(
+                            `Initial server probe unreachable. Broadcasting Wake-on-LAN magic packet to ${wolMac}...`
+                        );
                         sendWakeOnLan(wolMac, { urgent: true }).catch((err) => {
                             log.warn('Failed to send WOL magic packet:', err);
                         });
@@ -830,7 +832,9 @@ class AuthManager {
                 // If connection probe failed and WOL is enabled, broadcast Magic Packet now that we know server is asleep
                 if (attempt === 1 && enableWol && wolMac && !wolDispatched) {
                     wolDispatched = true;
-                    log.info(`Initial connection probe failed; server may be asleep. Broadcasting Wake-on-LAN to ${wolMac}...`);
+                    log.info(
+                        `Initial connection probe failed; server may be asleep. Broadcasting Wake-on-LAN to ${wolMac}...`
+                    );
                     sendWakeOnLan(wolMac, { urgent: true }).catch((wolErr) => {
                         log.warn('Failed to send WOL magic packet during connectToServer:', wolErr);
                     });

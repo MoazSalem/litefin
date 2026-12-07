@@ -1231,11 +1231,7 @@ class App {
         // 3.6.2. Keep the compositor awake while the user navigates: a glide that
         // starts from an idle compositor misses 2-3 display refreshes on Tizen 9.
         // Modern-tier TVs only until it is measured on older engines.
-        if (
-            !platformInfo.isLegacyEngine &&
-            platformInfo.layoutTier === 'modern' &&
-            platformInfo.isTv
-        ) {
+        if (!platformInfo.isLegacyEngine && platformInfo.layoutTier === 'modern' && platformInfo.isTv) {
             compositorKeepAwake.start();
         }
 
@@ -1780,7 +1776,9 @@ class App {
         // When video playback is active in PlayerPage, allow player's dedicated
         // in-stream auto-recovery HUD and pipeline retry loop to handle the drop
         if (currentPath.startsWith('/player')) {
-            log.info(`[OfflineCheck] Server offline detected (${source}) during playback; delegating to PlayerPage auto-recovery`);
+            log.info(
+                `[OfflineCheck] Server offline detected (${source}) during playback; delegating to PlayerPage auto-recovery`
+            );
             return;
         }
 
@@ -1794,7 +1792,11 @@ class App {
             const rememberLastUser = storage.getItem('pref:rememberLastActiveUser') === 'true';
             const skipProfilesOnce = storage.getItem('litefin:skip_profiles_once') === 'true';
 
-            if (state.get('user:authenticated') && ((sessionCount > 1 && !rememberLastUser) || activeHasPin) && !skipProfilesOnce) {
+            if (
+                state.get('user:authenticated') &&
+                ((sessionCount > 1 && !rememberLastUser) || activeHasPin) &&
+                !skipProfilesOnce
+            ) {
                 returnUrl = '/profiles';
             } else if (state.get('user:authenticated')) {
                 returnUrl = '/home';
@@ -1803,7 +1805,9 @@ class App {
             }
         }
 
-        log.warn(`[OfflineCheck] Server offline detected via ${source}. Storing returnUrl: "${returnUrl}" and navigating to /offline`);
+        log.warn(
+            `[OfflineCheck] Server offline detected via ${source}. Storing returnUrl: "${returnUrl}" and navigating to /offline`
+        );
 
         // Update server connectivity state flags
         state.set('server:connected', false);

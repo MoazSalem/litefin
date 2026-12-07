@@ -69,7 +69,9 @@ export default {
             } catch (err) {
                 const status = err?.status;
                 // Fallback for legacy 10.xx plugins where WebClientSettings endpoint does not exist
-                this.log.info(`MDBList WebClientSettings endpoint not available (HTTP ${status || 'err'}); probing legacy awards capability...`);
+                this.log.info(
+                    `MDBList WebClientSettings endpoint not available (HTTP ${status || 'err'}); probing legacy awards capability...`
+                );
                 const legacyAvailable = await this._checkAwardsCapabilityLegacy(this.api);
 
                 // If both modern WebClientSettings and legacy fallback endpoints failed with incompatible
@@ -78,7 +80,9 @@ export default {
                 if (!legacyAvailable) {
                     this._isServerAvailable = false;
                     this._awardsEnabledOnServer = false;
-                    this.log.warn(`MDBList server plugin endpoints are incompatible or unavailable (HTTP ${status}). Disabling MDBList queries for this session.`);
+                    this.log.warn(
+                        `MDBList server plugin endpoints are incompatible or unavailable (HTTP ${status}). Disabling MDBList queries for this session.`
+                    );
                     try {
                         storage.setItem('serverPlugin:available:mdblist-ratings', 'false');
                     } catch (_) {}

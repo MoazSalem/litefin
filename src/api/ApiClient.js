@@ -53,9 +53,7 @@ const LITEFIN_COMPANION_PLUGIN_ID = 'f5c68360ca474648b47c3da5f112aa8f';
  * @returns {string} Comma-prefixed fields to splice into a Fields param, or ''
  */
 function getRatingFields() {
-    return storage.getItem('pref:cardRatingsEnabled') === 'true'
-        ? ',CommunityRating,CriticRating'
-        : '';
+    return storage.getItem('pref:cardRatingsEnabled') === 'true' ? ',CommunityRating,CriticRating' : '';
 }
 
 /**
@@ -749,7 +747,9 @@ export class ApiClient {
                              * If keepalive was active and threw a TypeError, fall back to a standard fetch without keepalive.
                              */
                             if (fetchOptions.keepalive && fetchErr instanceof TypeError) {
-                                log.warn(`Fetch with keepalive failed (${fetchErr.message}); retrying without keepalive...`);
+                                log.warn(
+                                    `Fetch with keepalive failed (${fetchErr.message}); retrying without keepalive...`
+                                );
                                 delete fetchOptions.keepalive;
                                 return await fetch(url, fetchOptions);
                             }
@@ -861,7 +861,10 @@ export class ApiClient {
 
             // Immediately abort any background Wake-on-LAN retry loop when
             // health checks or user profile requests confirm the server is awake
-            if (_activeWolAbortController && (endpoint.includes('/System/Info/Public') || endpoint.includes('/Users/'))) {
+            if (
+                _activeWolAbortController &&
+                (endpoint.includes('/System/Info/Public') || endpoint.includes('/Users/'))
+            ) {
                 cancelWakeOnLan();
             }
 
@@ -919,11 +922,7 @@ export class ApiClient {
                         if (serverRecovered) {
                             log.info('Server responded to status probe! Re-executing failed API request...');
                             // Re-run original request with _isWolTimeoutRetry flag set to prevent recursion loops
-                            return await this.request(
-                                endpoint,
-                                { ...options, _isWolTimeoutRetry: true },
-                                isRetry
-                            );
+                            return await this.request(endpoint, { ...options, _isWolTimeoutRetry: true }, isRetry);
                         }
                     } catch (wolCycleErr) {
                         log.warn('Error during WOL timeout recovery cycle:', wolCycleErr);
@@ -1908,7 +1907,7 @@ export class ApiClient {
             cache: 'no-store',
             headers: {
                 'Cache-Control': 'no-cache, no-store, must-revalidate',
-                'Pragma': 'no-cache',
+                Pragma: 'no-cache',
                 ...(options.headers || {})
             },
             ...options

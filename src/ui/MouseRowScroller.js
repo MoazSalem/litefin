@@ -712,10 +712,7 @@ export class MouseRowScroller {
             const row = track && track.__virtualRow;
             const containerWidth = rowItems.clientWidth;
             const currentX = this._readRowX(rowItems);
-            const maxScroll = Math.max(
-                0,
-                (row ? row.getTrackWidth() : track ? track.scrollWidth : 0) - containerWidth
-            );
+            const maxScroll = Math.max(0, (row ? row.getTrackWidth() : track ? track.scrollWidth : 0) - containerWidth);
             const projectedX = Math.max(0, Math.min(currentX + velocityX * FLING_PROJECTION_MS, maxScroll));
 
             // Snap projected position to nearest card center when virtualized

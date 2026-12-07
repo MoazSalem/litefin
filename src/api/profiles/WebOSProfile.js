@@ -868,11 +868,7 @@ export function buildJellyfinProfile(options = {}) {
      * =========================================================================
      */
     let tsVideoCodecs = hevcInHls ? 'h264,hevc' : 'h264';
-    let fmp4VideoCodecs = [
-        'h264',
-        ...(hevcInHls ? ['hevc'] : []),
-        ...(enableAV1 ? ['av1'] : [])
-    ].join(',');
+    let fmp4VideoCodecs = ['h264', ...(hevcInHls ? ['hevc'] : []), ...(enableAV1 ? ['av1'] : [])].join(',');
 
     if (playbackMode === 'remux' || playbackMode === 'transcodeAudio') {
         // -----------------------------------------------------------------------

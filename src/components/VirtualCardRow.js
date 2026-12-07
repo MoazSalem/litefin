@@ -814,9 +814,13 @@ export class VirtualCardRow {
                         if (!this.isExpanding) {
                             let cardWidth = this.itemWidth;
                             if (cardNode.classList.contains('landscape') && !this.isLandscape) {
-                                const baseW = (this.isModern || this.isExpanded || this.isModernPosters) ? 396 : 400;
+                                const baseW = this.isModern || this.isExpanded || this.isModernPosters ? 396 : 400;
                                 cardWidth = Math.round(baseW * (this.modernMultiplier || this.scale || 1.0));
-                            } else if (cardNode.classList.contains('square') && this.cardType !== 'square' && this.cardType !== 'artist') {
+                            } else if (
+                                cardNode.classList.contains('square') &&
+                                this.cardType !== 'square' &&
+                                this.cardType !== 'artist'
+                            ) {
                                 cardWidth = Math.round(223 * (this.modernMultiplier || this.scale || 1.0));
                             }
                             cardNode.style.width = `${cardWidth}px`;
@@ -833,9 +837,16 @@ export class VirtualCardRow {
                             const cardImage = cardNode.querySelector('.card-image');
                             if (cardImage && (this.isModern || this.isExpanded || this.isModernPosters)) {
                                 let imageHeight;
-                                if (cardNode.classList.contains('landscape') || (this.isLandscape && !cardNode.classList.contains('square'))) {
+                                if (
+                                    cardNode.classList.contains('landscape') ||
+                                    (this.isLandscape && !cardNode.classList.contains('square'))
+                                ) {
                                     imageHeight = Math.round(222.75 * (this.modernMultiplier || this.scale || 1.0));
-                                } else if (cardNode.classList.contains('square') || this.cardType === 'square' || this.cardType === 'artist') {
+                                } else if (
+                                    cardNode.classList.contains('square') ||
+                                    this.cardType === 'square' ||
+                                    this.cardType === 'artist'
+                                ) {
                                     imageHeight = Math.round(223 * (this.modernMultiplier || this.scale || 1.0));
                                 } else {
                                     imageHeight = Math.round(318 * (this.modernMultiplier || this.scale || 1.0));
@@ -906,12 +917,7 @@ export class VirtualCardRow {
         // Avoids re-allocating a Set, walking domNodes, and re-sorting children
         // on every D-pad press that stays inside the current window.
         const prevRange = this._renderedRange;
-        if (
-            prevRange &&
-            prevRange.start === start &&
-            prevRange.end === end &&
-            this.domNodes.size === end - start + 1
-        ) {
+        if (prevRange && prevRange.start === start && prevRange.end === end && this.domNodes.size === end - start + 1) {
             return;
         }
         this._renderedRange = { start, end };
@@ -975,9 +981,13 @@ export class VirtualCardRow {
                     if (!this.isExpanding) {
                         let cardWidth = this.itemWidth;
                         if (cardNode.classList.contains('landscape') && !this.isLandscape) {
-                            const baseW = (this.isModern || this.isExpanded || this.isModernPosters) ? 396 : 400;
+                            const baseW = this.isModern || this.isExpanded || this.isModernPosters ? 396 : 400;
                             cardWidth = Math.round(baseW * (this.modernMultiplier || this.scale || 1.0));
-                        } else if (cardNode.classList.contains('square') && this.cardType !== 'square' && this.cardType !== 'artist') {
+                        } else if (
+                            cardNode.classList.contains('square') &&
+                            this.cardType !== 'square' &&
+                            this.cardType !== 'artist'
+                        ) {
                             cardWidth = Math.round(223 * (this.modernMultiplier || this.scale || 1.0));
                         }
                         cardNode.style.width = `${cardWidth}px`;
@@ -994,9 +1004,16 @@ export class VirtualCardRow {
                         const cardImage = cardNode.querySelector('.card-image');
                         if (cardImage && (this.isModern || this.isExpanded || this.isModernPosters)) {
                             let imageHeight;
-                            if (cardNode.classList.contains('landscape') || (this.isLandscape && !cardNode.classList.contains('square'))) {
+                            if (
+                                cardNode.classList.contains('landscape') ||
+                                (this.isLandscape && !cardNode.classList.contains('square'))
+                            ) {
                                 imageHeight = Math.round(222.75 * (this.modernMultiplier || this.scale || 1.0));
-                            } else if (cardNode.classList.contains('square') || this.cardType === 'square' || this.cardType === 'artist') {
+                            } else if (
+                                cardNode.classList.contains('square') ||
+                                this.cardType === 'square' ||
+                                this.cardType === 'artist'
+                            ) {
                                 imageHeight = Math.round(223 * (this.modernMultiplier || this.scale || 1.0));
                             } else {
                                 imageHeight = Math.round(318 * (this.modernMultiplier || this.scale || 1.0));

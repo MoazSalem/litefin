@@ -1603,7 +1603,7 @@ export default class SubtitleManager {
         // In sequential playback, we probe forward or backward from the cached index (O(1)).
         // On seek or rapid scrubbing, we fall back to binary search (O(log N)).
         // =====================================================================
-        let currentIndex = slot === 'primary' ? this._primaryActiveIndex : this._secondaryActiveIndex;
+        const currentIndex = slot === 'primary' ? this._primaryActiveIndex : this._secondaryActiveIndex;
         let upperBound = -1;
 
         // 1. Fast O(1) sequential forward progression

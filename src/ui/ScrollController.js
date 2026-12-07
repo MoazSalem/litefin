@@ -715,8 +715,7 @@ class ScrollController {
             this._imageResumeTimer = null;
         }
 
-        const wait =
-            typeof delayMs === 'number' && delayMs >= 0 ? delayMs : this.getHorizontalScrollDuration();
+        const wait = typeof delayMs === 'number' && delayMs >= 0 ? delayMs : this.getHorizontalScrollDuration();
 
         this._imageResumeTimer = setTimeout(() => {
             this._imageResumeTimer = null;
@@ -2638,7 +2637,12 @@ class ScrollController {
             element.classList.contains('details-rich-meta') ||
             Boolean(element.closest('#rich-meta, .details-rich-meta, #rich-meta-container'));
 
-        if (!options.skipVerticalScroll && isRichMeta && pageContent && pageContent.querySelector('.details-main-split')) {
+        if (
+            !options.skipVerticalScroll &&
+            isRichMeta &&
+            pageContent &&
+            pageContent.querySelector('.details-main-split')
+        ) {
             const currentScroll = this.getVerticalScroll(pageContent);
             const viewHeight = this._getContainerMetrics(pageContent).height;
             const scrollDelta = Math.abs(currentScroll);
@@ -2893,9 +2897,9 @@ class ScrollController {
                         // -------------------------------------------------------------
                         const horizontalMode = this.getHorizontalScrollMode();
                         const durationPref = resolveScrollSmoothingDuration(
-            storage.getItem('pref:scrollSmoothingDuration'),
-            platformInfo.isAncientChrome
-        );
+                            storage.getItem('pref:scrollSmoothingDuration'),
+                            platformInfo.isAncientChrome
+                        );
                         const isInstant =
                             options.instantScroll || horizontalMode === 'instant' || durationPref === 'instant';
 
@@ -3016,9 +3020,9 @@ class ScrollController {
                     const finalScrollLeft = Math.max(0, targetScroll);
                     const horizontalMode = this.getHorizontalScrollMode();
                     const durationPref = resolveScrollSmoothingDuration(
-            storage.getItem('pref:scrollSmoothingDuration'),
-            platformInfo.isAncientChrome
-        );
+                        storage.getItem('pref:scrollSmoothingDuration'),
+                        platformInfo.isAncientChrome
+                    );
                     const isInstant =
                         options.instantScroll || horizontalMode === 'instant' || durationPref === 'instant';
 

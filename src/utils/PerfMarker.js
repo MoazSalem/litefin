@@ -39,4 +39,3 @@ export function markPerfOperation(name) {
         // Diagnostics must never disrupt UI execution
     }
 }
-

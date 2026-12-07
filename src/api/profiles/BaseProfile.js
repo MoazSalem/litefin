@@ -92,9 +92,7 @@ export class BaseProfile {
             }
 
             // Drop any profile entries that became empty after removing MKV
-            deviceProfile[key] = profiles.filter(
-                (p) => typeof p.Container !== 'string' || p.Container.length > 0
-            );
+            deviceProfile[key] = profiles.filter((p) => typeof p.Container !== 'string' || p.Container.length > 0);
         }
     }
 

@@ -59,7 +59,12 @@ import { languageManager } from '../utils/LanguageManager.js';
 import { formatDate } from '../utils/TimeUtils.js';
 import { themeSongPlayer } from '../utils/ThemeSongPlayer.js';
 import { detailsIcons, settingsIcons } from '../utils/Icons.js';
-import { escapeHtml, getOverviewClampClass, shouldAlwaysShowOverviewButton, getOverviewButtonText } from '../utils/Utils.js';
+import {
+    escapeHtml,
+    getOverviewClampClass,
+    shouldAlwaysShowOverviewButton,
+    getOverviewButtonText
+} from '../utils/Utils.js';
 import { animeMarkerService } from '../utils/AnimeMarkerService.js';
 
 const log = logger.create('DetailsPage');
@@ -113,7 +118,7 @@ class DetailsPage extends Page {
      */
     _renderMediaCard(item, isLandscape, type, options = {}) {
         // Resolve contextType string cleanly so Page.js receives a valid string rather than an options Object
-        const contextType = typeof options === 'string' ? options : (options?.contextType || 'details-row');
+        const contextType = typeof options === 'string' ? options : options?.contextType || 'details-row';
         return super._renderMediaCard(item, isLandscape, type, contextType);
     }
 
@@ -521,11 +526,14 @@ class DetailsPage extends Page {
             // ----------------------------------------------------------------
             this._markerUnsub = animeMarkerService.onMarkersLoaded((loadedSeriesId, markers) => {
                 if (this._isDestroyed) return;
-                const currentSeriesId = this._item?.Type === 'Series'
-                    ? this._itemId
-                    : (this._item?.SeriesId || this._item?.ParentId || this._parentSeries?.Id);
+                const currentSeriesId =
+                    this._item?.Type === 'Series'
+                        ? this._itemId
+                        : this._item?.SeriesId || this._item?.ParentId || this._parentSeries?.Id;
                 if (!currentSeriesId) return;
-                if (animeMarkerService.normalizeId(currentSeriesId) === animeMarkerService.normalizeId(loadedSeriesId)) {
+                if (
+                    animeMarkerService.normalizeId(currentSeriesId) === animeMarkerService.normalizeId(loadedSeriesId)
+                ) {
                     this._seriesMarkers = markers;
                     this._updateHeroAnimeBadges();
                     this._updateEpisodeBadges();
@@ -1613,8 +1621,7 @@ class DetailsPage extends Page {
 
             // Resolve Poster BlurHash (defaults to disabled on c26 / ancient Chrome)
             const blurhashPref = storage.getItem('litefin:disableBlurhash');
-            const isBlurHashDisabled =
-                blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome;
+            const isBlurHashDisabled = blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome;
             let posterBlurHash = '';
             if (!isBlurHashDisabled && item.ImageBlurHashes?.Primary) {
                 const keys = Object.keys(item.ImageBlurHashes.Primary);
@@ -1758,9 +1765,7 @@ class DetailsPage extends Page {
 
     async _loadSecondaryContent() {
         // Resolve target series identifier for anime content markers and audio classifications
-        const seriesId = this._item.Type === 'Series'
-            ? this._itemId
-            : (this._item.SeriesId || this._item.ParentId);
+        const seriesId = this._item.Type === 'Series' ? this._itemId : this._item.SeriesId || this._item.ParentId;
 
         // ---------------------------------------------------------------------
         // Anime Markers & Content Badges Query (Opt-In Feature)
@@ -1775,13 +1780,16 @@ class DetailsPage extends Page {
             this._seriesMarkers = animeMarkerService.getCachedSeriesMarkers(seriesId);
 
             // Fetch series markers in background and update DOM when resolved
-            animeMarkerService.fetchSeriesMarkers(seriesId).then((markers) => {
-                if (markers) {
-                    this._seriesMarkers = markers;
-                    this._updateHeroAnimeBadges();
-                    this._updateEpisodeBadges();
-                }
-            }).catch(() => {});
+            animeMarkerService
+                .fetchSeriesMarkers(seriesId)
+                .then((markers) => {
+                    if (markers) {
+                        this._seriesMarkers = markers;
+                        this._updateHeroAnimeBadges();
+                        this._updateEpisodeBadges();
+                    }
+                })
+                .catch(() => {});
         }
 
         // Load additional data based on type
@@ -2452,7 +2460,8 @@ class DetailsPage extends Page {
             const row = this._rowWarmQueue && this._rowWarmQueue.shift();
             if (!row) return;
             if (row.track && row.track.isConnected) row._updateWindow(row.currentIndex);
-            if (this._rowWarmQueue && this._rowWarmQueue.length > 0) this._cancelRowWarm = scrollController.whenIdle(warmNext);
+            if (this._rowWarmQueue && this._rowWarmQueue.length > 0)
+                this._cancelRowWarm = scrollController.whenIdle(warmNext);
         };
         this._cancelRowWarm = scrollController.whenIdle(warmNext);
     }
@@ -3228,9 +3237,7 @@ class DetailsPage extends Page {
         });
 
         // Generate capsule HTML markup
-        const pillsHtml = pills.length > 0
-            ? animeMarkerService.renderPillsHtml(pills, { compact: false })
-            : '';
+        const pillsHtml = pills.length > 0 ? animeMarkerService.renderPillsHtml(pills, { compact: false }) : '';
 
         // Maintain mounted container element for dynamic background updates
         const displayStyle = pills.length > 0 ? '' : 'style="display: none;"';
@@ -3272,7 +3279,10 @@ class DetailsPage extends Page {
             const metaRow = this.$('.details-meta-row');
             if (metaRow) {
                 const pillsHtml = animeMarkerService.renderPillsHtml(pills, { compact: false });
-                metaRow.insertAdjacentHTML('beforeend', `<span id="details-hero-anime-pills" class="meta-item anime-pills-row details-hero-anime-pills">${pillsHtml}</span>`);
+                metaRow.insertAdjacentHTML(
+                    'beforeend',
+                    `<span id="details-hero-anime-pills" class="meta-item anime-pills-row details-hero-anime-pills">${pillsHtml}</span>`
+                );
             }
         }
     }
@@ -4189,18 +4199,21 @@ class DetailsPage extends Page {
                 // -------------------------------------------------------------
                 const showContent = storage.getItem('pref:detailsShowAnimeContentBadges') === 'true';
                 const showAudio = storage.getItem('pref:detailsShowAudioBadges') === 'true';
-                const pills = (showContent || showAudio)
-                    ? animeMarkerService.getEpisodePills(ep, this._seriesMarkers, {
-                        series: this._item,
-                        showContentBadges: showContent,
-                        showAudioBadges: showAudio
-                    })
-                    : [];
-                const animePillsHtml = pills.length > 0
-                    ? animeMarkerService.renderPillsHtml(pills, { compact: true })
-                    : '';
+                const pills =
+                    showContent || showAudio
+                        ? animeMarkerService.getEpisodePills(ep, this._seriesMarkers, {
+                              series: this._item,
+                              showContentBadges: showContent,
+                              showAudioBadges: showAudio
+                          })
+                        : [];
+                const animePillsHtml =
+                    pills.length > 0 ? animeMarkerService.renderPillsHtml(pills, { compact: true }) : '';
 
-                const targetSeriesId = ep.SeriesId || this._item?.SeriesId || (this._item?.Type === 'Series' ? this._item.Id : this._item?.Id);
+                const targetSeriesId =
+                    ep.SeriesId ||
+                    this._item?.SeriesId ||
+                    (this._item?.Type === 'Series' ? this._item.Id : this._item?.Id);
                 const seriesIdAttr = targetSeriesId ? animeMarkerService.normalizeId(targetSeriesId) : '';
 
                 html += `
@@ -4315,13 +4328,16 @@ class DetailsPage extends Page {
             const shouldFetch = showContent || showAudio;
 
             if (!this._seriesMarkers && seriesId && shouldFetch) {
-                animeMarkerService.fetchSeriesMarkers(seriesId).then((markers) => {
-                    if (markers) {
-                        this._seriesMarkers = markers;
-                        this._updateHeroAnimeBadges();
-                        this._renderEpisodes();
-                    }
-                }).catch(() => {});
+                animeMarkerService
+                    .fetchSeriesMarkers(seriesId)
+                    .then((markers) => {
+                        if (markers) {
+                            this._seriesMarkers = markers;
+                            this._updateHeroAnimeBadges();
+                            this._renderEpisodes();
+                        }
+                    })
+                    .catch(() => {});
             }
             if (this._episodes.length > 0) {
                 this._renderEpisodes();
@@ -4350,7 +4366,7 @@ class DetailsPage extends Page {
 
             const [response, markers] = await Promise.all([
                 api.getEpisodes(seriesId, { SeasonId: seasonId }),
-                (seriesId && shouldFetch)
+                seriesId && shouldFetch
                     ? animeMarkerService.fetchSeriesMarkers(seriesId).catch(() => null)
                     : Promise.resolve(null)
             ]);
@@ -4454,18 +4470,20 @@ class DetailsPage extends Page {
                     // ---------------------------------------------------------
                     const showContent = storage.getItem('pref:detailsShowAnimeContentBadges') === 'true';
                     const showAudio = storage.getItem('pref:detailsShowAudioBadges') === 'true';
-                    const animePills = (showContent || showAudio)
-                        ? animeMarkerService.getEpisodePills(ep, this._seriesMarkers, {
-                            series: this._item,
-                            showContentBadges: showContent,
-                            showAudioBadges: showAudio
-                        })
-                        : [];
-                    const animePillsHtml = animePills.length > 0
-                        ? animeMarkerService.renderPillsHtml(animePills)
-                        : '';
+                    const animePills =
+                        showContent || showAudio
+                            ? animeMarkerService.getEpisodePills(ep, this._seriesMarkers, {
+                                  series: this._item,
+                                  showContentBadges: showContent,
+                                  showAudioBadges: showAudio
+                              })
+                            : [];
+                    const animePillsHtml = animePills.length > 0 ? animeMarkerService.renderPillsHtml(animePills) : '';
 
-                    const targetSeriesId = ep.SeriesId || this._item?.SeriesId || (this._item?.Type === 'Series' ? this._item.Id : this._item?.Id);
+                    const targetSeriesId =
+                        ep.SeriesId ||
+                        this._item?.SeriesId ||
+                        (this._item?.Type === 'Series' ? this._item.Id : this._item?.Id);
                     const seriesIdAttr = targetSeriesId ? animeMarkerService.normalizeId(targetSeriesId) : '';
 
                     html += `

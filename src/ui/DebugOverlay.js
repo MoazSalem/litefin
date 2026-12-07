@@ -503,7 +503,7 @@ class DebugOverlay {
             }
 
             linesToDump.push(line);
-            remainingBytes -= (lineBytes + separatorBytes);
+            remainingBytes -= lineBytes + separatorBytes;
         }
 
         // Restore chronological order (oldest to newest) before joining

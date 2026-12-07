@@ -13,66 +13,132 @@
  * Recognized Japanese language identifiers found in Matroska/MP4 tags,
  * ISO 639-1, ISO 639-2/B, and ISO 639-2/T conventions.
  */
-const JAPANESE_LANGUAGE_CODES = new Set([
-    'jpn',
-    'jp',
-    'ja',
-    'jap',
-    'japanese',
-    'japan'
-]);
+const JAPANESE_LANGUAGE_CODES = new Set(['jpn', 'jp', 'ja', 'jap', 'japanese', 'japan']);
 
 /**
  * Tokens denoting unspecified, undefined, or generic multilingual tracks
  * where the spoken dialogue cannot be safely inferred.
  */
-const UNKNOWN_LANGUAGE_CODES = new Set([
-    'und',
-    'unknown',
-    'unk',
-    'zxx',
-    'mis',
-    'mul',
-    'qaa',
-    'qab'
-]);
+const UNKNOWN_LANGUAGE_CODES = new Set(['und', 'unknown', 'unk', 'zxx', 'mis', 'mul', 'qaa', 'qab']);
 
 /**
  * Known foreign languages (ISO 639-1, ISO 639-2, and common names)
  * Used to ensure audio tracks are only flagged as Dubbed if an actual foreign language is identified.
  */
 const FOREIGN_LANGUAGE_CODES = new Set([
-    'en', 'eng', 'english',
-    'es', 'spa', 'spanish', 'espanol', 'español',
-    'fr', 'fra', 'fre', 'french', 'francais', 'français',
-    'de', 'deu', 'ger', 'german', 'deutsch',
-    'it', 'ita', 'italian', 'italiano',
-    'pt', 'por', 'portuguese', 'português', 'portugues',
-    'ru', 'rus', 'russian',
-    'zh', 'zho', 'chi', 'chinese', 'mandarin', 'cantonese',
-    'ko', 'kor', 'korean',
-    'hi', 'hin', 'hindi',
-    'ar', 'ara', 'arabic',
-    'pl', 'pol', 'polish',
-    'nl', 'nld', 'dut', 'dutch',
-    'sv', 'swe', 'swedish',
-    'no', 'nor', 'norwegian',
-    'fi', 'fin', 'finnish',
-    'da', 'dan', 'danish',
-    'tr', 'tur', 'turkish',
-    'vi', 'vie', 'vietnamese',
-    'th', 'tha', 'thai',
-    'id', 'ind', 'indonesian',
-    'tl', 'tgl', 'tagalog', 'filipino',
-    'el', 'ell', 'gre', 'greek',
-    'he', 'heb', 'hebrew',
-    'hu', 'hun', 'hungarian',
-    'cs', 'ces', 'cze', 'czech',
-    'ro', 'ron', 'rum', 'romanian',
-    'uk', 'ukr', 'ukrainian',
-    'ms', 'msa', 'may', 'malay',
-    'fa', 'fas', 'per', 'persian', 'farsi',
-    'dub', 'dubbed'
+    'en',
+    'eng',
+    'english',
+    'es',
+    'spa',
+    'spanish',
+    'espanol',
+    'español',
+    'fr',
+    'fra',
+    'fre',
+    'french',
+    'francais',
+    'français',
+    'de',
+    'deu',
+    'ger',
+    'german',
+    'deutsch',
+    'it',
+    'ita',
+    'italian',
+    'italiano',
+    'pt',
+    'por',
+    'portuguese',
+    'português',
+    'portugues',
+    'ru',
+    'rus',
+    'russian',
+    'zh',
+    'zho',
+    'chi',
+    'chinese',
+    'mandarin',
+    'cantonese',
+    'ko',
+    'kor',
+    'korean',
+    'hi',
+    'hin',
+    'hindi',
+    'ar',
+    'ara',
+    'arabic',
+    'pl',
+    'pol',
+    'polish',
+    'nl',
+    'nld',
+    'dut',
+    'dutch',
+    'sv',
+    'swe',
+    'swedish',
+    'no',
+    'nor',
+    'norwegian',
+    'fi',
+    'fin',
+    'finnish',
+    'da',
+    'dan',
+    'danish',
+    'tr',
+    'tur',
+    'turkish',
+    'vi',
+    'vie',
+    'vietnamese',
+    'th',
+    'tha',
+    'thai',
+    'id',
+    'ind',
+    'indonesian',
+    'tl',
+    'tgl',
+    'tagalog',
+    'filipino',
+    'el',
+    'ell',
+    'gre',
+    'greek',
+    'he',
+    'heb',
+    'hebrew',
+    'hu',
+    'hun',
+    'hungarian',
+    'cs',
+    'ces',
+    'cze',
+    'czech',
+    'ro',
+    'ron',
+    'rum',
+    'romanian',
+    'uk',
+    'ukr',
+    'ukrainian',
+    'ms',
+    'msa',
+    'may',
+    'malay',
+    'fa',
+    'fas',
+    'per',
+    'persian',
+    'farsi',
+    'dub',
+    'dubbed'
 ]);
 
 export class AudioClassifier {
@@ -127,7 +193,10 @@ export class AudioClassifier {
 
         // If string contains only technical audio codec/channel/track tokens
         const stripped = normalized
-            .replace(/\b(stereo|mono|surround|[0-9]\.[0-9]|aac|flac|ac3|eac3|dts|mp3|opus|vorbis|truehd|atmos|audio|track|stream|default|undefined|unknown|und|unk|2ch|6ch|8ch|lossless|pcm|ddp?|hd|ma|pro)\b/gi, '')
+            .replace(
+                /\b(stereo|mono|surround|[0-9]\.[0-9]|aac|flac|ac3|eac3|dts|mp3|opus|vorbis|truehd|atmos|audio|track|stream|default|undefined|unknown|und|unk|2ch|6ch|8ch|lossless|pcm|ddp?|hd|ma|pro)\b/gi,
+                ''
+            )
             .replace(/[^a-z0-9]/gi, '')
             .trim();
 
@@ -160,7 +229,11 @@ export class AudioClassifier {
         if (FOREIGN_LANGUAGE_CODES.has(prefix)) return true;
 
         // Check word boundaries for foreign languages or dub markers in descriptors
-        if (/\b(english|spanish|espanol|español|french|francais|français|german|deutsch|italian|italiano|russian|chinese|mandarin|cantonese|korean|portuguese|português|hindi|arabic|polish|dutch|swedish|norwegian|finnish|danish|turkish|vietnamese|thai|indonesian|tagalog|filipino|greek|hebrew|hungarian|czech|romanian|ukrainian|malay|farsi|persian|dub|dubbed)\b/i.test(normalized)) {
+        if (
+            /\b(english|spanish|espanol|español|french|francais|français|german|deutsch|italian|italiano|russian|chinese|mandarin|cantonese|korean|portuguese|português|hindi|arabic|polish|dutch|swedish|norwegian|finnish|danish|turkish|vietnamese|thai|indonesian|tagalog|filipino|greek|hebrew|hungarian|czech|romanian|ukrainian|malay|farsi|persian|dub|dubbed)\b/i.test(
+                normalized
+            )
+        ) {
             return true;
         }
 
@@ -251,9 +324,10 @@ export class AudioClassifier {
         if (!itemOrLanguages) return false;
 
         // Extract normalized audio languages list from stream headers
-        const rawLanguages = Array.isArray(itemOrLanguages) && itemOrLanguages.every((x) => typeof x === 'string')
-            ? itemOrLanguages
-            : this.extractAudioLanguages(itemOrLanguages);
+        const rawLanguages =
+            Array.isArray(itemOrLanguages) && itemOrLanguages.every((x) => typeof x === 'string')
+                ? itemOrLanguages
+                : this.extractAudioLanguages(itemOrLanguages);
 
         if (!rawLanguages || rawLanguages.length === 0) return false;
 
@@ -280,9 +354,10 @@ export class AudioClassifier {
         if (!itemOrLanguages) return null;
 
         // Extract raw language candidates
-        const rawLanguages = Array.isArray(itemOrLanguages) && itemOrLanguages.every((x) => typeof x === 'string')
-            ? itemOrLanguages
-            : this.extractAudioLanguages(itemOrLanguages);
+        const rawLanguages =
+            Array.isArray(itemOrLanguages) && itemOrLanguages.every((x) => typeof x === 'string')
+                ? itemOrLanguages
+                : this.extractAudioLanguages(itemOrLanguages);
 
         if (!rawLanguages || rawLanguages.length === 0) {
             return null;

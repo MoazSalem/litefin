@@ -146,8 +146,7 @@ class BackdropManager {
 
         // Check if BlurHash is disabled globally (defaults to disabled on c26 / ancient Chrome)
         const blurhashPref = storage.getItem('litefin:disableBlurhash');
-        const isBlurHashDisabled =
-            blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome;
+        const isBlurHashDisabled = blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome;
         let canvas = null;
 
         // Check if only BlurHash backdrop mode is active

@@ -1195,9 +1195,7 @@ class HomePage extends Page {
 
                             // Empty array from a healthy companion plugin means zero active items
                             // (e.g. after marking the last item played) — avoid firing legacy endpoints.
-                            log.info(
-                                'Successfully fetched and verified merged items from server-side Litefin plugin'
-                            );
+                            log.info('Successfully fetched and verified merged items from server-side Litefin plugin');
                             return filteredPluginItems.length > 0 ? filteredPluginItems : null;
                         }
 
@@ -2173,8 +2171,8 @@ class HomePage extends Page {
                 sectionEl.style.setProperty('--card-expansion', '0px');
             } else if (isModern || isModernPosters) {
                 const scale = isModernPosters
-                    ? (parseFloat(storage.getItem('pref:modernPostersCardSizeScale')) || 1.2)
-                    : (parseFloat(storage.getItem('pref:modernCardSizeScale')) || 1.2);
+                    ? parseFloat(storage.getItem('pref:modernPostersCardSizeScale')) || 1.2
+                    : parseFloat(storage.getItem('pref:modernCardSizeScale')) || 1.2;
                 const itemMargin = Math.round(26 * scale);
                 sectionEl.style.setProperty('--card-width', `${Math.round(212 * scale)}px`);
                 sectionEl.style.setProperty('--card-height', `${Math.round(318 * scale)}px`);
@@ -3611,8 +3609,7 @@ class HomePage extends Page {
         if (topRow) {
             const topRowId = topRow.getAttribute('data-row-id');
             const topRowConfig = focusManager.getSectionConfig(`home-row-${topRowId}`);
-            const hasHero =
-                layoutManager.isHeroCarouselEnabled() && focusManager.getSectionConfig('home-hero');
+            const hasHero = layoutManager.isHeroCarouselEnabled() && focusManager.getSectionConfig('home-hero');
 
             // Wire the topmost row to navigate Up into the hero section
             if (topRowConfig) {
@@ -4706,8 +4703,7 @@ class HomePage extends Page {
                             (typeof window !== 'undefined' &&
                                 window.__scrollController &&
                                 window.__scrollController.isAnimating);
-                        const isUserActive =
-                            !idleGate.isBootLocked() && idleGate.isUserActive(2000);
+                        const isUserActive = !idleGate.isBootLocked() && idleGate.isUserActive(2000);
                         if (isScrolling || isUserActive) {
                             await new Promise((resolve) => idleGate.runWhenIdle(resolve, 2000, 0));
                         } else {

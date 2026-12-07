@@ -345,8 +345,7 @@ class FocusManager {
 
                 // Detect if the slider is rendered in RTL mode without layout reflows
                 const isRTL =
-                    el.dir === 'rtl' ||
-                    (typeof document !== 'undefined' && document.documentElement?.dir === 'rtl');
+                    el.dir === 'rtl' || (typeof document !== 'undefined' && document.documentElement?.dir === 'rtl');
 
                 // In RTL, min is on the right and max is on the left visually.
                 // Pressing Left should increase value (move towards max).

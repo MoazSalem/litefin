@@ -319,7 +319,8 @@ class HeroCarousel {
 
         if (!useTextTitle && logoItemId && logoTag) {
             const logoParams = imageService.getParams('hero-logo');
-            const isCompact = this._isCompact !== null ? this._isCompact : storage.getItem('pref:heroCarouselCompact') !== 'false';
+            const isCompact =
+                this._isCompact !== null ? this._isCompact : storage.getItem('pref:heroCarouselCompact') !== 'false';
             const dpr = window.devicePixelRatio || 1;
             const logoUrl = api.getImageUrl(logoItemId, 'Logo', {
                 fillWidth: Math.round(400 * dpr),
@@ -348,7 +349,8 @@ class HeroCarousel {
         const isBlurhashFill =
             this._isBlurhashFill !== null
                 ? this._isBlurhashFill
-                : carouselStyle === 'immersive-performance' && storage.getItem('pref:heroCarouselBlurhashFill') === 'true';
+                : carouselStyle === 'immersive-performance' &&
+                  storage.getItem('pref:heroCarouselBlurhashFill') === 'true';
 
         // ---------------------------------------------------------------------
         // Lazy Backdrop & BlurHash Texture Allocation
@@ -361,7 +363,9 @@ class HeroCarousel {
         // When reverse proxy headers are active, check native interception or cached Blob URL.
         // ---------------------------------------------------------------------
         const initialBackdrop = customHeaders?.hasCustomHeaders?.()
-            ? (customHeaders.hasNativeInterception?.(backdropUrl) ? backdropUrl : customHeaders.getCachedBlobUrl(backdropUrl) || null)
+            ? customHeaders.hasNativeInterception?.(backdropUrl)
+                ? backdropUrl
+                : customHeaders.getCachedBlobUrl(backdropUrl) || null
             : backdropUrl;
         // Mount the backdrop <img> only on initial Slide 0; inactive slides keep
         // their backdrop off-DOM until pre-decoded and attached right before crossfade.
@@ -554,9 +558,7 @@ class HeroCarousel {
                 : null
         );
         this._slideBlurhashCanvases = this._slideItems.map((slide) =>
-            slide && typeof slide.querySelector === 'function'
-                ? slide.querySelector('.hero-blurhash-canvas')
-                : null
+            slide && typeof slide.querySelector === 'function' ? slide.querySelector('.hero-blurhash-canvas') : null
         );
         this._slideLogos = this._slideItems.map((slide) => slide.querySelector('.hero-logo'));
         this._slideLogoContainers = this._slideLogos.map((img) =>
@@ -923,7 +925,11 @@ class HeroCarousel {
                     import('../utils/BlurHashDecoder.js')
                         .then(({ default: BlurHashDecoder }) => {
                             // Secondary check: verify canvas state after dynamic import resolves
-                            if (canvas.dataset.dismissed === 'true' || canvas.style.opacity === '0' || !canvas.isConnected) {
+                            if (
+                                canvas.dataset.dismissed === 'true' ||
+                                canvas.style.opacity === '0' ||
+                                !canvas.isConnected
+                            ) {
                                 dismissCanvas(true);
                                 return;
                             }
@@ -957,7 +963,8 @@ class HeroCarousel {
         // Extracts ambient colors from BlurHash to fill any empty canvas area.
         // ────────────────────────────────────────────────────────────────────
         if (this._isBlurhashFill) {
-            const activeSlide = this._slideItems[this._currentIndex] || this._container.querySelector('.hero-item.active');
+            const activeSlide =
+                this._slideItems[this._currentIndex] || this._container.querySelector('.hero-item.active');
             if (activeSlide) {
                 this._decodeBlurhashFill(activeSlide);
             }
@@ -994,7 +1001,11 @@ class HeroCarousel {
                                 log.debug('Hero carousel visible; resuming timer');
                                 // Never synchronously mutate progress bars or start timers inside
                                 // scroll frames; wait for scroll:finished + 200ms settle window.
-                                if (typeof window !== 'undefined' && window.__scrollController && window.__scrollController.isAnimating) {
+                                if (
+                                    typeof window !== 'undefined' &&
+                                    window.__scrollController &&
+                                    window.__scrollController.isAnimating
+                                ) {
                                     if (!this._observerScrollFinishHandler) {
                                         this._observerScrollFinishHandler = () => {
                                             this._observerScrollFinishHandler = null;
@@ -1041,12 +1052,12 @@ class HeroCarousel {
      */
     _scheduleStackPreload(index, delay) {
         if (!this._container) return;
-        const count = this._slideItems ? this._slideItems.length : (this._items ? this._items.length : 0);
+        const count = this._slideItems ? this._slideItems.length : this._items ? this._items.length : 0;
         if (index >= count) return;
 
         this._cancelStackPreload();
 
-        const interval = delay !== undefined ? delay : (this._preloadIntervalMs || 400);
+        const interval = delay !== undefined ? delay : this._preloadIntervalMs || 400;
 
         // Wait interval between slide dispatches, then gate execution via idleGate so
         // preloads wait for splash dismissal and any in-flight scroll animation.
@@ -1061,7 +1072,9 @@ class HeroCarousel {
 
                     // Abort or reschedule if scrolling or during active crossfade
                     const isScrollAnimating = () =>
-                        typeof window !== 'undefined' && window.__scrollController && window.__scrollController.isAnimating;
+                        typeof window !== 'undefined' &&
+                        window.__scrollController &&
+                        window.__scrollController.isAnimating;
                     if (isScrollAnimating() || this._hideTimeoutId) {
                         this._scheduleStackPreload(index, this._preloadIntervalMs || 400);
                         return;
@@ -1200,7 +1213,9 @@ class HeroCarousel {
         // When goTo() just activated a brand-new dot, avoid stripping/re-adding
         // .active 40ms later since that triggers a duplicate width transition.
         const indicatorStyle =
-            this._indicatorStyle !== null ? this._indicatorStyle : storage.getItem('pref:heroCarouselIndicatorStyle') || 'dots';
+            this._indicatorStyle !== null
+                ? this._indicatorStyle
+                : storage.getItem('pref:heroCarouselIndicatorStyle') || 'dots';
         const isAnimationEnabled =
             this._isAnimationEnabled !== null
                 ? this._isAnimationEnabled
@@ -1290,7 +1305,9 @@ class HeroCarousel {
 
         // Bypassed completely for static indicator styles (Lines and Dots)
         const indicatorStyle =
-            this._indicatorStyle !== null ? this._indicatorStyle : storage.getItem('pref:heroCarouselIndicatorStyle') || 'dots';
+            this._indicatorStyle !== null
+                ? this._indicatorStyle
+                : storage.getItem('pref:heroCarouselIndicatorStyle') || 'dots';
         if (indicatorStyle !== 'progress') return;
 
         // Retrieve cached dot indicators (fallback query only if called pre-init)
@@ -1362,7 +1379,9 @@ class HeroCarousel {
         const fadeBlurhashCanvas = (immediate = false) => {
             const canvas = this._slideBlurhashCanvases
                 ? this._slideBlurhashCanvases[index]
-                : (typeof item.querySelector === 'function' ? item.querySelector('.hero-blurhash-canvas') : null);
+                : typeof item.querySelector === 'function'
+                  ? item.querySelector('.hero-blurhash-canvas')
+                  : null;
             if (!canvas) return;
             canvas.dataset.dismissed = 'true';
             if (immediate) {
@@ -1416,8 +1435,7 @@ class HeroCarousel {
                             (typeof window !== 'undefined' &&
                                 window.__scrollController &&
                                 window.__scrollController.isAnimating);
-                        const isUserActive =
-                            !idleGate.isBootLocked() && idleGate.isUserActive(1500);
+                        const isUserActive = !idleGate.isBootLocked() && idleGate.isUserActive(1500);
                         if (isScrolling || isUserActive) {
                             idleGate.runWhenIdle(commitBackdrop, 1500, 3000);
                             return;
@@ -1459,13 +1477,15 @@ class HeroCarousel {
                                 if (blobUrl && blobUrl !== url) {
                                     img.src = blobUrl;
                                     if (typeof img.decode === 'function') {
-                                        img.decode().then(commitBackdrop).catch(() => {
-                                            if (img.complete && img.naturalWidth > 0) {
-                                                commitBackdrop();
-                                            } else {
-                                                fadeBlurhashCanvas(true);
-                                            }
-                                        });
+                                        img.decode()
+                                            .then(commitBackdrop)
+                                            .catch(() => {
+                                                if (img.complete && img.naturalWidth > 0) {
+                                                    commitBackdrop();
+                                                } else {
+                                                    fadeBlurhashCanvas(true);
+                                                }
+                                            });
                                     }
                                 } else {
                                     fadeBlurhashCanvas(true);
@@ -1540,7 +1560,9 @@ class HeroCarousel {
                 if (container && logo.naturalWidth > 0 && logo.naturalHeight > 0) {
                     const aspect = logo.naturalWidth / logo.naturalHeight || 1;
                     const isCompact =
-                        this._isCompact !== null ? this._isCompact : storage.getItem('pref:heroCarouselCompact') !== 'false';
+                        this._isCompact !== null
+                            ? this._isCompact
+                            : storage.getItem('pref:heroCarouselCompact') !== 'false';
                     const maxW = 400; // max-width of .hero-logo in CSS
                     const maxHeight = isCompact ? 110 : 130;
                     const minHeight = isCompact ? 50 : 60;
@@ -1572,8 +1594,7 @@ class HeroCarousel {
                         (typeof window !== 'undefined' &&
                             window.__scrollController &&
                             window.__scrollController.isAnimating);
-                    const isUserActive =
-                        !idleGate.isBootLocked() && idleGate.isUserActive(1500);
+                    const isUserActive = !idleGate.isBootLocked() && idleGate.isUserActive(1500);
                     if (isScrolling || isUserActive) {
                         idleGate.runWhenIdle(finalizeLogo, 1500, 3000);
                         return;
@@ -1599,11 +1620,13 @@ class HeroCarousel {
                 }
                 logo.src = effectiveUrl;
                 if (hasLogoDecode) {
-                    logo.decode().then(finalizeLogo).catch(() => {
-                        if (logo.complete && logo.naturalWidth > 0) {
-                            finalizeLogo();
-                        }
-                    });
+                    logo.decode()
+                        .then(finalizeLogo)
+                        .catch(() => {
+                            if (logo.complete && logo.naturalWidth > 0) {
+                                finalizeLogo();
+                            }
+                        });
                 } else if (logo.complete) {
                     finalizeLogo();
                 }
@@ -1620,11 +1643,13 @@ class HeroCarousel {
                                 logo.removeAttribute('crossorigin');
                                 logo.src = blobUrl;
                                 if (typeof logo.decode === 'function') {
-                                    logo.decode().then(finalizeLogo).catch(() => {
-                                        if (logo.complete && logo.naturalWidth > 0) {
-                                            finalizeLogo();
-                                        }
-                                    });
+                                    logo.decode()
+                                        .then(finalizeLogo)
+                                        .catch(() => {
+                                            if (logo.complete && logo.naturalWidth > 0) {
+                                                finalizeLogo();
+                                            }
+                                        });
                                 }
                             }
                         })
@@ -1662,70 +1687,82 @@ class HeroCarousel {
         if (this._idlePreloadTask) return;
         if (!this._container || this._items.length === 0) return;
 
-        this._idlePreloadTask = idleGate.runWhenIdle(() => {
-            this._idlePreloadTask = null;
-            if (!this._container) return;
+        this._idlePreloadTask = idleGate.runWhenIdle(
+            () => {
+                this._idlePreloadTask = null;
+                if (!this._container) return;
 
-            // Keep preloading & height adjustments off the active 1000ms CSS crossfade.
-            if (this._hideTimeoutId) {
-                this._scheduleIdlePreload(350);
-                return;
-            }
-
-            if (typeof markPerfOperation === 'function') markPerfOperation('HeroCarousel.idlePreload');
-            const count = this._items.length;
-            const start = Math.max(0, this._currentIndex - 1);
-            const end = Math.min(count - 1, this._currentIndex + 2);
-
-            // Build strictly ordered queue for neighbor slides (1 slide every 400ms)
-            // instead of invoking this._preloadSlide(i) in a single synchronous burst
-            const queue = [];
-            for (let i = start; i <= end; i++) {
-                if (i !== this._currentIndex && !this._preloadedSlides[i] && queue.indexOf(i) === -1) {
-                    queue.push(i);
+                // Keep preloading & height adjustments off the active 1000ms CSS crossfade.
+                if (this._hideTimeoutId) {
+                    this._scheduleIdlePreload(350);
+                    return;
                 }
-            }
 
-            // Preload wrap-around neighbors when parked at boundary slides
-            if (count > 2) {
-                if (this._currentIndex === 0 && !this._preloadedSlides[count - 1] && queue.indexOf(count - 1) === -1) {
-                    queue.push(count - 1);
-                } else if (this._currentIndex === count - 1 && !this._preloadedSlides[0] && queue.indexOf(0) === -1) {
-                    queue.push(0);
-                }
-            }
+                if (typeof markPerfOperation === 'function') markPerfOperation('HeroCarousel.idlePreload');
+                const count = this._items.length;
+                const start = Math.max(0, this._currentIndex - 1);
+                const end = Math.min(count - 1, this._currentIndex + 2);
 
-            // Append any remaining un-preloaded slides to ensure full coverage
-            for (let i = 0; i < count; i++) {
-                if (i !== this._currentIndex && !this._preloadedSlides[i] && queue.indexOf(i) === -1) {
-                    queue.push(i);
-                }
-            }
-
-            // Dispatch slides strictly one slide every 400ms via progressive queue
-            this._startPreloadQueue(queue);
-
-            // Ambient BlurHash fills: the active slide, then the neighbours in this
-            // window (~1 ms each on Tizen 9), so switching slides shows the colours
-            // at once instead of black for a second.
-            const isBlurhashFill =
-                this._isBlurhashFill !== null
-                    ? this._isBlurhashFill
-                    : (storage.getItem('pref:heroCarouselStyle') || 'immersive-performance') === 'immersive-performance' &&
-                      storage.getItem('pref:heroCarouselBlurhashFill') === 'true';
-            if (isBlurhashFill) {
-                const slides = this._slideItems || this._container.querySelectorAll('.hero-item');
-                if (slides && slides[this._currentIndex]) {
-                    this._decodeBlurhashFill(slides[this._currentIndex]);
-                }
-                const wrapIndex = this._currentIndex === 0 ? count - 1 : this._currentIndex === count - 1 ? 0 : -1;
-                for (let i = 0; i < count; i++) {
-                    if (i !== this._currentIndex && ((i >= start && i <= end) || i === wrapIndex) && slides[i]) {
-                        this._decodeBlurhashFill(slides[i], true);
+                // Build strictly ordered queue for neighbor slides (1 slide every 400ms)
+                // instead of invoking this._preloadSlide(i) in a single synchronous burst
+                const queue = [];
+                for (let i = start; i <= end; i++) {
+                    if (i !== this._currentIndex && !this._preloadedSlides[i] && queue.indexOf(i) === -1) {
+                        queue.push(i);
                     }
                 }
-            }
-        }, delay, 2500);
+
+                // Preload wrap-around neighbors when parked at boundary slides
+                if (count > 2) {
+                    if (
+                        this._currentIndex === 0 &&
+                        !this._preloadedSlides[count - 1] &&
+                        queue.indexOf(count - 1) === -1
+                    ) {
+                        queue.push(count - 1);
+                    } else if (
+                        this._currentIndex === count - 1 &&
+                        !this._preloadedSlides[0] &&
+                        queue.indexOf(0) === -1
+                    ) {
+                        queue.push(0);
+                    }
+                }
+
+                // Append any remaining un-preloaded slides to ensure full coverage
+                for (let i = 0; i < count; i++) {
+                    if (i !== this._currentIndex && !this._preloadedSlides[i] && queue.indexOf(i) === -1) {
+                        queue.push(i);
+                    }
+                }
+
+                // Dispatch slides strictly one slide every 400ms via progressive queue
+                this._startPreloadQueue(queue);
+
+                // Ambient BlurHash fills: the active slide, then the neighbours in this
+                // window (~1 ms each on Tizen 9), so switching slides shows the colours
+                // at once instead of black for a second.
+                const isBlurhashFill =
+                    this._isBlurhashFill !== null
+                        ? this._isBlurhashFill
+                        : (storage.getItem('pref:heroCarouselStyle') || 'immersive-performance') ===
+                              'immersive-performance' && storage.getItem('pref:heroCarouselBlurhashFill') === 'true';
+                if (isBlurhashFill) {
+                    const slides = this._slideItems || this._container.querySelectorAll('.hero-item');
+                    if (slides && slides[this._currentIndex]) {
+                        this._decodeBlurhashFill(slides[this._currentIndex]);
+                    }
+                    const wrapIndex = this._currentIndex === 0 ? count - 1 : this._currentIndex === count - 1 ? 0 : -1;
+                    for (let i = 0; i < count; i++) {
+                        if (i !== this._currentIndex && ((i >= start && i <= end) || i === wrapIndex) && slides[i]) {
+                            this._decodeBlurhashFill(slides[i], true);
+                        }
+                    }
+                }
+            },
+            delay,
+            2500
+        );
     }
 
     /**
@@ -1892,7 +1929,11 @@ class HeroCarousel {
         if (typeof requestAnimationFrame !== 'function') return;
         if (!this._container || index === this._currentIndex || this._warmedSlides[index]) return;
 
-        const items = this._slideItems || (typeof this._container.querySelectorAll === 'function' ? this._container.querySelectorAll('.hero-item') : null);
+        const items =
+            this._slideItems ||
+            (typeof this._container.querySelectorAll === 'function'
+                ? this._container.querySelectorAll('.hero-item')
+                : null);
         const item = items ? items[index] : null;
         const backdrop = this._slideBackdrops ? this._slideBackdrops[index] : null;
         const img = this._decodedBackdrops ? this._decodedBackdrops[index] : null;
@@ -1928,7 +1969,11 @@ class HeroCarousel {
                     if (item.classList) {
                         item.classList.remove('hero-item--gpu-warm');
                     }
-                    if (index !== this._currentIndex && img.parentNode === backdrop && typeof backdrop.removeChild === 'function') {
+                    if (
+                        index !== this._currentIndex &&
+                        img.parentNode === backdrop &&
+                        typeof backdrop.removeChild === 'function'
+                    ) {
                         backdrop.removeChild(img);
                     }
                     this._warmedSlides[index] = true;
@@ -2198,7 +2243,9 @@ class HeroCarousel {
             const rawUrl = backdrop.dataset ? backdrop.dataset.backdrop : null;
             if (!rawUrl) return;
             const resolvedUrl = customHeaders?.hasCustomHeaders?.()
-                ? (customHeaders.hasNativeInterception?.(rawUrl) ? rawUrl : customHeaders.getCachedBlobUrl(rawUrl) || null)
+                ? customHeaders.hasNativeInterception?.(rawUrl)
+                    ? rawUrl
+                    : customHeaders.getCachedBlobUrl(rawUrl) || null
                 : rawUrl;
             if (!resolvedUrl) return;
 
@@ -2234,7 +2281,9 @@ class HeroCarousel {
         const container =
             this._slideLogoContainers && this._slideLogoContainers[index]
                 ? this._slideLogoContainers[index]
-                : (typeof logo.closest === 'function' ? logo.closest('.hero-logo-container') : null);
+                : typeof logo.closest === 'function'
+                  ? logo.closest('.hero-logo-container')
+                  : null;
 
         // Deduplicate preload flag for this slide so background queues do not re-request
         this._preloadedSlides[index] = true;
@@ -2286,11 +2335,13 @@ class HeroCarousel {
                 }
                 logo.src = effectiveUrl;
                 if (hasLogoDecode) {
-                    logo.decode().then(adjustLogoHeight).catch(() => {
-                        if (logo.complete && logo.naturalWidth > 0) {
-                            adjustLogoHeight();
-                        }
-                    });
+                    logo.decode()
+                        .then(adjustLogoHeight)
+                        .catch(() => {
+                            if (logo.complete && logo.naturalWidth > 0) {
+                                adjustLogoHeight();
+                            }
+                        });
                 } else if (logo.complete) {
                     adjustLogoHeight();
                 }
@@ -2513,8 +2564,7 @@ class HeroCarousel {
 
         // Check if BlurHash decoding is globally disabled in user preferences (defaults to off on c26)
         const blurhashPref = storage.getItem('litefin:disableBlurhash');
-        const isBlurHashDisabled =
-            blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome;
+        const isBlurHashDisabled = blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome;
         if (isBlurHashDisabled) return '';
 
         // Check item backdrop blurhash

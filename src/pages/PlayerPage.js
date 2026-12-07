@@ -504,7 +504,9 @@ class PlayerPage extends Page {
             const lastStopped =
                 state.get(`playback:lastStopped:${this._item.Id}`) ||
                 state.get('playback:lastStoppedMap')?.[this._item.Id] ||
-                (state.get('playback:lastStopped')?.itemId === this._item.Id ? state.get('playback:lastStopped') : null);
+                (state.get('playback:lastStopped')?.itemId === this._item.Id
+                    ? state.get('playback:lastStopped')
+                    : null);
 
             // Reconcile only for standard non-ghost playback sessions within the 15-minute validity window
             if (!this._isGhostMode && lastStopped && Date.now() - lastStopped.timestamp < 900000) {
@@ -3313,7 +3315,9 @@ class PlayerPage extends Page {
 
                 // Attach configured custom reverse proxy headers if defined
                 const pingHeaders =
-                    typeof customHeaders !== 'undefined' && customHeaders && typeof customHeaders.getHeadersForUrl === 'function'
+                    typeof customHeaders !== 'undefined' &&
+                    customHeaders &&
+                    typeof customHeaders.getHeadersForUrl === 'function'
                         ? customHeaders.getHeadersForUrl(pingUrl, api.serverUrl)
                         : {};
 
@@ -3390,7 +3394,9 @@ class PlayerPage extends Page {
 
                 // Retrieve configured custom proxy headers if present
                 const pingHeaders =
-                    typeof customHeaders !== 'undefined' && customHeaders && typeof customHeaders.getHeadersForUrl === 'function'
+                    typeof customHeaders !== 'undefined' &&
+                    customHeaders &&
+                    typeof customHeaders.getHeadersForUrl === 'function'
                         ? customHeaders.getHeadersForUrl(pingUrl, api.serverUrl)
                         : {};
 
@@ -3405,7 +3411,9 @@ class PlayerPage extends Page {
 
                 // If server is reachable, do not interrupt active playback
                 if (res.ok) {
-                    log.info('[AutoRecovery] Server is reachable despite window.offline event; keeping playback active.');
+                    log.info(
+                        '[AutoRecovery] Server is reachable despite window.offline event; keeping playback active.'
+                    );
                     return;
                 }
             } catch (e) {
@@ -3538,7 +3546,9 @@ class PlayerPage extends Page {
                 const pingUrl = `${api.serverUrl}/System/Ping`;
                 // Attach configured custom reverse proxy headers (e.g. Cloudflare Service Tokens)
                 const pingHeaders =
-                    typeof customHeaders !== 'undefined' && customHeaders && typeof customHeaders.getHeadersForUrl === 'function'
+                    typeof customHeaders !== 'undefined' &&
+                    customHeaders &&
+                    typeof customHeaders.getHeadersForUrl === 'function'
                         ? customHeaders.getHeadersForUrl(pingUrl, api.serverUrl)
                         : {};
                 const response = await fetch(pingUrl, {
@@ -3842,15 +3852,16 @@ class PlayerPage extends Page {
             overlay.innerHTML = `<span class="subtitle-line">${sanitizeSubtitleText(cues[0].text)}</span>`;
         } else {
             overlay.innerHTML = cues
-                .map((c) => `<div class="subtitle-cue"><span class="subtitle-line">${sanitizeSubtitleText(c.text)}</span></div>`)
+                .map(
+                    (c) =>
+                        `<div class="subtitle-cue"><span class="subtitle-line">${sanitizeSubtitleText(c.text)}</span></div>`
+                )
                 .join('');
         }
         overlay.classList.remove('hidden');
 
         // Apply visual appearance styles (color, shadow, outline, opacity) to all rendered spans
-        const styles = isSecondary
-            ? SubtitleStyles.getSecondaryTextStyles(isHdr)
-            : SubtitleStyles.getTextStyles(isHdr);
+        const styles = isSecondary ? SubtitleStyles.getSecondaryTextStyles(isHdr) : SubtitleStyles.getTextStyles(isHdr);
 
         const spans = overlay.querySelectorAll('.subtitle-line');
         spans.forEach((span) => {
@@ -3889,12 +3900,14 @@ class PlayerPage extends Page {
             if (Array.isArray(data.cues) && data.cues.length > 0) {
                 cues = data.cues;
             } else if (data.text && data.text.trim().length > 0) {
-                cues = [{
-                    text: data.text,
-                    position: data.position || 'bottom',
-                    duration: data.duration,
-                    endTicks: data.endTicks
-                }];
+                cues = [
+                    {
+                        text: data.text,
+                        position: data.position || 'bottom',
+                        duration: data.duration,
+                        endTicks: data.endTicks
+                    }
+                ];
             }
         }
 
@@ -3961,12 +3974,14 @@ class PlayerPage extends Page {
                 cues = data.cues;
             } else if (data.text && typeof data.text === 'string' && data.text.trim().length > 0) {
                 // Fallback for direct text payload or legacy cue event
-                cues = [{
-                    text: data.text,
-                    position: data.position || 'top',
-                    duration: data.duration,
-                    endTicks: data.endTicks
-                }];
+                cues = [
+                    {
+                        text: data.text,
+                        position: data.position || 'top',
+                        duration: data.duration,
+                        endTicks: data.endTicks
+                    }
+                ];
             }
         }
 
@@ -4624,7 +4639,11 @@ class PlayerPage extends Page {
             log.warn('Backdrop image failed to load, maintaining solid black loading background');
 
             // Fallback: If native interception failed, attempt JS fetch & Blob URL conversion
-            if (typeof customHeaders !== 'undefined' && customHeaders?.hasCustomHeaders?.() && (img.src === backdropUrl || !img.src.startsWith('blob:'))) {
+            if (
+                typeof customHeaders !== 'undefined' &&
+                customHeaders?.hasCustomHeaders?.() &&
+                (img.src === backdropUrl || !img.src.startsWith('blob:'))
+            ) {
                 customHeaders
                     .resolveImageUrl(backdropUrl, null, { bypassNative: true })
                     .then((blobUrl) => {

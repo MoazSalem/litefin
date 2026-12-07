@@ -107,7 +107,8 @@ function collect(item, weight, maps) {
         if (!studio) continue;
         // Resolve studio identifier and display name safely across backend variants
         const id = typeof studio === 'object' ? studio.Id || studio.id : null;
-        const name = typeof studio === 'object' ? studio.Name || studio.name : (typeof studio === 'string' ? studio : null);
+        const name =
+            typeof studio === 'object' ? studio.Name || studio.name : typeof studio === 'string' ? studio : null;
 
         // Only register studios having valid IDs since filtering requires StudioIds query
         if (id && name) {
@@ -211,7 +212,16 @@ export function createTasteProfileProvider({ getPlayed, getDetails, getFavorites
  * @param {(msg: string) => void} [deps.onTrace] - Reports why a candidate was kept or skipped.
  * @returns {(kind: string, index: number) => Promise<{kind: string, sourceName: string, items: Array<Object>}|null>}
  */
-export function createTasteRowLoader({ getProfile, fetchByKind, exclude, queue, onError, onTrace, rowLimit, claimTitles = true }) {
+export function createTasteRowLoader({
+    getProfile,
+    fetchByKind,
+    exclude,
+    queue,
+    onError,
+    onTrace,
+    rowLimit,
+    claimTitles = true
+}) {
     const trace = onTrace || (() => {});
     const used = {};
     const claimed = {};

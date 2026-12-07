@@ -127,48 +127,53 @@ class TimeManager {
             // When timeSource is "browser", completely skip querying native Tizen time drivers.
             // When an OS probe is requested, defer execution behind IdleGate by 10s so first paint is unblocked.
             if (this._isTizen && activeSource !== 'browser') {
-                idleGate.runWhenIdle(() => {
-                    try {
-                        const hasTime = Boolean(tizenObj && tizenObj.time);
-                        const getCurrentDateTimeType = typeof tizenObj?.time?.getCurrentDateTime;
-                        log.info(
-                            `Tizen probe — tizen.time present: ${hasTime}, getCurrentDateTime type: "${getCurrentDateTimeType}"`
-                        );
+                idleGate.runWhenIdle(
+                    () => {
+                        try {
+                            const hasTime = Boolean(tizenObj && tizenObj.time);
+                            const getCurrentDateTimeType = typeof tizenObj?.time?.getCurrentDateTime;
+                            log.info(
+                                `Tizen probe — tizen.time present: ${hasTime}, getCurrentDateTime type: "${getCurrentDateTimeType}"`
+                            );
 
-                        // Execute live date query safely during idle period
-                        const tz = this._getTizenDateTime();
-                        if (tz) {
-                            try {
-                                const secOffset = typeof tz.secondsFromUTC === 'function' ? tz.secondsFromUTC() : null;
-                                const tzName = typeof tz.getTimezone === 'function' ? tz.getTimezone() : 'unknown';
-                                const formattedDate =
-                                    typeof tz.toISOString === 'function'
-                                        ? tz.toISOString()
-                                        : typeof tz.toString === 'function'
-                                          ? tz.toString()
-                                          : '';
-                                log.info(
-                                    `Tizen startup OS clock probe — toISOString: "${formattedDate}", timezone: "${tzName}", secFromUTC: ${secOffset}, raw:`,
-                                    {
-                                        year: tz.getFullYear(),
-                                        month: tz.getMonth(),
-                                        date: tz.getDate(),
-                                        hours: tz.getHours(),
-                                        minutes: tz.getMinutes(),
-                                        seconds: tz.getSeconds(),
-                                        milliseconds: tz.getMilliseconds()
-                                    }
-                                );
-                            } catch (probeErr) {
-                                log.warn('Tizen startup probe formatting failed:', probeErr);
+                            // Execute live date query safely during idle period
+                            const tz = this._getTizenDateTime();
+                            if (tz) {
+                                try {
+                                    const secOffset =
+                                        typeof tz.secondsFromUTC === 'function' ? tz.secondsFromUTC() : null;
+                                    const tzName = typeof tz.getTimezone === 'function' ? tz.getTimezone() : 'unknown';
+                                    const formattedDate =
+                                        typeof tz.toISOString === 'function'
+                                            ? tz.toISOString()
+                                            : typeof tz.toString === 'function'
+                                              ? tz.toString()
+                                              : '';
+                                    log.info(
+                                        `Tizen startup OS clock probe — toISOString: "${formattedDate}", timezone: "${tzName}", secFromUTC: ${secOffset}, raw:`,
+                                        {
+                                            year: tz.getFullYear(),
+                                            month: tz.getMonth(),
+                                            date: tz.getDate(),
+                                            hours: tz.getHours(),
+                                            minutes: tz.getMinutes(),
+                                            seconds: tz.getSeconds(),
+                                            milliseconds: tz.getMilliseconds()
+                                        }
+                                    );
+                                } catch (probeErr) {
+                                    log.warn('Tizen startup probe formatting failed:', probeErr);
+                                }
+                            } else {
+                                log.warn('Tizen OS date is currently unavailable via tizen.time.');
                             }
-                        } else {
-                            log.warn('Tizen OS date is currently unavailable via tizen.time.');
+                        } catch (probeErr) {
+                            log.warn('Deferred Tizen startup diagnostic probe error:', probeErr);
                         }
-                    } catch (probeErr) {
-                        log.warn('Deferred Tizen startup diagnostic probe error:', probeErr);
-                    }
-                }, 10000, 0);
+                    },
+                    10000,
+                    0
+                );
             }
         } catch (diagErr) {
             log.warn('Startup diagnostic probe exception caught safely:', diagErr);
