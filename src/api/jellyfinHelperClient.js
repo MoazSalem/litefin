@@ -13,7 +13,7 @@
 
 import { api } from './ApiClient.js';
 import { auth } from './AuthManager.js';
-import { tmdbUrl } from './seerrNormalize.js';
+import { tmdbImage, tmdbUrl } from './seerrNormalize.js';
 import { eventBus } from '../core/EventBus.js';
 import { logger } from '../utils/Logger.js';
 
@@ -81,6 +81,10 @@ class JellyfinHelperClient {
         this._status = null;
         this._statusPromise = null;
 
+        // Cached JellyfinHelper server translations for reason keys (e.g. reasonHighlyRated)
+        this._translations = null;
+        this._translationsPromise = null;
+
         // Track deliveries whose impressions were already reported to avoid duplicate POSTs
         this._reportedDeliveries = new Set();
 
@@ -95,6 +99,8 @@ class JellyfinHelperClient {
     reset() {
         this._status = null;
         this._statusPromise = null;
+        this._translations = null;
+        this._translationsPromise = null;
         this._reportedDeliveries.clear();
     }
 
@@ -372,6 +378,47 @@ class JellyfinHelperClient {
     }
 
     /**
+     * Fetch and cache JellyfinHelper's translation dictionary for reason keys.
+     * @returns {Promise<Object<string, string>>}
+     */
+    async getTranslations() {
+        if (this._translations) return this._translations;
+        if (this._translationsPromise) return this._translationsPromise;
+
+        this._translationsPromise = api
+            .get('/JellyfinHelper/Translations')
+            .then((data) => {
+                this._translations = data && typeof data === 'object' ? data : {};
+                return this._translations;
+            })
+            .catch((err) => {
+                log.debug('Failed to fetch JellyfinHelper translations', err?.message || err);
+                return {};
+            })
+            .finally(() => {
+                this._translationsPromise = null;
+            });
+
+        return this._translationsPromise;
+    }
+
+    /**
+     * Resolve a recommendation reason key (e.g. 'reasonHighlyRated') using
+     * JellyfinHelper's translation dictionary, falling back to the raw reason.
+     * @param {string|null} reasonKey
+     * @param {string|null} fallbackReason
+     * @returns {string}
+     */
+    resolveReason(reasonKey, fallbackReason) {
+        const dict = this._translations;
+        if (dict) {
+            if (reasonKey && dict[reasonKey]) return dict[reasonKey];
+            if (fallbackReason && dict[fallbackReason]) return dict[fallbackReason];
+        }
+        return fallbackReason || reasonKey || '';
+    }
+
+    /**
      * Resolve a TMDB poster path into a full image URL.
      * @param {string|null} posterPath
      * @param {string} [size='w342']
@@ -380,9 +427,9 @@ class JellyfinHelperClient {
     getPosterUrl(posterPath, size = 'w342') {
         if (!posterPath) return '';
         const trimmed = String(posterPath).trim();
-        if (/^https?:\/\//i.test(trimmed)) return trimmed;
+        if (/^https?:\/\//i.test(trimmed)) return tmdbImage(trimmed);
         const normalized = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-        return tmdbUrl(normalized, size) || '';
+        return tmdbUrl(size, normalized) || '';
     }
 }
 

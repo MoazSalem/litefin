@@ -98,7 +98,8 @@ class JellyfinHelperDiscoveryPage extends Page {
         // without requiring the user to click them first; if enabled, the response is cached.
         this._probeTraktAvailability();
 
-        await this._loadTab(this._activeTab);
+        // Preload JellyfinHelper translations (e.g. reasonHighlyRated) alongside initial data
+        await Promise.all([jellyfinHelper.getTranslations(), this._loadTab(this._activeTab)]);
         this.markReady();
     }
 
@@ -307,7 +308,8 @@ class JellyfinHelperDiscoveryPage extends Page {
         if (item.year) metaParts.push(String(item.year));
         if (item.genres?.length) metaParts.push(item.genres.slice(0, 2).join(', '));
 
-        const reasonText = item.relatedInfo ? `${item.reason} • ${item.relatedInfo}` : item.reason;
+        const localizedReason = jellyfinHelper.resolveReason(item.reasonKey, item.reason);
+        const reasonText = item.relatedInfo ? `${localizedReason} • ${item.relatedInfo}` : localizedReason;
 
         return `
             <button type="button" class="jfh-card" data-index="${index}" tabindex="0">
@@ -368,7 +370,11 @@ class JellyfinHelperDiscoveryPage extends Page {
                     <div class="jfh-modal-info">
                         <h2 class="jfh-modal-title">${escapeHtml(item.title)}</h2>
                         <div class="jfh-modal-sub">${escapeHtml(meta)}</div>
-                        ${item.reason ? `<div class="jfh-modal-reason">${escapeHtml(item.reason)}</div>` : ''}
+                        ${
+                            jellyfinHelper.resolveReason(item.reasonKey, item.reason)
+                                ? `<div class="jfh-modal-reason">${escapeHtml(jellyfinHelper.resolveReason(item.reasonKey, item.reason))}</div>`
+                                : ''
+                        }
                         ${item.overview ? `<p class="jfh-modal-overview">${escapeHtml(item.overview)}</p>` : ''}
                     </div>
                 </div>
