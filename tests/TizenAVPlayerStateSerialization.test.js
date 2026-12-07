@@ -242,3 +242,42 @@ test('TizenAVPlayer: play() generation guard aborts stale async continuation whe
     assert.equal(calls.filter((c) => c.api === 'open').length, 0, 'Superseded play() must not call avplay.open()');
     assert.equal(calls.filter((c) => c.api === 'prepareAsync').length, 0, 'Superseded play() must not call prepareAsync()');
 });
+
+test('TizenAVPlayer: user seek queued during _executePendingResumeSeek is drained and not stranded', (t) => {
+    const { player, calls, setSeekToBehavior } = createMockPlayer(t, 'PLAYING');
+    let pendingSuccess = null;
+    setSeekToBehavior((ms, onSuccess) => {
+        pendingSuccess = onSuccess;
+    });
+
+    player._executePendingResumeSeek(30000);
+    assert.equal(calls.filter((c) => c.api === 'seekTo').length, 1);
+
+    // User seeks while resume seek is in flight
+    player.seek(90 * TICKS_PER_SECOND);
+    assert.equal(player._queuedSeekPositionMs, 90000);
+
+    // Complete resume seek -> queued seek must be scheduled and executed after 50ms
+    pendingSuccess(30000);
+    t.mock.timers.tick(50);
+    const seekCalls = calls.filter((c) => c.api === 'seekTo');
+    assert.equal(seekCalls.length, 2);
+    assert.equal(seekCalls[1].ms, 90000);
+});
+
+test('TizenAVPlayer: getCurrentTime() and isPaused() avoid avplay calls while _nativeSeekInFlight', (t) => {
+    const { player } = createMockPlayer(t, 'PAUSED');
+    let timeCalls = 0;
+    let stateCalls = 0;
+    player._avplay.getCurrentTime = () => { timeCalls++; return 12000; };
+    player._avplay.getState = () => { stateCalls++; return 'PAUSED'; };
+
+    player._nativeSeekInFlight = true;
+    player._currentTimeSec = 42;
+    player._isPlaying = false;
+
+    assert.equal(player.getCurrentTime(), 42);
+    assert.equal(player.isPaused(), true);
+    assert.equal(timeCalls, 0, 'getCurrentTime() must not call avplay.getCurrentTime() during native seek');
+    assert.equal(stateCalls, 0, 'isPaused() must not call avplay.getState() during native seek');
+});

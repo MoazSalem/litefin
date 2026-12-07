@@ -796,6 +796,15 @@ export class TizenAVPlayer {
             // Mount our own AVPlay plane host first: the previous session removed its
             // element on teardown, so nothing is guaranteed to be in the DOM here.
             this._ensureAvPlayerObject();
+            // Ensure AVPlay is in NONE or IDLE before calling open()
+            try {
+                const preOpenState = typeof this._avplay.getState === 'function' ? this._avplay.getState() : 'NONE';
+                if (preOpenState !== 'NONE' && preOpenState !== 'IDLE') {
+                    log.warn(`play(): AVPlay state was '${preOpenState}' before open() — forcing stop/close`);
+                    try { this._avplay.stop(); } catch (_) {}
+                    try { this._avplay.close(); } catch (_) {}
+                }
+            } catch (_) {}
             this._avplay.open(options.url);
             this._currentSrc = options.url; // Set currentSrc after open
             try {
@@ -1786,7 +1795,8 @@ export class TizenAVPlayer {
                                 log.info(`[SubtitleSeek] Subtitle confirmed — scheduling resume seek to ${seekMs}ms after subtitle cooldown`);
 
                                 this._executePendingResumeSeek(seekMs, () => {
-                                    if (!this._avplay || !this._isPrepared || !this._isPlaying) return;
+                                    if (!this._avplay || !this._isPrepared || !this._isPlaying || this._isSuspended) return;
+                                    if (this._hasPendingSeek()) return;
                                     if (this._activeTizenSubtitleIndex !== seekSubIndex) return;
 
                                     let seekState = 'UNKNOWN';
@@ -2107,6 +2117,47 @@ export class TizenAVPlayer {
     }
 
     /**
+     * If a user seek was queued while a native seek was in flight, schedule it
+     * after a 50ms settlement delay and return true so the caller skips intermediate
+     * completion/error handling.
+     * @private
+     * @returns {boolean} True if a queued seek was scheduled
+     */
+    _scheduleQueuedSeekIfPending() {
+        const queuedMs = this._queuedSeekPositionMs;
+        if (queuedMs === null && this._queuedSeekPositionTicks === null) {
+            return false;
+        }
+
+        const queuedTicks = this._queuedSeekPositionTicks !== null
+            ? this._queuedSeekPositionTicks
+            : queuedMs * 10000;
+        const queuedOptions = this._queuedSeekOptions || { suppressWaitingEvent: true };
+
+        if (this._queuedSeekTimerId !== null) {
+            clearTimeout(this._queuedSeekTimerId);
+            this._queuedSeekTimerId = null;
+        }
+        this._queuedSeekPositionMs = null;
+        this._queuedSeekPositionTicks = null;
+        this._queuedSeekOptions = null;
+
+        if (this._avplay && this._isPrepared && !this._isSuspended) {
+            const generation = this._playGeneration;
+            log.debug(`seek(): scheduling queued seek to ${queuedTicks / 10000}ms after hardware seek settlement`);
+            this._queuedSeekTimerId = setTimeout(() => {
+                this._queuedSeekTimerId = null;
+                if (generation === this._playGeneration && this._avplay && this._isPrepared && !this._isSuspended) {
+                    this.seek(queuedTicks, queuedOptions);
+                }
+            }, 50);
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
      * Execute a deferred initial resume seek safely, respecting active seeks
      * and the 2000ms subtitle track-change cooldown window so seekTo() is never
      * called right after setSelectTrack('TEXT') or concurrently with a user seek.
@@ -2148,10 +2199,12 @@ export class TizenAVPlayer {
             seekMs,
             (landedMs) => {
                 this._seekInProgress = false;
+                if (this._scheduleQueuedSeekIfPending()) return;
                 if (onSuccess) onSuccess(landedMs);
             },
             (e) => {
                 this._seekInProgress = false;
+                if (this._scheduleQueuedSeekIfPending()) return;
                 log.warn('Resume seek failed:', e);
                 const isDirectPlay = this._currentPlayOptions?.playMethod === 'DirectPlay';
                 const isLive = this._currentPlayOptions?.item?.Type === 'TvChannel' || Boolean(this._currentPlayOptions?.mediaSource?.LiveStreamId);
@@ -2435,6 +2488,21 @@ export class TizenAVPlayer {
                                this._queuedSeekPositionMs !== null ||
                                this._queuedSeekTimerId !== null ||
                                this._isNativeBuffering;
+
+        // Never call avplay.getCurrentTime() while a native seekTo() is in flight
+        if (this._nativeSeekInFlight) {
+            if (!this._seekTimedOut && elapsedMs < MAX_SEEK_WAIT_MS) {
+                this._scheduleDirectSeekCheck(1000);
+                return;
+            }
+            log.warn(`TizenAVPlayer: DirectPlay seek to ${targetSeconds.toFixed(2)}s timed out in native hardware (elapsed ${elapsedMs}ms) — emitting resumeseekfailed for Remux fallback`);
+            this._clearDirectSeekVerification();
+            this.onEvent({
+                type: 'resumeseekfailed',
+                data: { targetPositionTicks: positionTicks }
+            });
+            return;
+        }
 
         // Measure both clocks against the target: the presentation clock (oncurrentplaytime
         // or the seek's landing point) and the hardware decoder clock.
@@ -2816,15 +2884,17 @@ export class TizenAVPlayer {
         this._isTizenPlaying = false;
         this._hasEmittedPlaying = false;
 
-        // Verify native AVPlay state directly to prevent dropping pause calls when
-        // internal flags were desynced (such as recovering from app backgrounding or server sleep).
+        // Verify native AVPlay state directly when safe to do so (not suspended or mid-seek)
+        // to prevent dropping pause calls when internal flags were desynced.
         let isNativelyPlaying = false;
-        try {
-            if (this._avplay && this._avplay.getState() === 'PLAYING') {
-                isNativelyPlaying = true;
+        if (!this._nativeSeekInFlight && !this._isSuspended) {
+            try {
+                if (this._avplay && this._avplay.getState() === 'PLAYING') {
+                    isNativelyPlaying = true;
+                }
+            } catch (_) {
+                // Ignore getState inspection errors here
             }
-        } catch (_) {
-            // Ignore getState inspection errors here
         }
 
         // Only exit early if we were neither logically playing nor natively playing in hardware
@@ -3348,33 +3418,7 @@ export class TizenAVPlayer {
                      *    its callback and settle before the next seekTo() call is dispatched.
                      * ================================================================
                      */
-                    const queuedMs = this._queuedSeekPositionMs;
-                    if (queuedMs !== null || this._queuedSeekPositionTicks !== null) {
-                        const queuedTicks = this._queuedSeekPositionTicks !== null
-                            ? this._queuedSeekPositionTicks
-                            : queuedMs * 10000;
-                        const queuedOptions = this._queuedSeekOptions || { suppressWaitingEvent: true };
-
-                        if (this._queuedSeekTimerId !== null) {
-                            clearTimeout(this._queuedSeekTimerId);
-                            this._queuedSeekTimerId = null;
-                        }
-                        this._queuedSeekPositionMs = null;
-                        this._queuedSeekPositionTicks = null;
-                        this._queuedSeekOptions = null;
-
-                        if (this._avplay && this._isPrepared && !this._isSuspended) {
-                            const generation = this._playGeneration;
-                            log.debug(`seek(): scheduling queued seek to ${queuedTicks / 10000}ms after hardware seek settlement`);
-                            this._queuedSeekTimerId = setTimeout(() => {
-                                this._queuedSeekTimerId = null;
-                                if (generation === this._playGeneration && this._avplay && this._isPrepared && !this._isSuspended) {
-                                    this.seek(queuedTicks, queuedOptions);
-                                }
-                            }, 50);
-                            return;
-                        }
-                    }
+                    if (this._scheduleQueuedSeekIfPending()) return;
 
                     // ─────────────────────────────────────────────────────────────────
                     // Post-Seek Time Anchor & Demuxer Landed Confirmation:
@@ -3493,33 +3537,7 @@ export class TizenAVPlayer {
                     this._isNativeBuffering = false;
 
                     // If a subsequent seek was queued, prioritize executing it over error escalation
-                    const queuedMs = this._queuedSeekPositionMs;
-                    if (queuedMs !== null || this._queuedSeekPositionTicks !== null) {
-                        const queuedTicks = this._queuedSeekPositionTicks !== null
-                            ? this._queuedSeekPositionTicks
-                            : queuedMs * 10000;
-                        const queuedOptions = this._queuedSeekOptions || { suppressWaitingEvent: true };
-
-                        if (this._queuedSeekTimerId !== null) {
-                            clearTimeout(this._queuedSeekTimerId);
-                            this._queuedSeekTimerId = null;
-                        }
-                        this._queuedSeekPositionMs = null;
-                        this._queuedSeekPositionTicks = null;
-                        this._queuedSeekOptions = null;
-
-                        if (this._avplay && this._isPrepared && !this._isSuspended) {
-                            const generation = this._playGeneration;
-                            log.debug(`seek(): scheduling queued seek to ${queuedTicks / 10000}ms after failed intermediate seek`);
-                            this._queuedSeekTimerId = setTimeout(() => {
-                                this._queuedSeekTimerId = null;
-                                if (generation === this._playGeneration && this._avplay && this._isPrepared && !this._isSuspended) {
-                                    this.seek(queuedTicks, queuedOptions);
-                                }
-                            }, 50);
-                            return;
-                        }
-                    }
+                    if (this._scheduleQueuedSeekIfPending()) return;
 
                     // Restore subtitles if they were muted before this seek failed
                     this._restoreSubtitlesAfterSeek();
@@ -4158,6 +4176,12 @@ export class TizenAVPlayer {
     getCurrentTime() {
         if (!this._avplay || !this._isPrepared) return 0;
 
+        // Avoid calling avplay.getCurrentTime() while suspended or while a native
+        // seekTo() is in flight (returns cached presentation timestamp instead).
+        if (this._isSuspended || this._nativeSeekInFlight) {
+            return this._currentTimeSec || 0;
+        }
+
         // ─────────────────────────────────────────────────────────────────────
         // Presentation Clock Precedence:
         // If actively playing natively and we have a valid presentation timestamp from
@@ -4201,6 +4225,7 @@ export class TizenAVPlayer {
      */
     isPaused() {
         if (!this._avplay) return true;
+        if (this._isSuspended || this._nativeSeekInFlight) return !this._isPlaying;
 
         try {
             const state = this._avplay.getState();
