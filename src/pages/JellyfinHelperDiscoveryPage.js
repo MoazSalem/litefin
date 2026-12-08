@@ -311,7 +311,7 @@ class JellyfinHelperDiscoveryPage extends Page {
         const reasonText = jellyfinHelper.resolveReason(item.reasonKey, item.reason, item.relatedInfo);
 
         return `
-            <button type="button" class="jfh-card" data-index="${index}" tabindex="0">
+            <div class="jfh-card" role="button" data-index="${index}" tabindex="0">
                 <div class="jfh-card-poster-wrap">
                     ${
                         posterUrl
@@ -332,7 +332,7 @@ class JellyfinHelperDiscoveryPage extends Page {
                     ${metaParts.length ? `<div class="jfh-card-meta">${escapeHtml(metaParts.join(' • '))}</div>` : ''}
                     ${reasonText ? `<div class="jfh-card-reason">${escapeHtml(reasonText)}</div>` : ''}
                 </div>
-            </button>
+            </div>
         `;
     }
 
