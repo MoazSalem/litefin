@@ -89,6 +89,15 @@ const BUNDLED_PLUGINS = [
     {
         id: 'home-screen-sections',
         load: () => import('./installed/home-screen-sections/index.js')
+    },
+
+    // -------------------------------------------------------------------------
+    // JellyfinHelper Discovery — personalized Seerr & Trakt recommendations
+    // Server dependency: jellyfin-helper
+    // -------------------------------------------------------------------------
+    {
+        id: 'jellyfin-helper',
+        load: () => import('./installed/jellyfin-helper/index.js')
     }
 ];
 
