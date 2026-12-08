@@ -16,7 +16,7 @@ export default {
     name: 'JellyfinHelper Discovery',
     version: '1.0.0',
     serverDependency: 'jellyfin-helper',
-    defaultEnabled: true,
+    defaultEnabled: false,
 
     /** Localized description shown in Settings → Plugins. */
     get description() {

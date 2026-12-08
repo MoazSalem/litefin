@@ -105,7 +105,7 @@ class Sidebar extends Component {
 
                     <button class="sidebar-item" id="sidebar-jellyfin-helper" tabindex="0" data-path="/jellyfin-helper/discovery" style="display: none;">
                         <div class="item-icon">
-                            ${sidebarIcons.discover}
+                            ${sidebarIcons.discover2}
                         </div>
                         <span class="item-text" data-i18n="JellyfinHelperDiscoveryTitle">Helper Discovery</span>
                     </button>
