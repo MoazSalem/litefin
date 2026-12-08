@@ -153,6 +153,7 @@ The player includes 23 modular interactive overlays managed by `OSDController.js
 - **webOS Launch Deep Links (`LaunchTargetManager.js`)**:
     - Other apps can open a title by launching Litefin through `luna://com.webos.applicationManager/launch` with `{ "id": "org.litefin.app", "params": { "tmdbId": 603, "mediaType": "movie" } }` (`mediaType` is `movie` or `tv`; an optional `title` helps find the item on servers that ignore the TMDB id filter).
     - Opens the library item's details page when the library has that TMDB id, otherwise the Seerr details page to request it; works at launch and while Litefin runs, with Back leading to Home.
+    - A launcher with its own "continue watching" row can send the server's item id instead: `{ "itemId": "<item id>", "play": true }` plays that episode or film from its saved position, as the Play key does on a card (a series plays its Next Up); without `play` its details page opens. Sent beside `tmdbId` and `mediaType`, an item the active profile can't see falls back to the TMDB id, and Litefin versions before this open the title as before.
 - **Server Plugin Ecosystem ([Jellyfin](https://github.com/MoazSalem/litefin-plugin) / [Emby](https://github.com/MoazSalem/litefin-plugin-emby))**:
     - Server-side counterpart proxying Seerr requests and images, caching TMDB streaming provider catalogs, and serving the Litefin Client plugin (`Litefin.Client.Plugin`).
 
