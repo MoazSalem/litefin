@@ -3,7 +3,7 @@ export const availableLanguages = [
     {
         "value": "de",
         "label": "Deutsch",
-        "completeness": 96.74
+        "completeness": 96.75
     },
     {
         "value": "en-us",
@@ -13,12 +13,12 @@ export const availableLanguages = [
     {
         "value": "es",
         "label": "Español",
-        "completeness": 98.26
+        "completeness": 98.27
     },
     {
         "value": "fr",
         "label": "Français",
-        "completeness": 97.39
+        "completeness": 97.4
     },
     {
         "value": "hr",
@@ -28,17 +28,17 @@ export const availableLanguages = [
     {
         "value": "it",
         "label": "Italiano",
-        "completeness": 97.61
+        "completeness": 97.62
     },
     {
         "value": "hu",
         "label": "Magyar",
-        "completeness": 98.8
+        "completeness": 98.81
     },
     {
         "value": "nl",
         "label": "Nederlands",
-        "completeness": 96.9
+        "completeness": 96.91
     },
     {
         "value": "pl",
@@ -48,7 +48,7 @@ export const availableLanguages = [
     {
         "value": "pt-br",
         "label": "Português (Brasil)",
-        "completeness": 98.04
+        "completeness": 98.05
     },
     {
         "value": "ro",
@@ -58,12 +58,12 @@ export const availableLanguages = [
     {
         "value": "sv",
         "label": "Svenska",
-        "completeness": 98.15
+        "completeness": 98.16
     },
     {
         "value": "vi",
         "label": "Tiếng Việt",
-        "completeness": 99.18
+        "completeness": 99.19
     },
     {
         "value": "tr",
@@ -83,7 +83,7 @@ export const availableLanguages = [
     {
         "value": "sr",
         "label": "Српски",
-        "completeness": 99.29
+        "completeness": 99.3
     },
     {
         "value": "uk",
@@ -113,12 +113,12 @@ export const availableLanguages = [
     {
         "value": "th",
         "label": "ไทย",
-        "completeness": 98.53
+        "completeness": 98.54
     },
     {
         "value": "ko",
         "label": "한국어",
-        "completeness": 99.29
+        "completeness": 99.3
     },
     {
         "value": "zh-cn",
@@ -133,11 +133,11 @@ export const availableLanguages = [
     {
         "value": "ja",
         "label": "日本語",
-        "completeness": 98.91
+        "completeness": 98.92
     },
     {
         "value": "en-gb",
         "label": "English - British",
-        "completeness": 6.09
+        "completeness": 6.07
     }
 ];
