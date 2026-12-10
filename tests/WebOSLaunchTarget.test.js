@@ -13,6 +13,8 @@ import test from 'node:test';
  *   3. Ignores launches without valid params and Litefin's own reloads.
  *   4. Opens the target on webOSRelaunch while running, with /home as the Back step.
  *   5. Holds the target while the profile picker shows, until a profile is chosen.
+ *   6. Plays a sent item id from its saved position (play), or opens its details,
+ *      and falls back to the TMDB id when the server does not have the item.
  * ============================================================================
  */
 
@@ -26,11 +28,20 @@ const strip = (path) =>
 const adapterSource = strip('../src/webos/WebOSAdapter.js');
 const managerSource = strip('../src/webos/LaunchTargetManager.js');
 
-function setup({ launchParams = '', library = [], seerrAvailable = true, seerrJellyfinId = null, path = '/' } = {}) {
+function setup({
+    launchParams = '',
+    library = [],
+    seerrAvailable = true,
+    seerrJellyfinId = null,
+    path = '/',
+    items = [],
+    quickPlays = true
+} = {}) {
     const docListeners = {};
     const busListeners = {};
     const navigations = [];
     const queries = [];
+    const plays = [];
     const session = new Map();
     const stateMap = new Map([['user:authenticated', true]]);
     let currentPath = path;
@@ -85,7 +96,18 @@ function setup({ launchParams = '', library = [], seerrAvailable = true, seerrJe
                     (it) => !q.SearchTerm || it.Name.toLowerCase().includes(q.SearchTerm.toLowerCase())
                 );
                 return { Items: items.slice(0, q.Limit) };
+            },
+            // Like ApiClient.getItem: rejects when the server has no such item
+            getItem: async (id) => {
+                const item = items.find((it) => it.Id === id);
+                if (!item) throw new Error('404');
+                return item;
             }
+        },
+        // Stand-in for QuickPlay: records what it would play, answers whether it did
+        quickPlayItem: async (id) => {
+            plays.push({ id, history: history.slice() });
+            return quickPlays;
         },
         seerr: {
             isAvailable: async () => seerrAvailable,
@@ -114,6 +136,7 @@ function setup({ launchParams = '', library = [], seerrAvailable = true, seerrJe
         parseLaunchParams,
         navigations,
         queries,
+        plays,
         session,
         relaunch: (detail) => (docListeners.webOSRelaunch || []).forEach((fn) => fn({ detail })),
         emit: (name, ...args) => eventBus.emit(name, ...args),
@@ -269,4 +292,89 @@ test('relaunch on the profile picker holds the target until a profile is chosen'
     t.emit('auth:login', { Id: 'user1' });
     await flush();
     assert.equal(t.navigations[0].path, '/details/jf-matrix');
+});
+
+const EPISODE = { Id: 'ep-s1e3', Name: 'Episode 3', Type: 'Episode', SeriesId: 'jf-got' };
+const GOT = { Id: 'jf-got', Name: 'Game of Thrones', ProviderIds: { Tmdb: '1399' } };
+
+test('parseLaunchParams takes an item id, with or without play and a TMDB id', () => {
+    const { parseLaunchParams } = setup();
+    const parse = (raw) => JSON.parse(JSON.stringify(parseLaunchParams(raw)));
+    assert.deepEqual(parse({ itemId: 'ep-s1e3', play: true }), { title: '', itemId: 'ep-s1e3', play: true });
+    assert.deepEqual(parse({ params: { itemId: '0123abcd', play: 'true', tmdbId: 1399, mediaType: 'tv' } }), {
+        tmdbId: 1399,
+        mediaType: 'tv',
+        title: '',
+        itemId: '0123abcd',
+        play: true
+    });
+    assert.equal(parseLaunchParams({ itemId: 'ep-s1e3' }).play, false);
+    // An id that could leave the route is not one
+    assert.equal(parseLaunchParams({ itemId: '../settings', play: true }), null);
+    assert.equal(parseLaunchParams({ itemId: 42, play: true }), null);
+    assert.deepEqual(parse({ itemId: 'a/b', tmdbId: 603, mediaType: 'movie' }), {
+        tmdbId: 603,
+        mediaType: 'movie',
+        title: ''
+    });
+});
+
+test('cold start: an item id with play plays it from where it stopped, /home as the Back step', async () => {
+    const t = setup({
+        launchParams: '{"itemId":"ep-s1e3","play":true,"tmdbId":1399,"mediaType":"tv"}',
+        items: [EPISODE],
+        library: [GOT]
+    });
+    await t.manager.init();
+    assert.equal(t.manager.openStartupTarget(), true);
+    await flush();
+    assert.deepEqual(JSON.parse(JSON.stringify(t.plays)), [{ id: 'ep-s1e3', history: ['/home'] }]);
+    assert.equal(t.navigations.length, 0);
+    // The item was found: no TMDB lookup
+    assert.equal(t.queries.length, 0);
+});
+
+test('cold start: an item id without play opens its details page', async () => {
+    const t = setup({ launchParams: '{"itemId":"ep-s1e3"}', items: [EPISODE] });
+    await t.manager.init();
+    t.manager.openStartupTarget();
+    await flush();
+    assert.equal(t.plays.length, 0);
+    assert.deepEqual(JSON.parse(JSON.stringify(t.navigations)), [{ path: '/details/ep-s1e3', history: ['/home'] }]);
+});
+
+test('cold start: an item the server does not have falls back to the TMDB id', async () => {
+    const t = setup({
+        launchParams: '{"itemId":"gone","play":true,"tmdbId":1399,"mediaType":"tv"}',
+        library: [GOT]
+    });
+    await t.manager.init();
+    t.manager.openStartupTarget();
+    await flush();
+    assert.equal(t.plays.length, 0);
+    assert.equal(t.navigations[0].path, '/details/jf-got');
+});
+
+test('cold start: an item that cannot be played opens its details page', async () => {
+    const t = setup({ launchParams: '{"itemId":"ep-s1e3","play":true}', items: [EPISODE], quickPlays: false });
+    await t.manager.init();
+    t.manager.openStartupTarget();
+    await flush();
+    assert.equal(t.plays.length, 1);
+    assert.equal(t.navigations[0].path, '/details/ep-s1e3');
+});
+
+test('cold start: an unknown item without a TMDB id leaves Litefin as usual', async () => {
+    const t = setup({ launchParams: '{"itemId":"gone","play":true}' });
+    await t.manager.init();
+    assert.equal(t.manager.openStartupTarget(), false);
+    assert.equal(t.plays.length + t.navigations.length, 0);
+});
+
+test('relaunch with an item id and play plays it', async () => {
+    const t = setup({ items: [EPISODE], path: '/library/abc' });
+    await t.manager.init();
+    t.relaunch({ itemId: 'ep-s1e3', play: true });
+    await flush();
+    assert.deepEqual(JSON.parse(JSON.stringify(t.plays)), [{ id: 'ep-s1e3', history: ['/home'] }]);
 });

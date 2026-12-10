@@ -26,7 +26,7 @@ const subManagerSource = readFileSync(new URL('../src/player/core/SubtitleManage
     .replace(/^export .*;\n?/gm, '')
     .replace(/^export default .*;\n?/gm, '');
 
-function createSubtitleManager(options = {}, settingsMock = {}) {
+function createSubtitleManager(options = {}, settingsMock = {}, fetchMock) {
     const settings = {
         subtitleOverlappingCues: true,
         ...settingsMock
@@ -38,14 +38,81 @@ function createSubtitleManager(options = {}, settingsMock = {}) {
             get: (key) => (key in settings ? settings[key] : 'auto'),
             set: (key, val) => { settings[key] = val; }
         },
-        DeliveryMethod: { NONE: 'none', EXTERNAL_TEXT: 'external_text' },
+        DeliveryMethod: { NONE: 'none', EXTERNAL_TEXT: 'external_text', EMBEDDED_NATIVE: 'embedded_native' },
         SubtitleParser,
+        MediaHelper: { getSubtitleUrl: () => '/subtitle.vtt' },
+        customHeaders: { getHeadersForUrl: () => ({}) },
+        fetch: fetchMock,
         Math
     });
 
     const SubtitleManagerClass = vm.runInContext(subManagerSource + '\nSubtitleManager;', context);
     return new SubtitleManagerClass(options);
 }
+
+test('Android direct play renders the selected embedded text without a Jellyfin subtitle request', async () => {
+    const cues = [];
+    const selections = [];
+    const manager = createSubtitleManager({ onPrimaryCue: cue => cues.push(cue.text) }, {}, () => {
+        assert.fail('native text should not request subtitle extraction');
+    });
+    const track = { Type: 'Subtitle', Index: 4, Codec: 'subrip', Language: 'eng' };
+    manager.setMediaContext({
+        itemId: 'item', mediaSourceId: 'source', backendType: 'exoplayer', playMethod: 'DirectPlay',
+        mediaStreams: [track],
+        selectNativeText: async value => {
+            selections.push(value);
+            return Boolean(value);
+        }
+    });
+    assert.equal(await manager.setPrimaryTrack(4), 'embedded_native');
+    manager.handleEmbeddedSubtitleEvent({ text: 'Embedded dialogue' });
+    assert.equal(cues.at(-1), 'Embedded dialogue');
+    const positioned = [];
+    manager._onPrimaryCue = cue => positioned.push(cue);
+    manager.handleEmbeddedSubtitleEvent({ text: 'Top dialogue', position: 'top' });
+    assert.equal(positioned.at(-1).position, 'top');
+    manager._onPrimaryCue = cue => cues.push(cue.text);
+    assert.equal(selections[0], track);
+    await manager.setPrimaryTrack(-1);
+    assert.equal(selections.at(-1), null);
+    assert.equal(cues.at(-1), '');
+});
+
+test('Android falls back to Jellyfin when a native match is unavailable', async () => {
+    let requests = 0;
+    const manager = createSubtitleManager({}, {}, async () => {
+        requests++;
+        return { ok: true, text: async () => 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nFallback caption\n' };
+    });
+    const track = { Type: 'Subtitle', Index: 4, Codec: 'subrip' };
+    manager.setMediaContext({
+        itemId: 'item', mediaSourceId: 'source', backendType: 'exoplayer', playMethod: 'DirectPlay',
+        mediaStreams: [track], selectNativeText: async () => false
+    });
+    assert.equal(await manager.setPrimaryTrack(4), 'external_text');
+    assert.equal(requests, 1);
+    assert.equal(manager._primaryCues[0].text, 'Fallback caption');
+});
+
+test('a delayed response cannot overwrite cues after reselecting the same track', async () => {
+    const pending = [];
+    const manager = createSubtitleManager({}, {}, () => new Promise(resolve => pending.push(resolve)));
+    const track = { Index: 4, Codec: 'subrip' };
+    manager._itemId = 'item';
+    manager._mediaSourceId = 'source';
+    manager._primaryTrack = track;
+    const earlier = manager._fetchAndParseCues(track, 'primary');
+    manager._clearPrimary();
+    manager._primaryTrack = track;
+    const latest = manager._fetchAndParseCues(track, 'primary');
+    const response = text => ({ ok: true, text: async () => `WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n${text}\n` });
+    pending[1](response('Current caption'));
+    await latest;
+    pending[0](response('Obsolete caption'));
+    await earlier;
+    assert.equal(manager._primaryCues[0].text, 'Current caption');
+});
 
 /**
  * ============================================================================
@@ -446,6 +513,63 @@ test('SubtitlesTab: renders toggle for subtitleOverlappingCues and binds click h
         /PlayerSettings\.set\('subtitleOverlappingCues'/,
         'SubtitlesTab mount() listener must persist to PlayerSettings'
     );
+});
+
+test('SubtitleManager: trims brief (< 1s) same-position tail overlaps while preserving nested cues and cross-hemisphere signs', () => {
+    const capturedEvents = [];
+
+    const manager = createSubtitleManager({
+        serverUrl: 'http://localhost:8096',
+        authToken: 'test-token',
+        onPrimaryCue: (data) => {
+            capturedEvents.push(data);
+        }
+    });
+
+    manager._primaryDelivery = 'external_text';
+    const cues = [
+        // Case A: Sequential dialogue with 0.25s timing bleed (10.0-13.25 and 13.0-16.0)
+        { start: 10.0, end: 13.25, text: 'Line 1', position: 'bottom' },
+        { start: 13.0, end: 16.0, text: 'Line 2', position: 'bottom' },
+
+        // Case B: Short nested interjection (0.6s) inside a longer cue (20.0-25.0 and 22.0-22.6)
+        { start: 20.0, end: 25.0, text: 'Long speech', position: 'bottom' },
+        { start: 22.0, end: 22.6, text: 'Huh?', position: 'bottom' },
+
+        // Case C: Cross-hemisphere 0.25s overlap (top sign 30.0-33.25, bottom dialogue 33.0-36.0)
+        { start: 30.0, end: 33.25, text: 'TOP SIGN', position: 'top' },
+        { start: 33.0, end: 36.0, text: 'Bottom line', position: 'bottom' },
+
+        // Case D: Readable >= 1.0s overlap (40.0-43.5 and 42.0-46.0 -> 1.5s overlap)
+        { start: 40.0, end: 43.5, text: 'Speaker A', position: 'bottom' },
+        { start: 42.0, end: 46.0, text: 'Speaker B', position: 'bottom' }
+    ];
+
+    manager._primaryCues = cues;
+    manager._primaryMaxDuration = manager._computeMaxCueDuration(cues);
+
+    // Helper to extract cue texts as a native outer-realm array
+    const texts = () => Array.from(capturedEvents.at(-1).cues, (c) => c.text);
+
+    // Case A: At 13.1s (inside 0.25s overlap), Line 1 tail is trimmed -> only Line 2 shows
+    manager.tick(10.5);
+    assert.deepEqual(texts(), ['Line 1']);
+    manager.tick(13.1);
+    assert.deepEqual(texts(), ['Line 2']);
+
+    // Case B: At 22.3s (short nested cue), both stay visible
+    manager.tick(22.3);
+    assert.deepEqual(texts(), ['Long speech', 'Huh?']);
+
+    // Case C: At 33.1s (cross-hemisphere 0.25s overlap), both top sign and bottom line stay visible
+    manager.tick(33.1);
+    assert.deepEqual(texts(), ['TOP SIGN', 'Bottom line']);
+
+    // Case D: At 42.5s (1.5s >= 1.0s overlap), both speakers stack
+    manager.tick(42.5);
+    assert.deepEqual(texts(), ['Speaker A', 'Speaker B']);
+
+    manager.destroy();
 });
 
 

@@ -11,6 +11,7 @@ import { api } from '../api/index.js';
 import { imageService } from './ImageService.js';
 
 import { storage } from './StorageService.js';
+import { platformInfo } from './PlatformInfo.js';
 import { customHeaders } from './CustomHeaders.js';
 import { logger } from './Logger.js';
 
@@ -143,8 +144,9 @@ class BackdropManager {
     static applyBackdrop(element, url, blurHash = '') {
         if (!element || !url) return;
 
-        // Check if BlurHash is disabled globally
-        const isBlurHashDisabled = storage.getItem('litefin:disableBlurhash') === 'true';
+        // Check if BlurHash is disabled globally (defaults to disabled on c26 / ancient Chrome)
+        const blurhashPref = storage.getItem('litefin:disableBlurhash');
+        const isBlurHashDisabled = blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome;
         let canvas = null;
 
         // Check if only BlurHash backdrop mode is active
@@ -257,9 +259,19 @@ class BackdropManager {
          */
         const loadBackdropImage = (effectiveUrl) => {
             const img = new Image();
+            let decodedSrc = null;
 
             // When the backdrop image completes decoding, assign it to the DOM
             img.onload = () => {
+                // Decode off the main thread before the image goes on screen: a CSS
+                // background is otherwise decoded during raster and the page waits for
+                // it (Samsung Tizen 9: 180 ms decode of a 1920 px backdrop -> 200 ms
+                // commit while opening Details). Engines without decode() show it as before.
+                if (typeof img.decode === 'function' && decodedSrc !== img.src) {
+                    decodedSrc = img.src;
+                    img.decode().then(img.onload, img.onload);
+                    return;
+                }
                 // Ensure we use the resolved image source (captures fallback Blob URLs)
                 const finalUrl = img.src || effectiveUrl;
                 element.style.backgroundImage = `url('${finalUrl}')`;

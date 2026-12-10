@@ -200,10 +200,35 @@ export class OsdTab {
 
                 <h3 class="setting-section-title" data-i18n="PlayerOsd">${i18n.t('PlayerOsd') || 'Player OSD'}</h3>
                 ${this._item(
-                    i18n.t('OsdHdrDarkerWhite') || 'OSD HDR Darker White',
-                    i18n.t('OsdHdrDarkerWhiteDescription') ||
-                        'Override white OSD elements with softer grey inside HDR content.',
-                    this._playerToggle('osd-hdr-darker-white-toggle', 'osdHdrDarkerWhite', true)
+                    i18n.t('OsdHdrColor') || 'OSD HDR Color',
+                    i18n.t('OsdHdrColorDescription') ||
+                        'Choose the color used for white OSD elements during HDR playback.',
+                    this._drop(
+                        'osd-hdr-color-select',
+                        [
+                            { value: '#a9a9a9', label: i18n.t('DarkGrey') || 'Dark Grey' },
+                            { value: '#808080', label: i18n.t('Grey') || 'Grey' },
+                            { value: '#d3d3d3', label: i18n.t('LightGrey') || 'Light Grey' },
+                            { value: '#ffffff', label: i18n.t('SubtitleWhite') || 'White' },
+                            { value: '#000000', label: i18n.t('SubtitleBlack') || 'Black' },
+                            { value: '#ffff00', label: i18n.t('SubtitleYellow') || 'Yellow' },
+                            { value: '#00ffff', label: i18n.t('SubtitleCyan') || 'Cyan' },
+                            { value: '#0000ff', label: i18n.t('SubtitleBlue') || 'Blue' }
+                        ],
+                        PlayerSettings.get('osdHdrColor') || '#a9a9a9'
+                    )
+                )}
+                ${this._item(
+                    i18n.t('OsdHdrBrightness') || 'OSD HDR Brightness',
+                    i18n.t('OsdHdrBrightnessDescription') ||
+                        'Adjust the brightness of OSD elements during HDR playback.',
+                    this._slider('osd-hdr-brightness', PlayerSettings.get('osdHdrBrightness') ?? 100, 10, 100, 5)
+                )}
+                ${this._item(
+                    i18n.t('OsdDoviBrightness') || 'OSD Dolby Vision Brightness',
+                    i18n.t('OsdDoviBrightnessDescription') ||
+                        'Adjust the brightness of OSD elements during Dolby Vision playback.',
+                    this._slider('osd-dovi-brightness', PlayerSettings.get('osdDoviBrightness') ?? 55, 10, 100, 5)
                 )}
                 ${this._item(
                     i18n.t('LabelShowLogoInOsd') || 'Show Logo in OSD',

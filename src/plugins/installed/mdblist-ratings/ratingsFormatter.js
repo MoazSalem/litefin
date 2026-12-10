@@ -538,7 +538,6 @@ export function filterAndOrderRatings(ratings, settings = null) {
     return ordered;
 }
 
-
 /**
  * ============================================================================
  * Provider Link Resolution & Deep-Linking Helpers
@@ -585,6 +584,50 @@ export function normalizeLeadingSlash(p) {
 }
 
 /**
+ * Builds the context buildProviderHref needs: which kind of page to link to, the IDs, and the
+ * season and episode numbers.
+ *
+ * The type comes from the Jellyfin item, because MDBList's cached data doesn't include it
+ * (Jellyfin Web's WebUiInjector also reads it from the item). Without the type, every item
+ * was linked as a movie, so TMDb, Trakt and Metacritic links for shows, seasons and episodes
+ * opened a different title or a "not found" page.
+ *
+ * Season and episode links need the show's IDs. MDBList caches the show's IDs for seasons and
+ * episodes; a season's or episode's own provider IDs are not the show's, so they are not used.
+ *
+ * @param {Object|null} item - Jellyfin item (Type, IndexNumber, ParentIndexNumber, ProviderIds), or null if unknown
+ * @param {Object} [cachedIds] - IDs from MDBList's cache: { imdb, tmdb }
+ * @returns {{ ids: { imdb: string|null, tmdb: (string|number|null) }, contentType: string, seasonNumber: (number|null), episodeNumber: (number|null) }}
+ */
+export function buildLinkContext(item, cachedIds = {}) {
+    const present = (v) => (v === undefined || v === null || v === '' ? null : v);
+    const type = item && item.Type ? String(item.Type) : '';
+
+    let contentType = 'movie';
+    if (type === 'Series') contentType = 'show';
+    else if (type === 'Season') contentType = 'season';
+    else if (type === 'Episode') contentType = 'episode';
+
+    const isPartOfShow = contentType === 'season' || contentType === 'episode';
+    const ownIds = (!isPartOfShow && item && item.ProviderIds) || {};
+    const cached = cachedIds || {};
+
+    let seasonNumber = null;
+    if (contentType === 'episode') seasonNumber = present(item.ParentIndexNumber);
+    else if (contentType === 'season') seasonNumber = present(item.IndexNumber);
+
+    return {
+        ids: {
+            imdb: present(cached.imdb) || present(ownIds.Imdb) || present(ownIds.imdb),
+            tmdb: present(cached.tmdb) || present(ownIds.Tmdb) || present(ownIds.tmdb)
+        },
+        contentType,
+        seasonNumber,
+        episodeNumber: contentType === 'episode' ? present(item.IndexNumber) : null
+    };
+}
+
+/**
  * Resolves an external provider page URL for a given rating item and metadata context.
  * Faithfully mirrors the URL resolver implementation in Jellyfin Web Client WebUiInjector.
  *
@@ -604,11 +647,12 @@ export function buildProviderHref(source, rating, context = {}) {
         const tmdbId = ids.tmdb || ids.Tmdb || context?.tmdbId || null;
 
         // Extract raw URL string from rating item
-        const rawUrl = rating ? (rating.url || rating.Url) : null;
+        const rawUrl = rating ? rating.url || rating.Url : null;
         const normalizedUrl = normalizeLeadingSlash(rawUrl);
 
         // Content type formatting helpers
         const contentType = String(context?.contentType || '').toLowerCase();
+        const isTvContent = ['show', 'series', 'season', 'episode'].indexOf(contentType) !== -1;
         const seasonNumber = context?.seasonNumber;
         const episodeNumber = context?.episodeNumber;
 
@@ -664,7 +708,7 @@ export function buildProviderHref(source, rating, context = {}) {
                     return `https://www.themoviedb.org/tv/${String(tmdbId).trim()}/season/${String(seasonNumber).trim()}`;
                 }
                 // Series vs Movie link resolution
-                const kind = (contentType === 'show' || contentType === 'series') ? 'tv' : 'movie';
+                const kind = contentType === 'show' || contentType === 'series' ? 'tv' : 'movie';
                 return `https://www.themoviedb.org/${kind}/${String(tmdbId).trim()}`;
             }
             return null;
@@ -690,7 +734,7 @@ export function buildProviderHref(source, rating, context = {}) {
                 if (contentType === 'season' && seasonNumber != null) {
                     return `https://trakt.tv/shows/${cleanImdb}/seasons/${String(seasonNumber).trim()}`;
                 }
-                const kind = (contentType === 'show' || contentType === 'series') ? 'shows' : 'movies';
+                const kind = contentType === 'show' || contentType === 'series' ? 'shows' : 'movies';
                 return `https://trakt.tv/${kind}/${cleanImdb}`;
             }
             return null;
@@ -719,8 +763,8 @@ export function buildProviderHref(source, rating, context = {}) {
             if (normalizedUrl.indexOf('/movie/') === 0 || normalizedUrl.indexOf('/tv/') === 0) {
                 return `https://www.metacritic.com${normalizedUrl}`;
             }
-            // Infer route prefix from media content type
-            const prefix = (contentType === 'show' || contentType === 'series') ? '/tv' : '/movie';
+            // Infer route prefix from media content type (seasons and episodes also live under /tv/)
+            const prefix = isTvContent ? '/tv' : '/movie';
             return `https://www.metacritic.com${prefix}${normalizedUrl}`;
         }
 
@@ -781,14 +825,20 @@ export function buildProviderHref(source, rating, context = {}) {
         // --------------------------------------------------------------------
         // 12. WhatsOn French Providers (SensCritique, AlloCine, BetaSeries)
         // --------------------------------------------------------------------
-        if (canonical === 'senscritique' || canonical === 'allocine_critics' || canonical === 'allocine_users' || canonical === 'betaseries') {
+        if (
+            canonical === 'senscritique' ||
+            canonical === 'allocine_critics' ||
+            canonical === 'allocine_users' ||
+            canonical === 'betaseries'
+        ) {
             if (!rawUrl) return null;
             const s = String(rawUrl).trim();
             if (!s) return null;
             if (s.indexOf('http://') === 0 || s.indexOf('https://') === 0) return s;
             const cleanPath = s.replace(/^\/+/, '');
             if (canonical === 'senscritique') return `https://www.senscritique.com/${cleanPath}`;
-            if (canonical === 'allocine_critics' || canonical === 'allocine_users') return `https://www.allocine.fr/${cleanPath}`;
+            if (canonical === 'allocine_critics' || canonical === 'allocine_users')
+                return `https://www.allocine.fr/${cleanPath}`;
             if (canonical === 'betaseries') return `https://www.betaseries.com/${cleanPath}`;
             return null;
         }
@@ -815,8 +865,11 @@ export function buildProviderHref(source, rating, context = {}) {
                 if (s.indexOf('http://') === 0 || s.indexOf('https://') === 0) return s;
                 if (s.indexOf('/') === 0) return `https://mdblist.com${s}`;
             }
+            // mdblist.com has /movie/<IMDb id> and /show/<IMDb id> (both redirect to the title's page);
+            // /item/ is not a page. Seasons and episodes link to their show (the IDs are the show's).
             if (imdbId) {
-                return `https://mdblist.com/item/${String(imdbId).trim()}`;
+                const kind = isTvContent ? 'show' : 'movie';
+                return `https://mdblist.com/${kind}/${String(imdbId).trim()}`;
             }
             return null;
         }

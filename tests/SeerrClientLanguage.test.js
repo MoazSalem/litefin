@@ -124,13 +124,20 @@ test('SeerrClient endpoints use localized routes and partition caches by languag
         await client.search('Batman', 1);
         assert.equal(recordedPaths[recordedPaths.length - 1], '/Litefin/Seerr/Search?query=Batman&page=1&language=de');
 
-        // Test discoverMovies localization
+        // discoverMovies/discoverTv must NOT carry the UI language: Seerr reads `language` on
+        // /discover/movies|tv as the TMDB original-language filter ("de" would hide every
+        // non-German title, "en-US" matched nothing). Only an explicit filter is forwarded.
         await client.discoverMovies(1, { genre: '28' });
-        assert.equal(recordedPaths[recordedPaths.length - 1], '/Litefin/Seerr/Discover/Movies?page=1&genre=28&language=de');
+        assert.equal(recordedPaths[recordedPaths.length - 1], '/Litefin/Seerr/Discover/Movies?page=1&genre=28');
 
-        // Test discoverTv localization
         await client.discoverTv(1, { network: '213' });
-        assert.equal(recordedPaths[recordedPaths.length - 1], '/Litefin/Seerr/Discover/Tv?page=1&network=213&language=de');
+        assert.equal(recordedPaths[recordedPaths.length - 1], '/Litefin/Seerr/Discover/Tv?page=1&network=213');
+
+        await client.discoverMovies(1, { genre: '28', language: 'ja|ko' });
+        assert.equal(
+            recordedPaths[recordedPaths.length - 1],
+            '/Litefin/Seerr/Discover/Movies?page=1&genre=28&language=ja%7Cko'
+        );
 
         // Verify cache keys differ when language changes
         const lang1 = client._getPreferredLanguage();
@@ -141,5 +148,51 @@ test('SeerrClient endpoints use localized routes and partition caches by languag
     } finally {
         api.get = origGet;
         i18n.currentLang = 'en-us';
+        storage.removeItem('pref:seerrUseAppLanguage');
+    }
+});
+
+test('SeerrClient respects pref:seerrUseAppLanguage opt-out toggle', async () => {
+    const client = new SeerrClient();
+    i18n.currentLang = 'de';
+    storage.setItem('pref:seerrUseAppLanguage', 'false');
+
+    const recordedPaths = [];
+    const origGet = api.get;
+    api.get = async (path) => {
+        recordedPaths.push(path);
+        return { results: [], page: 1, totalPages: 1 };
+    };
+
+    try {
+        // _getPreferredLanguage should return null when opted out
+        assert.equal(client._getPreferredLanguage(), null);
+
+        // _withLanguage should append ignoreAppLanguage=true instead of language=de
+        assert.equal(client._withLanguage('/Discover/Trending'), '/Discover/Trending?ignoreAppLanguage=true');
+        assert.equal(
+            client._withLanguage('/Search?query=Dark&page=1'),
+            '/Search?query=Dark&page=1&ignoreAppLanguage=true'
+        );
+
+        // Explicit language override should still be honored if passed directly
+        assert.equal(client._withLanguage('/Discover/Movies', 'fr'), '/Discover/Movies?language=fr');
+
+        // Verify actual client calls emit ignoreAppLanguage=true and not language=de
+        await client.discoverTrending();
+        assert.equal(
+            recordedPaths[recordedPaths.length - 1],
+            '/Litefin/Seerr/Discover/Trending?ignoreAppLanguage=true'
+        );
+
+        await client.search('Dark', 1);
+        assert.equal(
+            recordedPaths[recordedPaths.length - 1],
+            '/Litefin/Seerr/Search?query=Dark&page=1&ignoreAppLanguage=true'
+        );
+    } finally {
+        api.get = origGet;
+        i18n.currentLang = 'en-us';
+        storage.removeItem('pref:seerrUseAppLanguage');
     }
 });

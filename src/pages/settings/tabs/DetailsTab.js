@@ -12,6 +12,7 @@
 
 import { i18n } from '../../../utils/i18n.js';
 import { storage } from '../../../utils/StorageService.js';
+import { seerr } from '../../../api/seerrClient.js';
 import { pluginManager } from '../../../plugins/PluginManager.js';
 import { watchProviderRegion, watchProviderRegionName } from '../../../utils/WatchProviders.js';
 import { logger } from '../../../utils/Logger.js';
@@ -248,6 +249,7 @@ export class DetailsTab {
                 <h3 class="setting-section-title" data-i18n="Seerr">${i18n.t('Seerr') || 'Seerr'}</h3>
                 <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="SeerrRecommendations">${i18n.t('SeerrRecommendations') || 'Seerr Recommendations'}</span><span class="setting-description" data-i18n="SeerrRecommendationsDescription">${i18n.t('SeerrRecommendationsDescription') || 'Show recommendations from Seerr on details pages.'}</span></div><div class="setting-control"><button class="toggle-switch ${storage.getItem('pref:SeerrRecommendations') !== 'false' ? 'active' : ''}" id="toggle-show-seerr-recommendations" data-storage="pref:SeerrRecommendations" data-default="true" tabindex="0" role="switch"></button></div></div>
                 <div class="setting-item"><div class="setting-label"><span class="setting-name">${i18n.t('WatchProvidersRegion')}</span><span class="setting-description">${i18n.t('WatchProvidersRegionDescription')}</span></div><div class="setting-control">${this._drop('watch-provider-region-select', [{ value: wpRegion, label: watchProviderRegionName(wpRegion, i18n.currentLang) }], wpRegion)}</div></div>
+                <div class="setting-item" id="seerr-language-setting"><div class="setting-label"><span class="setting-name" data-i18n="SeerrUseAppLanguage">${i18n.t('SeerrUseAppLanguage') || 'Localize Seerr with App Language'}</span><span class="setting-description" data-i18n="SeerrUseAppLanguageDescription">${i18n.t('SeerrUseAppLanguageDescription') || "Request Seerr discovery, search, and details metadata in Litefin's display language. Turn off to use your Seerr settings instead."}</span></div><div class="setting-control"><button class="toggle-switch ${storage.getItem('pref:seerrUseAppLanguage') !== 'false' ? 'active' : ''}" id="toggle-seerr-use-app-language" data-storage="pref:seerrUseAppLanguage" data-default="true" tabindex="0" role="switch"></button></div></div>
             </div>
         `;
     }
@@ -274,6 +276,11 @@ export class DetailsTab {
                 storage.flush();
                 btn.classList.toggle('active', nextVal);
                 log.info(`Details storage setting changed: ${storageKey} = ${nextVal}`);
+
+                // Invalidate Seerr & Discover caches so the new language preference applies immediately
+                if (storageKey === 'pref:seerrUseAppLanguage') {
+                    seerr.clearResponseCache();
+                }
             });
         });
     }

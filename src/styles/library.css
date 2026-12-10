@@ -526,19 +526,13 @@ html[data-layout-tier="ultra-legacy"] .alpha-btn::before {
    ========================================================================== */
 
 .library-grid {
-    /* 
-     * =========================================================================
-     * DYNAMIC FLEX GRID BASE STRETCH
-     * =========================================================================
-     * Set default width to 100% to stretch across available viewport area.
-     * This avoids shrink-wrapping around a small number of items (which would 
-     * center them), while keeping the entire grid container aligned and scalable.
-     * =========================================================================
-     */
     width: 100%;
     /* Flexbox wrap lets us control card width per view mode */
+    display: -webkit-flex;
     display: flex;
+    -webkit-flex-wrap: wrap;
     flex-wrap: wrap;
+    -webkit-align-content: flex-start;
     align-content: flex-start;
     /*
      * NOTE: gap is NOT used here — Tizen 4 (Chrome 56) doesn't support flex gap.
@@ -568,11 +562,27 @@ html[data-layout-tier="ultra-legacy"] .alpha-btn::before {
     position: absolute;
     left: 0;
     width: 100%;
+    display: -webkit-flex;
     display: flex;
+    -webkit-flex-direction: row;
     flex-direction: row;
+    -webkit-flex-wrap: nowrap;
     flex-wrap: nowrap;
+    -webkit-align-items: flex-start;
     align-items: flex-start;
     box-sizing: border-box;
+}
+
+/* Ultra-Legacy (Chrome < 47 / Tizen 2.x): inline-block row fallback */
+html[data-layout-tier="ultra-legacy"] .virtual-grid-row {
+    display: block !important;
+    white-space: nowrap !important;
+}
+
+html[data-layout-tier="ultra-legacy"] .virtual-grid-row .media-card {
+    display: inline-block !important;
+    vertical-align: top !important;
+    white-space: normal !important;
 }
 /* ── View mode: Poster (default) ─────────────────────────────────── */
 /* Standard 2:3 portrait card. Each card fixes at 320px — exactly 5 per 1080p row. 
@@ -613,9 +623,34 @@ html[data-layout-tier="ultra-legacy"] .alpha-btn::before {
     padding: 16px 12px 0 12px; /* Increased padding for breathable metadata */
 }
 
+/* TV: keep every grid card on its own layer. Without it the whole grid is one big
+   layer that Tizen re-rasterizes (re-decoding the card images) for every row that
+   scrolls into view, and the main thread waits ~20 ms per frame for that raster.
+   The grid is virtualized, so only the rendered cards get a layer.
+   Only on ~2021+ engines (Chromium 85+), like the Home row cards (home.css). */
+@supports (content-visibility: hidden) {
+    html[data-device-type="tv"] .library-grid .media-card {
+        will-change: transform;
+    }
+}
+
 /* Ensure images and fallbacks use the larger 'LG' radius for a modern feel */
 .library-grid .media-card .card-image {
+    position: relative;
+    width: 100%;
+    height: 0;
+    padding-bottom: 150%;
+    overflow: hidden;
     border-radius: var(--jf-border-radius-lg);
+}
+
+.library-grid .media-card .card-image img {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
 }
 
 /* Modern Layouts: 24px Rounded Corners for Library Grids */
@@ -1118,6 +1153,7 @@ html[data-layout-media-rows="modern-posters"] .library-grid.view-list .media-car
      * Card + margin-right will sum exactly to 100% / columns.
      * Fully qualified fallback parameters keep layout intact on legacy WebKit.
      */
+    width: -webkit-calc((100% / var(--grid-columns, 5)) - var(--grid-card-margin, 20px)) !important;
     width: calc((100% / var(--grid-columns, 5)) - var(--grid-card-margin, 20px)) !important;
     min-width: 0 !important; /* Overrides static banner min-width */
     margin-right: var(--grid-card-margin, 20px) !important;
@@ -1152,12 +1188,14 @@ html[data-layout-media-rows="modern-posters"] .library-grid.view-list .media-car
 html[data-layout-tier="legacy"] .library-grid .media-card,
 html[data-layout-tier="ultra-legacy"] .library-grid .media-card {
     /* (100% - 4 gaps * 30px) / 5 ≈ calc(20% - 24px) — perfectly hits 5 items per row */
+    width: -webkit-calc(20% - 24px);
     width: calc(20% - 24px);
 }
 
 html[data-layout-tier="legacy"] .library-grid.view-thumb .media-card,
 html[data-layout-tier="ultra-legacy"] .library-grid.view-thumb .media-card {
     /* 5 thumb cards per row on legacy devices */
+    width: -webkit-calc(20% - 16px);
     width: calc(20% - 16px);
 }
 
@@ -1332,6 +1370,11 @@ html[data-alpha-picker-position="right"] .alpha-btn.active {
     background: rgba(255, 255, 255, 0.12) !important;
     transform: scale(1.18) !important;
     -webkit-transform: scale(1.18) !important;
+}
+
+/* Letter changes that follow the grid scroll are instant (LibraryPage._updateAlphaPickerActiveLetter) */
+#alpha-picker.alpha-picker--instant .alpha-btn {
+    transition: none !important;
 }
 
 html[data-alpha-picker-position="right"] .alpha-btn:focus,

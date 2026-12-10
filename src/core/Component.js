@@ -214,7 +214,12 @@ class Component {
      * @param {Function} handler - Event handler
      */
     on(event, handler) {
-        const unsubscribe = eventBus.on(event, handler);
+        // While the component is suspended (kept alive off screen) its handlers stay quiet
+        const guarded = (...args) => {
+            if (this._suspended) return undefined;
+            return handler(...args);
+        };
+        const unsubscribe = eventBus.on(event, guarded);
         this._subscriptions.push(unsubscribe);
         return unsubscribe;
     }

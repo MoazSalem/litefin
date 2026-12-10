@@ -21,6 +21,7 @@ import { logger } from '../../../utils/Logger.js';
 import { eventBus } from '../../../core/EventBus.js';
 import { api } from '../../../api/index.js';
 import { i18n } from '../../../utils/i18n.js';
+import { toast } from '../../../ui/Toast.js';
 
 const log = logger.create('DebugTab');
 
@@ -121,7 +122,16 @@ export class DebugTab {
                         <span class="setting-name" data-i18n="OverlayWidth">${i18n.t('OverlayWidth')}</span>
                         <span class="setting-description" data-i18n="OverlayWidthDescription">${i18n.t('OverlayWidthDescription')}</span>
                     </div>
-                    <div class="setting-control">${this._renderDropdown('debug-width-select', [{ value: 'small', label: i18n.t('Small') }, { value: 'medium', label: i18n.t('Medium') }, { value: 'large', label: i18n.t('Large') }, { value: 'full', label: i18n.t('FullScreen') }], debugOverlay.Width || 'small')}</div>
+                    <div class="setting-control">${this._renderDropdown(
+                        'debug-width-select',
+                        [
+                            { value: 'small', label: i18n.t('Small') },
+                            { value: 'medium', label: i18n.t('Medium') },
+                            { value: 'large', label: i18n.t('Large') },
+                            { value: 'full', label: i18n.t('FullScreen') }
+                        ],
+                        debugOverlay.Width || 'small'
+                    )}</div>
                 </div>
 
                 <!-- Debug Overlay Height Dimension -->
@@ -130,7 +140,16 @@ export class DebugTab {
                         <span class="setting-name" data-i18n="OverlayHeight">${i18n.t('OverlayHeight')}</span>
                         <span class="setting-description" data-i18n="OverlayHeightDescription">${i18n.t('OverlayHeightDescription')}</span>
                     </div>
-                    <div class="setting-control">${this._renderDropdown('debug-height-select', [{ value: 'small', label: i18n.t('Small') }, { value: 'medium', label: i18n.t('Medium') }, { value: 'large', label: i18n.t('Large') }, { value: 'full', label: i18n.t('FullScreen') }], debugOverlay.Height || 'small')}</div>
+                    <div class="setting-control">${this._renderDropdown(
+                        'debug-height-select',
+                        [
+                            { value: 'small', label: i18n.t('Small') },
+                            { value: 'medium', label: i18n.t('Medium') },
+                            { value: 'large', label: i18n.t('Large') },
+                            { value: 'full', label: i18n.t('FullScreen') }
+                        ],
+                        debugOverlay.Height || 'small'
+                    )}</div>
                 </div>
 
                 <!-- Debug Overlay Screen Position Anchor -->
@@ -139,7 +158,16 @@ export class DebugTab {
                         <span class="setting-name" data-i18n="OverlayPosition">${i18n.t('OverlayPosition')}</span>
                         <span class="setting-description" data-i18n="OverlayPositionDescription">${i18n.t('OverlayPositionDescription')}</span>
                     </div>
-                    <div class="setting-control">${this._renderDropdown('debug-position-select', [{ value: 'top-left', label: i18n.t('TopLeft') }, { value: 'top-right', label: i18n.t('TopRight') }, { value: 'bottom-left', label: i18n.t('BottomLeft') }, { value: 'bottom-right', label: i18n.t('BottomRight') }], debugOverlay.Position || 'bottom-right')}</div>
+                    <div class="setting-control">${this._renderDropdown(
+                        'debug-position-select',
+                        [
+                            { value: 'top-left', label: i18n.t('TopLeft') },
+                            { value: 'top-right', label: i18n.t('TopRight') },
+                            { value: 'bottom-left', label: i18n.t('BottomLeft') },
+                            { value: 'bottom-right', label: i18n.t('BottomRight') }
+                        ],
+                        debugOverlay.Position || 'bottom-right'
+                    )}</div>
                 </div>
 
                 <!-- Performance Diagnostics Section -->
@@ -160,10 +188,14 @@ export class DebugTab {
                         <span class="setting-name" data-i18n="PerformanceOverlayMode">${i18n.t('PerformanceOverlayMode') || 'HUD Display Mode'}</span>
                         <span class="setting-description" data-i18n="PerformanceOverlayModeDescription">${i18n.t('PerformanceOverlayModeDescription') || 'Choose between an expanded telemetry panel with performance graphs or an unobtrusive compact status pill.'}</span>
                     </div>
-                    <div class="setting-control">${this._renderDropdown('debug-perf-mode-select', [
-                        { value: 'full', label: i18n.t('ModeFull') || 'Full Telemetry Panel' },
-                        { value: 'compact', label: i18n.t('ModeCompact') || 'Compact Status Pill' }
-                    ], perfMode)}</div>
+                    <div class="setting-control">${this._renderDropdown(
+                        'debug-perf-mode-select',
+                        [
+                            { value: 'full', label: i18n.t('ModeFull') || 'Full Telemetry Panel' },
+                            { value: 'compact', label: i18n.t('ModeCompact') || 'Compact Status Pill' }
+                        ],
+                        perfMode
+                    )}</div>
                 </div>
 
                 <!-- Performance HUD Screen Position Anchor -->
@@ -172,12 +204,16 @@ export class DebugTab {
                         <span class="setting-name" data-i18n="PerformanceOverlayPosition">${i18n.t('PerformanceOverlayPosition') || 'HUD Screen Position'}</span>
                         <span class="setting-description" data-i18n="PerformanceOverlayPositionDescription">${i18n.t('PerformanceOverlayPositionDescription') || 'Default screen anchor for the performance diagnostic HUD.'}</span>
                     </div>
-                    <div class="setting-control">${this._renderDropdown('debug-perf-position-select', [
-                        { value: 'top-right', label: i18n.t('TopRight') || 'Top Right' },
-                        { value: 'top-left', label: i18n.t('TopLeft') || 'Top Left' },
-                        { value: 'bottom-right', label: i18n.t('BottomRight') || 'Bottom Right' },
-                        { value: 'bottom-left', label: i18n.t('BottomLeft') || 'Bottom Left' }
-                    ], perfPosition)}</div>
+                    <div class="setting-control">${this._renderDropdown(
+                        'debug-perf-position-select',
+                        [
+                            { value: 'top-right', label: i18n.t('TopRight') || 'Top Right' },
+                            { value: 'top-left', label: i18n.t('TopLeft') || 'Top Left' },
+                            { value: 'bottom-right', label: i18n.t('BottomRight') || 'Bottom Right' },
+                            { value: 'bottom-left', label: i18n.t('BottomLeft') || 'Bottom Left' }
+                        ],
+                        perfPosition
+                    )}</div>
                 </div>
 
                 <!-- Performance Profiler & Telemetry Collector Master Switch -->
@@ -247,12 +283,17 @@ export class DebugTab {
                         <div class="setting-label"><span class="setting-name" data-i18n="DisableAllFilters">${i18n.t('DisableAllFilters')}</span></div>
                         <div class="setting-control"><button class="btn btn-option" id="btn-disable-all-filters" tabindex="0" style="width: auto; min-width: 100px;" data-i18n="Disable">${i18n.t('Disable')}</button></div>
                     </div>
-                    ${debugOverlay.getKnownModules().map((module) => `
+                    ${debugOverlay
+                        .getKnownModules()
+                        .map(
+                            (module) => `
                         <div class="setting-item compact">
                             <div class="setting-label"><span class="setting-name">${module}</span></div>
                             <div class="setting-control"><button class="toggle-switch module-filter-toggle ${debugOverlay.isModuleEnabled(module) ? 'active' : ''}" data-module="${module}" tabindex="0"></button></div>
                         </div>
-                    `).join('')}
+                    `
+                        )
+                        .join('')}
                 </div>
             </div>
         `;
@@ -384,18 +425,37 @@ export class DebugTab {
         addListener('#btn-upload-logs', 'click', async () => {
             const btn = root.querySelector('#btn-upload-logs');
             if (!btn) return;
+
+            // Transition button into uploading state and disable interaction
             btn.disabled = true;
             btn.textContent = i18n.t('Uploading');
+
             try {
+                // Generate size-bounded log dump fitting within server limit
                 const logs = debugOverlay.getLogDump();
                 if (!logs) throw new Error('No logs to upload');
+
+                // Dispatch telemetry bundle to Jellyfin ClientLog endpoint
                 const filename = `Litefin_Log_${new Date().toISOString().replace(/[:.]/g, '-')}.txt`;
                 await api.uploadClientLog(filename, logs);
+
+                // Indicate successful upload
                 btn.textContent = i18n.t('Success');
             } catch (error) {
+                // Log failure for troubleshooting
                 log.error('Failed to upload logs:', error);
+
+                // Show concise failed indicator on button
                 btn.textContent = i18n.t('Failed');
+
+                // Display detailed feedback toast if server rejected with HTTP 413
+                if (error.status === 413) {
+                    toast.show(i18n.t('UploadLogsTooLarge') || 'Log exceeds the server upload limit (HTTP 413)', 4000, {
+                        type: 'error'
+                    });
+                }
             } finally {
+                // Restore button label and interactive state after delay
                 setTimeout(() => {
                     btn.disabled = false;
                     btn.textContent = i18n.t('Upload');
@@ -409,7 +469,9 @@ export class DebugTab {
             if (!btn) return;
             const removed = storage.clearByPrefix('libThumb:');
             btn.textContent = removed > 0 ? i18n.t('Done') : i18n.t('AlreadyEmpty');
-            setTimeout(() => { btn.textContent = i18n.t('Clear'); }, 2000);
+            setTimeout(() => {
+                btn.textContent = i18n.t('Clear');
+            }, 2000);
             this.updateStorageUsageDisplay(root);
         });
 
@@ -420,7 +482,9 @@ export class DebugTab {
             const removed = storage.clearByPrefix('debug_filter_');
             if (logger._disabledModules) logger._disabledModules.clear();
             btn.textContent = removed > 0 ? i18n.t('Done') : i18n.t('AlreadyEmpty');
-            setTimeout(() => { btn.textContent = i18n.t('Clear'); }, 2000);
+            setTimeout(() => {
+                btn.textContent = i18n.t('Clear');
+            }, 2000);
             this.updateStorageUsageDisplay(root);
         });
 
@@ -434,7 +498,9 @@ export class DebugTab {
             if (logger._disabledModules) logger._disabledModules.clear();
             btn.disabled = false;
             btn.textContent = removed > 0 ? i18n.t('Done') : i18n.t('AlreadyEmpty');
-            setTimeout(() => { btn.textContent = i18n.t('ClearAll'); }, 2500);
+            setTimeout(() => {
+                btn.textContent = i18n.t('ClearAll');
+            }, 2500);
             this.updateStorageUsageDisplay(root);
         });
 

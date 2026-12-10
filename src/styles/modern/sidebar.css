@@ -1314,6 +1314,22 @@ html[data-layout-sidebar="floating-island"] #sidebar-sub-libraries .library-item
     text-overflow: ellipsis !important;
 }
 
+/*
+ * The popover's library buttons are .sidebar-item too, so the rail's tooltip
+ * reveal ("Reveal tooltip with fluid spring scaling on focus / hover") also
+ * matches them. Its #main-sidebar selectors (specificity 1,4,1) outrank the
+ * reset above (1,3,1), and their translate3d(0, -50%, 0) lifted the focused or
+ * hovered library's name by half its height inside its highlight. This rule
+ * (2,3,1) keeps the names in place; only the transform is at stake, the other
+ * properties the reveal sets match the reset.
+ */
+html[data-layout-sidebar="modern-collapsed"] #main-sidebar #sidebar-sub-libraries .library-item .item-text,
+html[data-layout-sidebar="floating-buttons"] #main-sidebar #sidebar-sub-libraries .library-item .item-text,
+html[data-layout-sidebar="floating-island"] #main-sidebar #sidebar-sub-libraries .library-item .item-text {
+    -webkit-transform: none !important;
+    transform: none !important;
+}
+
 /* Active library item in popover */
 html[data-layout-sidebar="modern-collapsed"] #sidebar-sub-libraries .library-item.active,
 html[data-layout-sidebar="floating-buttons"] #sidebar-sub-libraries .library-item.active,
@@ -1863,14 +1879,19 @@ html[data-layout-sidebar="floating-island"] body.sidebar-mode-hidden .sidebar:no
 html[data-layout-sidebar="modern-collapsed"] body.sidebar-mode-hidden .sidebar-hover-trigger:hover + .sidebar:not(.expanded),
 html[data-layout-sidebar="modern-collapsed"] body.sidebar-mode-hidden .sidebar:hover:not(.expanded),
 html[data-layout-sidebar="modern-collapsed"] body.sidebar-mode-hidden .sidebar.has-focus,
-html[data-layout-sidebar="modern-collapsed"] body.sidebar-mode-hidden .sidebar:focus-within,
 html[data-layout-sidebar="floating-buttons"] body.sidebar-mode-hidden .sidebar-hover-trigger:hover + .sidebar:not(.expanded),
 html[data-layout-sidebar="floating-buttons"] body.sidebar-mode-hidden .sidebar:hover:not(.expanded),
 html[data-layout-sidebar="floating-buttons"] body.sidebar-mode-hidden .sidebar.has-focus,
-html[data-layout-sidebar="floating-buttons"] body.sidebar-mode-hidden .sidebar:focus-within,
 html[data-layout-sidebar="floating-island"] body.sidebar-mode-hidden .sidebar-hover-trigger:hover + .sidebar:not(.expanded),
 html[data-layout-sidebar="floating-island"] body.sidebar-mode-hidden .sidebar:hover:not(.expanded),
-html[data-layout-sidebar="floating-island"] body.sidebar-mode-hidden .sidebar.has-focus,
+html[data-layout-sidebar="floating-island"] body.sidebar-mode-hidden .sidebar.has-focus {
+    -webkit-transform: translate3d(-250px, 0, 0) !important;
+    transform: translate3d(-250px, 0, 0) !important;
+}
+
+/* Isolate :focus-within so Chromium < 63 doesn't drop the entire rule block above */
+html[data-layout-sidebar="modern-collapsed"] body.sidebar-mode-hidden .sidebar:focus-within,
+html[data-layout-sidebar="floating-buttons"] body.sidebar-mode-hidden .sidebar:focus-within,
 html[data-layout-sidebar="floating-island"] body.sidebar-mode-hidden .sidebar:focus-within {
     -webkit-transform: translate3d(-250px, 0, 0) !important;
     transform: translate3d(-250px, 0, 0) !important;
@@ -1888,14 +1909,19 @@ html[dir="rtl"][data-layout-sidebar="floating-island"] body.sidebar-mode-hidden 
 html[dir="rtl"][data-layout-sidebar="modern-collapsed"] body.sidebar-mode-hidden .sidebar-hover-trigger:hover + .sidebar:not(.expanded),
 html[dir="rtl"][data-layout-sidebar="modern-collapsed"] body.sidebar-mode-hidden .sidebar:hover:not(.expanded),
 html[dir="rtl"][data-layout-sidebar="modern-collapsed"] body.sidebar-mode-hidden .sidebar.has-focus,
-html[dir="rtl"][data-layout-sidebar="modern-collapsed"] body.sidebar-mode-hidden .sidebar:focus-within,
 html[dir="rtl"][data-layout-sidebar="floating-buttons"] body.sidebar-mode-hidden .sidebar-hover-trigger:hover + .sidebar:not(.expanded),
 html[dir="rtl"][data-layout-sidebar="floating-buttons"] body.sidebar-mode-hidden .sidebar:hover:not(.expanded),
 html[dir="rtl"][data-layout-sidebar="floating-buttons"] body.sidebar-mode-hidden .sidebar.has-focus,
-html[dir="rtl"][data-layout-sidebar="floating-buttons"] body.sidebar-mode-hidden .sidebar:focus-within,
 html[dir="rtl"][data-layout-sidebar="floating-island"] body.sidebar-mode-hidden .sidebar-hover-trigger:hover + .sidebar:not(.expanded),
 html[dir="rtl"][data-layout-sidebar="floating-island"] body.sidebar-mode-hidden .sidebar:hover:not(.expanded),
-html[dir="rtl"][data-layout-sidebar="floating-island"] body.sidebar-mode-hidden .sidebar.has-focus,
+html[dir="rtl"][data-layout-sidebar="floating-island"] body.sidebar-mode-hidden .sidebar.has-focus {
+    -webkit-transform: translate3d(250px, 0, 0) !important;
+    transform: translate3d(250px, 0, 0) !important;
+}
+
+/* Isolate RTL :focus-within so Chromium < 63 doesn't drop the entire rule block above */
+html[dir="rtl"][data-layout-sidebar="modern-collapsed"] body.sidebar-mode-hidden .sidebar:focus-within,
+html[dir="rtl"][data-layout-sidebar="floating-buttons"] body.sidebar-mode-hidden .sidebar:focus-within,
 html[dir="rtl"][data-layout-sidebar="floating-island"] body.sidebar-mode-hidden .sidebar:focus-within {
     -webkit-transform: translate3d(250px, 0, 0) !important;
     transform: translate3d(250px, 0, 0) !important;

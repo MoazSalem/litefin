@@ -77,6 +77,7 @@ export function getSettingsDropdownMap() {
         'audio-fallback-lang-3-select': { key: 'pref:audioLangFallback3', type: 'local' },
         'subtitle-lang-select': { key: 'pref:subtitleLang', type: 'local' },
         'skip-forward-select': { key: 'skipForwardLength', type: 'player' },
+        'remember-playback-speed-select': { key: 'rememberPlaybackSpeed', type: 'player' },
         'skip-back-select': { key: 'skipBackLength', type: 'player' },
         'resume-rewind-select': { key: 'resumeRewindLength', type: 'player' },
 
@@ -85,6 +86,8 @@ export function getSettingsDropdownMap() {
         'subtitle-burn-in-select': { key: 'subtitleBurnIn', type: 'player' },
         'pgs-playback-mode-select': { key: 'pgsPlaybackMode', type: 'player' },
         'subtitle-size-select': { key: 'subtitleSize', type: 'player' },
+        // Secondary subtitle text size preset (independent from primary size)
+        'secondary-subtitle-size-select': { key: 'secondarySubtitleSize', type: 'player' },
         'subtitle-weight-select': { key: 'subtitleWeight', type: 'player' },
         'subtitle-font-select': { key: 'subtitleFont', type: 'player' },
         'subtitle-font-ass-select': { key: 'subtitleFontAss', type: 'player' },
@@ -196,6 +199,7 @@ export function getSettingsDropdownMap() {
         'show-dates-select': { key: 'pref:showDates', type: 'local' },
         'rich-metadata-select': { key: 'pref:richMetadataStyle', type: 'local' },
         'library-page-size-select': { key: 'pref:libraryPageSize', type: 'local', triggerEvent: true },
+        'library-fast-scroll-select': { key: 'pref:libraryFastScrollMs', type: 'local' },
         'play-queue-episode-limit-select': { type: 'player', key: 'playQueueEpisodeLimit' },
 
         // Hero Carousel Banner Styling
@@ -206,6 +210,7 @@ export function getSettingsDropdownMap() {
         'hero-carousel-indicator-style-select': { key: 'pref:heroCarouselIndicatorStyle', type: 'local' },
         'hero-image-quality-select': { key: 'pref:heroImageQuality', type: 'local' },
         'hero-carousel-interval-select': { key: 'pref:heroCarouselInterval', type: 'local' },
+        'hero-carousel-auto-rotate-select': { key: 'pref:heroCarouselAutoRotate', type: 'local' },
         'hero-carousel-count-select': { key: 'pref:heroCarouselCount', type: 'local' },
         'hero-carousel-vignette-select': { key: 'pref:heroCarouselVignette', type: 'local' },
 
@@ -224,6 +229,8 @@ export function getSettingsDropdownMap() {
         'osd-focus-mode-select': { type: 'player', key: 'osdFocusRestoreMode' },
         'osd-time-display-select': { type: 'player', key: 'osdTimeDisplayMode' },
         'osd-logo-size-select': { type: 'player', key: 'osdLogoSize' },
+        // HDR OSD color override selector
+        'osd-hdr-color-select': { type: 'player', key: 'osdHdrColor' },
         'osd-buttons-location-select': { type: 'player', key: 'osdButtonsLocation' },
         'osd-layout-select': { type: 'player', key: 'osdLayout' },
         'next-up-dialog-style-select': { type: 'player', key: 'nextUpDialogStyle' },

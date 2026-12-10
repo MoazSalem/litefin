@@ -68,7 +68,11 @@ const STORAGE_KEYS = {
 
     // --- Server names map ---
     /** Maps serverUrl -> serverName for displaying friendlier names in saved servers */
-    SERVER_NAMES: 'litefin:serverNames'
+    SERVER_NAMES: 'litefin:serverNames',
+
+    // --- Server info map ---
+    /** Maps serverUrl -> /System/Info/Public payload for optimistic session restores */
+    SERVER_INFO_MAP: 'litefin:serverInfoMap'
 };
 
 /**
@@ -320,6 +324,21 @@ class AuthManager {
         // Arm ApiClient with the saved credentials
         api.setServer(serverUrl);
         api.setAuth(session.accessToken, session.userId);
+
+        // Restore cached server:info synchronously so api.isEmby() / isJF12Plus()
+        // and stream URL builders work immediately during optimistic boot.
+        try {
+            const rawInfoMap = storage.getItem(STORAGE_KEYS.SERVER_INFO_MAP);
+            if (rawInfoMap) {
+                const infoMap = JSON.parse(rawInfoMap);
+                if (infoMap[serverUrl]) {
+                    state.set('server:info', infoMap[serverUrl]);
+                }
+            }
+        } catch (e) {
+            log.warn('Failed to restore cached server:info:', e);
+        }
+
         log.info('API configured with saved credentials');
 
         // =====================================================================
@@ -428,13 +447,22 @@ class AuthManager {
 
                     // Fire getPublicInfo in parallel with getCurrentUser.
                     // We use shorter timeouts on retries to fail-fast and move onto the next try.
+                    // Suppress global api:offline events and nested WOL timeout loops here because
+                    // _blockingRestoreSession owns the boot WOL retry cycle; routing to /offline
+                    // on attempt 1 would flash OfflinePage while the server is still waking up.
                     const currentTimeout = attempt === 1 ? 5000 : 3000;
-                    const userPromise = api.getCurrentUser({ timeout: currentTimeout });
+                    const probeOptions = {
+                        timeout: currentTimeout,
+                        suppressOfflineEvent: true,
+                        _isWolTimeoutRetry: true
+                    };
+                    const userPromise = api.getCurrentUser(probeOptions);
 
                     const serverInfoPromise = api
-                        .getPublicInfo()
+                        .getPublicInfo(probeOptions)
                         .then((info) => {
                             state.set('server:info', info);
+                            this._saveServerInfo(api.serverUrl, info);
                         })
                         .catch((e) => log.warn(`Failed to fetch server info on attempt ${attempt}:`, e));
 
@@ -462,7 +490,9 @@ class AuthManager {
                     const wolMac = storage.getItem('pref:wolMacAddress');
                     if (isUnreachable && enableWol && wolMac && !wolDispatched) {
                         wolDispatched = true;
-                        log.info(`Initial server probe unreachable. Broadcasting Wake-on-LAN magic packet to ${wolMac}...`);
+                        log.info(
+                            `Initial server probe unreachable. Broadcasting Wake-on-LAN magic packet to ${wolMac}...`
+                        );
                         sendWakeOnLan(wolMac, { urgent: true }).catch((err) => {
                             log.warn('Failed to send WOL magic packet:', err);
                         });
@@ -576,6 +606,17 @@ class AuthManager {
             .getCurrentUser({ timeout: 3500 })
             .then((user) => {
                 log.info('Background token validation succeeded:', user?.Name);
+
+                // Refresh server:info in the background so server type/version stays
+                // current and existing installs without cached serverInfoMap self-heal.
+                api.getPublicInfo({ timeout: 3500 })
+                    .then((info) => {
+                        if (info) {
+                            state.set('server:info', info);
+                            this._saveServerInfo(api.serverUrl, info);
+                        }
+                    })
+                    .catch((e) => log.debug('Background server info refresh failed:', e));
 
                 // Commit updated user details to persistent storage
                 this._saveSession({
@@ -746,9 +787,15 @@ class AuthManager {
             try {
                 log.info(`Attempting server connection probe (attempt ${attempt}/${maxAttempts})...`);
 
-                // Short timeout per probe so UI doesn't lock up on dead addresses
+                // Short timeout per probe so UI doesn't lock up on dead addresses.
+                // When WOL is active, suppress api:offline and nested WOL timeout retries so
+                // connectToServer can finish its wake-up loop without redirecting to /offline.
                 const currentTimeout = attempt === 1 ? 5000 : 3000;
-                const info = await api.getPublicInfo({ timeout: currentTimeout });
+                const probeOptions =
+                    enableWol && wolMac
+                        ? { timeout: currentTimeout, suppressOfflineEvent: true, _isWolTimeoutRetry: true }
+                        : { timeout: currentTimeout };
+                const info = await api.getPublicInfo(probeOptions);
 
                 // Connection succeeded — immediately cancel any pending Wake-on-LAN retry cycles
                 cancelWakeOnLan();
@@ -772,6 +819,7 @@ class AuthManager {
                 state.set('server:connected', true);
                 state.set('server:offline', false);
                 state.set('server:info', info);
+                this._saveServerInfo(serverUrl, info);
 
                 eventBus.emit('auth:serverConnected', info);
 
@@ -784,7 +832,9 @@ class AuthManager {
                 // If connection probe failed and WOL is enabled, broadcast Magic Packet now that we know server is asleep
                 if (attempt === 1 && enableWol && wolMac && !wolDispatched) {
                     wolDispatched = true;
-                    log.info(`Initial connection probe failed; server may be asleep. Broadcasting Wake-on-LAN to ${wolMac}...`);
+                    log.info(
+                        `Initial connection probe failed; server may be asleep. Broadcasting Wake-on-LAN to ${wolMac}...`
+                    );
                     sendWakeOnLan(wolMac, { urgent: true }).catch((wolErr) => {
                         log.warn('Failed to send WOL magic packet during connectToServer:', wolErr);
                     });
@@ -1488,6 +1538,20 @@ class AuthManager {
             }));
     }
 
+    /**
+     * Clear all saved servers, stored sessions, and cached server metadata.
+     * Used from the login screen to wipe stale server entries without triggering
+     * an auth:logout navigation event.
+     */
+    clearSavedServers() {
+        log.info('Clearing all saved servers and stored sessions...');
+        storage.setItem(STORAGE_KEYS.SERVER_SESSIONS, JSON.stringify({}));
+        storage.removeItem(STORAGE_KEYS.SERVER_NAMES);
+        storage.removeItem(STORAGE_KEYS.SERVER_INFO_MAP);
+        storage.removeItem(STORAGE_KEYS.ACTIVE_USER);
+        storage.removeItem(STORAGE_KEYS.SERVER_URL);
+    }
+
     // ========================================================================
     // Event Handlers
     // ========================================================================
@@ -1660,6 +1724,27 @@ class AuthManager {
         const map = this._loadAllServerSessions();
         map[serverUrl] = sessions;
         storage.setItem(STORAGE_KEYS.SERVER_SESSIONS, JSON.stringify(map));
+    }
+
+    /**
+     * Persist /System/Info/Public metadata per serverUrl so optimistic session
+     * restores know the server type (Emby vs Jellyfin) and version before any
+     * network requests complete.
+     *
+     * @param {string} serverUrl
+     * @param {Object} info
+     * @private
+     */
+    _saveServerInfo(serverUrl, info) {
+        if (!serverUrl || !info) return;
+        try {
+            const raw = storage.getItem(STORAGE_KEYS.SERVER_INFO_MAP);
+            const map = raw ? JSON.parse(raw) : {};
+            map[serverUrl] = info;
+            storage.setItem(STORAGE_KEYS.SERVER_INFO_MAP, JSON.stringify(map));
+        } catch (e) {
+            log.warn('Failed to persist server:info map:', e);
+        }
     }
 
     /**

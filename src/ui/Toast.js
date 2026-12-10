@@ -231,6 +231,21 @@ class Toast {
                 flex: 1;
                 word-wrap: break-word;
             }
+
+            /* ============================================================ */
+            /* HDR / Dolby Vision Darker White Theme Override               */
+            /* ============================================================ */
+            /* Softens toast text, icon, and border during HDR/DV playback  */
+            /* Uses CSS custom properties so DV can dim deeper than HDR10   */
+            body.hdr-darker-white .toast {
+                color: var(--hdr-dimmed-color, #a9a9a9) !important;
+                border-color: var(--hdr-dimmed-border, rgba(169, 169, 169, 0.18)) !important;
+            }
+
+            body.hdr-darker-white .toast .toast-icon,
+            body.hdr-darker-white .toast .toast-text {
+                color: var(--hdr-dimmed-color, #a9a9a9) !important;
+            }
         `;
         document.head.appendChild(styles);
         log.debug('Styles injected');

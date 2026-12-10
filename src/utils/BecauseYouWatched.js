@@ -115,7 +115,14 @@ export function filterSimilar(items, excludeIds) {
  * @param {{run: Function}} [deps.queue] - Shared serial queue; defaults to running immediately.
  * @returns {(index: number) => Promise<{sourceName: string, items: Array<Object>}|null>}
  */
-export function createBecauseWatchedLoader({ getPlayed, getSimilar, onError, exclude = new Set(), queue, minItems = BYW_MIN_ITEMS }) {
+export function createBecauseWatchedLoader({
+    getPlayed,
+    getSimilar,
+    onError,
+    exclude = new Set(),
+    queue,
+    minItems = BYW_MIN_ITEMS
+}) {
     let sourcesPromise = null;
     let cursor = 0;
     const run = queue ? (fn) => queue.run(fn) : (fn) => fn();

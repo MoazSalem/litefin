@@ -23,18 +23,17 @@ const log = logger.create('LazyLoader');
  * deferred LazyLoader work (image src churn, BlurHash decode, marquee layout
  * measure) may run.
  *
- * TV D-pad key repeats land every ~250-500ms. The previous 220ms settle window
- * fired deferred work in exactly that gap between two presses — telemetry
- * attributed it to `ScrollController.finish (+96-244ms)`. 800ms guarantees a
- * full rapid-scroll burst has drained before the main thread is touched again.
+ * TV D-pad key repeats land every ~200-250ms while holding a direction. A 280ms
+ * quiet window ensures deferred work does not fire mid-scroll during active
+ * navigation bursts, while avoiding noticeable post-scroll poster popping delays.
  */
-const USER_ACTIVITY_QUIET_MS = 800;
+const USER_ACTIVITY_QUIET_MS = 280;
 
 /**
  * Deferred post-scroll settle / pending-element flush delay (ms). Both paths
  * re-arm themselves while the user is still active.
  */
-const POST_SCROLL_SETTLE_MS = 800;
+const POST_SCROLL_SETTLE_MS = 280;
 
 /**
  * IntersectionObserver lookahead cushion (top/bottom 1800px, sides 300px).
@@ -71,6 +70,11 @@ class LazyLoader {
         // or scroll event). Deferred work stays parked while the user is active.
         this._lastInteractionAt = 0;
 
+        // performance.now() until which no image starts loading. A page sets it while
+        // the user scrolls faster than images can be shown (LibraryPage fast scroll)
+        // and loads what is on screen itself afterwards; it expires on its own.
+        this.holdLoadsUntil = 0;
+
         // Track cancellable post-scroll marquee/BlurHash settle work so rapid
         // consecutive key presses never collide with ScrollController.finish.
         this._postScrollSettleTimerId = null;
@@ -96,12 +100,12 @@ class LazyLoader {
 
         // ── Scroll-paused intersection queue ────────────────────────────────
         // Elements crossing the viewport rootMargin while a scroll animation
-        // is active wait here until scroll settles, then drain in small rAF
-        // batches (2 elements per frame).
+        // is active wait here until scroll settles, then drain in bounded rAF
+        // batches (4 elements per frame) for rapid post-scroll appearance.
         this._pendingElements = [];
         this._pendingFlushTimerId = null;
         this._pendingFlushRafId = null;
-        this._maxPendingPerFrame = 2;
+        this._maxPendingPerFrame = 4;
 
         // Coalesced visibility updates for .skeleton-shimmer cards whose view
         // intersections changed mid-scroll or inside the post-scroll settle window.
@@ -295,6 +299,14 @@ class LazyLoader {
                 (entries, observer) => {
                     let markedIntersect = false;
                     entries.forEach((entry) => {
+                        // Fallback check for legacy Chromium engines (e.g. Chromium 56 on Tizen 4)
+                        if (entry.isIntersecting === undefined) {
+                            entry.isIntersecting =
+                                entry.intersectionRatio > 0 ||
+                                (Boolean(entry.intersectionRect) &&
+                                    (entry.intersectionRect.width > 0 || entry.intersectionRect.height > 0));
+                        }
+
                         if (entry.isIntersecting) {
                             const target = entry.target;
                             if (!target || target.isConnected === false) return;
@@ -354,14 +366,22 @@ class LazyLoader {
                 (entries) => {
                     const canApplyNow = this._canRunDeferredWork();
                     entries.forEach((entry) => {
+                        // Fallback check for legacy Chromium engines (e.g. Chromium 56 on Tizen 4)
+                        const isIntersecting =
+                            typeof entry.isIntersecting === 'boolean'
+                                ? entry.isIntersecting
+                                : entry.intersectionRatio > 0 ||
+                                  (Boolean(entry.intersectionRect) &&
+                                      (entry.intersectionRect.width > 0 || entry.intersectionRect.height > 0));
+
                         if (!canApplyNow) {
                             // Defer shimmer layer wakeups/pauses until scrolling and keypress
                             // cooldown settle so finish frames never re-promote 30 shimmers at once.
-                            this._pendingShimmerStates.set(entry.target, entry.isIntersecting);
+                            this._pendingShimmerStates.set(entry.target, isIntersecting);
                             return;
                         }
                         // Use classList directly — no touching other properties
-                        if (entry.isIntersecting) {
+                        if (isIntersecting) {
                             // Back in view: resume shimmer animation
                             entry.target.classList.remove('shimmer-hidden');
                         } else {
@@ -369,7 +389,12 @@ class LazyLoader {
                             entry.target.classList.add('shimmer-hidden');
                         }
                     });
-                    if (!canApplyNow && this._pendingShimmerStates.size > 0 && !this._postScrollSettleTimerId && !this._isScrolling()) {
+                    if (
+                        !canApplyNow &&
+                        this._pendingShimmerStates.size > 0 &&
+                        !this._postScrollSettleTimerId &&
+                        !this._isScrolling()
+                    ) {
                         this._schedulePostScrollSettleWork(POST_SCROLL_SETTLE_MS);
                     }
                 },
@@ -978,6 +1003,7 @@ class LazyLoader {
     }
 
     _loadImage(img) {
+        if (this.holdLoadsUntil && performance.now() < this.holdLoadsUntil) return;
         if (!img || !img.dataset.src || img.classList.contains('loaded')) return;
         // Prevent re-entering while a load is in-flight.
         // The IntersectionObserver may fire before onload completes on
@@ -1208,6 +1234,7 @@ class LazyLoader {
         // ----------------------------------------------------------------
         const grid = currentCard.closest('#library-grid');
         const columns = parseInt(grid?.dataset.gridColumns, 10) || 7;
+        const parentRow = currentCard.closest('.virtual-grid-row');
 
         // Phase 1: current row forward + 1 backward (immediate)
         let nextCard = currentCard.nextElementSibling;
@@ -1237,6 +1264,15 @@ class LazyLoader {
             }
         };
 
+        // Helper to load all unloaded images inside a .virtual-grid-row wrapper
+        const loadVirtualRow = (rowEl) => {
+            if (!rowEl || rowEl.dataset.skeleton === 'true') return;
+            const imgs = rowEl.querySelectorAll('img[data-src]');
+            for (let i = 0; i < imgs.length; i++) {
+                this._loadImage(imgs[i]);
+            }
+        };
+
         // Cancel any pending deferred preload from a previous focus change
         // so stale rAFs don't pile up (e.g. rapid D-pad holding).
         if (this._deferredPreloadFrameId) {
@@ -1244,21 +1280,43 @@ class LazyLoader {
             this._deferredPreloadFrameId = null;
         }
 
+        // Resolve adjacent virtual rows when cards are wrapped in .virtual-grid-row
+        const prevVirtualRow =
+            parentRow &&
+            parentRow.previousElementSibling &&
+            parentRow.previousElementSibling.classList.contains('virtual-grid-row')
+                ? parentRow.previousElementSibling
+                : null;
+        const nextVirtualRow =
+            parentRow &&
+            parentRow.nextElementSibling &&
+            parentRow.nextElementSibling.classList.contains('virtual-grid-row')
+                ? parentRow.nextElementSibling
+                : null;
+
         // Schedule deferred phases (chained: Phase 2 -> Phase 3)
         const schedulePhase3 = () => {
-            if (nextCard) {
+            if (nextVirtualRow || nextCard) {
                 this._deferredPreloadFrameId = requestAnimationFrame(() => {
                     this._deferredPreloadFrameId = null;
-                    loadSiblings(nextCard, columns, false);
+                    if (nextVirtualRow) {
+                        loadVirtualRow(nextVirtualRow);
+                    } else {
+                        loadSiblings(nextCard, columns, false);
+                    }
                 });
             }
         };
 
-        if (prevCard) {
+        if (prevVirtualRow || prevCard) {
             // Phase 2: complete the previous row
             this._deferredPreloadFrameId = requestAnimationFrame(() => {
                 this._deferredPreloadFrameId = null;
-                loadSiblings(prevCard.previousElementSibling, columns - 1, true);
+                if (prevVirtualRow) {
+                    loadVirtualRow(prevVirtualRow);
+                } else if (prevCard) {
+                    loadSiblings(prevCard.previousElementSibling, columns - 1, true);
+                }
                 // Chain: Phase 3 runs after Phase 2
                 schedulePhase3();
             });

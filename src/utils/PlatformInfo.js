@@ -29,11 +29,7 @@ class PlatformInfo {
         // Flag controlling whether dynamic environment checking is performed in getters.
         // True in Node.js test runners; false in real production runtimes for pure O(1) property reads.
         const proc = typeof globalThis !== 'undefined' ? globalThis.process : null;
-        this._dynamicEnvCheckEnabled = Boolean(
-            proc &&
-            proc.versions?.node &&
-            proc.env?.LITEFIN_PRODUCTION !== '1'
-        );
+        this._dynamicEnvCheckEnabled = Boolean(proc && proc.versions?.node && proc.env?.LITEFIN_PRODUCTION !== '1');
 
         // Cached environment fingerprint to detect dynamic mocks in test harnesses
         this._cachedFingerprint = '';
@@ -241,9 +237,7 @@ class PlatformInfo {
         const ua = navigator.userAgent;
 
         // Check if a Chromium engine token is present (standard or modern Tizen format)
-        const chromeMatch =
-            ua.match(/(?:Chrome|Chromium|CriOS)\/(\d+)/i) ||
-            ua.match(/like Gecko\)\s+(\d+)\.\d+/i);
+        const chromeMatch = ua.match(/(?:Chrome|Chromium|CriOS)\/(\d+)/i) || ua.match(/like Gecko\)\s+(\d+)\.\d+/i);
 
         if (chromeMatch) {
             const majorVersion = parseInt(chromeMatch[1], 10);

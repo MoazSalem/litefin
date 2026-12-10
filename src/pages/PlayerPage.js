@@ -246,8 +246,8 @@ class PlayerPage extends Page {
                 <!-- Primary Top Subtitle Overlay (Top-positioned signs and cues) -->
                 <div id="subtitle-top-overlay" class="subtitle-overlay pos-top hidden"></div>
 
-                <!-- Secondary Subtitle Overlay (Top standard default) -->
-                <!-- Positioned via CSS .subtitle-overlay.secondary (top: 10%) -->
+                <!-- Secondary Subtitle Overlay (Top standard default, anchored from bottom) -->
+                <!-- Positioned via CSS .subtitle-overlay.secondary (bottom: 80%) -->
                 <!-- Styles are inherited from primary, only size/position are independent -->
                 <div id="secondary-subtitle-overlay" class="subtitle-overlay secondary pos-top hidden"></div>
 
@@ -504,7 +504,9 @@ class PlayerPage extends Page {
             const lastStopped =
                 state.get(`playback:lastStopped:${this._item.Id}`) ||
                 state.get('playback:lastStoppedMap')?.[this._item.Id] ||
-                (state.get('playback:lastStopped')?.itemId === this._item.Id ? state.get('playback:lastStopped') : null);
+                (state.get('playback:lastStopped')?.itemId === this._item.Id
+                    ? state.get('playback:lastStopped')
+                    : null);
 
             // Reconcile only for standard non-ghost playback sessions within the 15-minute validity window
             if (!this._isGhostMode && lastStopped && Date.now() - lastStopped.timestamp < 900000) {
@@ -1897,7 +1899,8 @@ class PlayerPage extends Page {
                 mediaSourceId: preSelectedMediaSourceId || mediaSource?.Id,
                 audioStreamIndex: savedAudioIndex,
                 subtitleStreamIndex: savedSubtitleIndex,
-                autoPlay: syncPlayManager.wantsAutoPlay()
+                autoPlay: syncPlayManager.wantsAutoPlay(),
+                playbackSpeed: this._getStartSpeed(item)
             };
 
             // ----------------------------------------------------------------
@@ -1929,7 +1932,8 @@ class PlayerPage extends Page {
                         mediaSourceId: mediaSource?.Id,
                         audioStreamIndex: savedAudioIndex,
                         subtitleStreamIndex: savedSubtitleIndex,
-                        autoPlay: syncPlayManager.wantsAutoPlay()
+                        autoPlay: syncPlayManager.wantsAutoPlay(),
+                        playbackSpeed: this._getStartSpeed(item)
                     })) === false;
             } else {
                 /*
@@ -2447,6 +2451,19 @@ class PlayerPage extends Page {
     }
 
     /**
+     * Speed to start an item at: the remembered speed when the setting covers it
+     * and this backend can play it, otherwise 1x. SyncPlay groups always start at 1x.
+     * @param {Object} item - Jellyfin item about to play
+     * @returns {number}
+     */
+    _getStartSpeed(item) {
+        if (syncPlayManager.isEnabled) return 1;
+        const speed = PlayerSettings.getRememberedSpeed(item, api.userId);
+        if (speed !== 1 && this._player?.isPlaybackSpeedSupported?.(speed) === false) return 1;
+        return speed;
+    }
+
+    /**
      * Check if running on Tizen platform
      */
     _isTizen() {
@@ -2553,7 +2570,7 @@ class PlayerPage extends Page {
         this._pauseReportTimer = setInterval(() => {
             if (this._isPaused && this._hasReportedStart && !this._isExiting) {
                 log.info('[Pause Heartbeat] Reporting progress while paused to preserve transcode session');
-                this._reportPlaybackProgress('pause');
+                this._reportPlaybackProgress('pause_heartbeat');
             }
         }, 10000);
     }
@@ -3298,7 +3315,9 @@ class PlayerPage extends Page {
 
                 // Attach configured custom reverse proxy headers if defined
                 const pingHeaders =
-                    typeof customHeaders !== 'undefined' && customHeaders && typeof customHeaders.getHeadersForUrl === 'function'
+                    typeof customHeaders !== 'undefined' &&
+                    customHeaders &&
+                    typeof customHeaders.getHeadersForUrl === 'function'
                         ? customHeaders.getHeadersForUrl(pingUrl, api.serverUrl)
                         : {};
 
@@ -3375,7 +3394,9 @@ class PlayerPage extends Page {
 
                 // Retrieve configured custom proxy headers if present
                 const pingHeaders =
-                    typeof customHeaders !== 'undefined' && customHeaders && typeof customHeaders.getHeadersForUrl === 'function'
+                    typeof customHeaders !== 'undefined' &&
+                    customHeaders &&
+                    typeof customHeaders.getHeadersForUrl === 'function'
                         ? customHeaders.getHeadersForUrl(pingUrl, api.serverUrl)
                         : {};
 
@@ -3390,7 +3411,9 @@ class PlayerPage extends Page {
 
                 // If server is reachable, do not interrupt active playback
                 if (res.ok) {
-                    log.info('[AutoRecovery] Server is reachable despite window.offline event; keeping playback active.');
+                    log.info(
+                        '[AutoRecovery] Server is reachable despite window.offline event; keeping playback active.'
+                    );
                     return;
                 }
             } catch (e) {
@@ -3523,7 +3546,9 @@ class PlayerPage extends Page {
                 const pingUrl = `${api.serverUrl}/System/Ping`;
                 // Attach configured custom reverse proxy headers (e.g. Cloudflare Service Tokens)
                 const pingHeaders =
-                    typeof customHeaders !== 'undefined' && customHeaders && typeof customHeaders.getHeadersForUrl === 'function'
+                    typeof customHeaders !== 'undefined' &&
+                    customHeaders &&
+                    typeof customHeaders.getHeadersForUrl === 'function'
                         ? customHeaders.getHeadersForUrl(pingUrl, api.serverUrl)
                         : {};
                 const response = await fetch(pingUrl, {
@@ -3827,15 +3852,16 @@ class PlayerPage extends Page {
             overlay.innerHTML = `<span class="subtitle-line">${sanitizeSubtitleText(cues[0].text)}</span>`;
         } else {
             overlay.innerHTML = cues
-                .map((c) => `<div class="subtitle-cue"><span class="subtitle-line">${sanitizeSubtitleText(c.text)}</span></div>`)
+                .map(
+                    (c) =>
+                        `<div class="subtitle-cue"><span class="subtitle-line">${sanitizeSubtitleText(c.text)}</span></div>`
+                )
                 .join('');
         }
         overlay.classList.remove('hidden');
 
         // Apply visual appearance styles (color, shadow, outline, opacity) to all rendered spans
-        const styles = isSecondary
-            ? SubtitleStyles.getSecondaryTextStyles(isHdr)
-            : SubtitleStyles.getTextStyles(isHdr);
+        const styles = isSecondary ? SubtitleStyles.getSecondaryTextStyles(isHdr) : SubtitleStyles.getTextStyles(isHdr);
 
         const spans = overlay.querySelectorAll('.subtitle-line');
         spans.forEach((span) => {
@@ -3874,12 +3900,14 @@ class PlayerPage extends Page {
             if (Array.isArray(data.cues) && data.cues.length > 0) {
                 cues = data.cues;
             } else if (data.text && data.text.trim().length > 0) {
-                cues = [{
-                    text: data.text,
-                    position: data.position || 'bottom',
-                    duration: data.duration,
-                    endTicks: data.endTicks
-                }];
+                cues = [
+                    {
+                        text: data.text,
+                        position: data.position || 'bottom',
+                        duration: data.duration,
+                        endTicks: data.endTicks
+                    }
+                ];
             }
         }
 
@@ -3946,12 +3974,14 @@ class PlayerPage extends Page {
                 cues = data.cues;
             } else if (data.text && typeof data.text === 'string' && data.text.trim().length > 0) {
                 // Fallback for direct text payload or legacy cue event
-                cues = [{
-                    text: data.text,
-                    position: data.position || 'top',
-                    duration: data.duration,
-                    endTicks: data.endTicks
-                }];
+                cues = [
+                    {
+                        text: data.text,
+                        position: data.position || 'top',
+                        duration: data.duration,
+                        endTicks: data.endTicks
+                    }
+                ];
             }
         }
 
@@ -4392,7 +4422,7 @@ class PlayerPage extends Page {
         try {
             const mediaSource = this._player.getCurrentMediaSource();
             const playerState = this._getPlayerState(manualPositionTicks);
-            const isPaused = eventName === 'pause';
+            const isPaused = this._isPaused;
 
             const playSessionId = mediaSource?.PlaySessionId || mediaSource?.LiveStreamId;
 
@@ -4406,17 +4436,18 @@ class PlayerPage extends Page {
                     playQueue.stampPlaylistItemId(this._item),
                 ...playerState,
                 IsPaused: isPaused,
-                EventName: eventName
+                EventName: eventName === 'pause_heartbeat' ? 'timeupdate' : eventName
             };
 
             // ================================================================
             // OPTIMIZED PROGRESS PAYLOAD:
             // Only attach NowPlayingQueue on explicit state transitions (e.g. pause,
-            // unpause, track change), NOT on every routine 10-second timeupdate.
-            // This cuts megabytes of unnecessary JSON payload serialization and
-            // prevents bandwidth / connection congestion during active video playback.
+            // unpause, track change), NOT on routine 10-second timeupdate or
+            // pause heartbeat intervals. This cuts megabytes of unnecessary JSON
+            // payload serialization and prevents connection congestion during
+            // playback and extended pauses.
             // ================================================================
-            if (eventName !== 'timeupdate') {
+            if (eventName !== 'timeupdate' && eventName !== 'pause_heartbeat') {
                 info.NowPlayingQueue = this._buildNowPlayingQueue();
                 log.info(`Reporting ${eventName}, IsPaused:`, isPaused);
             }
@@ -4608,7 +4639,11 @@ class PlayerPage extends Page {
             log.warn('Backdrop image failed to load, maintaining solid black loading background');
 
             // Fallback: If native interception failed, attempt JS fetch & Blob URL conversion
-            if (typeof customHeaders !== 'undefined' && customHeaders?.hasCustomHeaders?.() && (img.src === backdropUrl || !img.src.startsWith('blob:'))) {
+            if (
+                typeof customHeaders !== 'undefined' &&
+                customHeaders?.hasCustomHeaders?.() &&
+                (img.src === backdropUrl || !img.src.startsWith('blob:'))
+            ) {
                 customHeaders
                     .resolveImageUrl(backdropUrl, null, { bypassNative: true })
                     .then((blobUrl) => {

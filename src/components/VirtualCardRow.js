@@ -340,7 +340,7 @@ export class VirtualCardRow {
                     const index = parseInt(card.getAttribute('data-virtual-index') || card.dataset.virtualIndex, 10);
                     if (!isNaN(index)) {
                         this.currentIndex = index;
-                        this._updateWindow(this.currentIndex);
+                        this._ensureWindow(this.currentIndex);
                     }
                 }
 
@@ -364,7 +364,7 @@ export class VirtualCardRow {
                 const index = parseInt(card.getAttribute('data-virtual-index') || card.dataset.virtualIndex, 10);
                 if (!isNaN(index)) {
                     this.currentIndex = index;
-                    this._updateWindow(this.currentIndex);
+                    this._ensureWindow(this.currentIndex);
                 }
                 if (isExpanding && typeof handleFocus === 'function') {
                     handleFocus(e.target);
@@ -473,6 +473,13 @@ export class VirtualCardRow {
         }
 
         this.bufferZone = Math.floor(this.visibleCount / 2);
+        // Extra cards rendered on both sides of the sliding window. With this margin
+        // most D-pad hops find their cards already in the DOM, so the window only
+        // shifts every few hops, and that shift runs after the frame that starts the
+        // motion instead of inside the key handler (see _ensureWindow).
+        this._windowPad = Math.max(1, Math.floor(this.bufferZone / 2));
+        this._windowTimer = null;
+        this._windowFrame = null;
 
         // -------------------------------------------------------------
         // Initialize focused index.
@@ -519,8 +526,7 @@ export class VirtualCardRow {
              * In GPU mode, hardware CSS translate3d owns position on .row-items-track.
              * Defaults to 'native' (Smooth) across all targets.
              */
-            const horizontalScrollMode =
-                storage.getItem('pref:horizontalScrollMode') || 'native';
+            const horizontalScrollMode = scrollController.getHorizontalScrollMode();
 
             if (horizontalScrollMode === 'native') {
                 requestAnimationFrame(() => {
@@ -673,7 +679,9 @@ export class VirtualCardRow {
         this._updateWindow(clamped);
 
         const scrollMode = scrollController.getHorizontalScrollMode();
-        if (scrollMode === 'gpu') {
+        if (scrollMode === 'camera') {
+            scrollController.glideTrackTo(this.track, targetScroll);
+        } else if (scrollMode === 'gpu') {
             // GPU mode: transform owns position — same writer ScrollController uses
             const isRtl = document.documentElement.dir === 'rtl';
             const transformValue = isRtl
@@ -684,6 +692,73 @@ export class VirtualCardRow {
         } else {
             // Native mode: animate scrollLeft via the shared smooth scroller
             mouseRowScroller.scrollRowTo(rowItems, targetScroll);
+        }
+    }
+
+    /**
+     * Whether every card that can be on screen around `index` (plus the next card
+     * each way) is already in the DOM.
+     * @param {number} index
+     * @returns {boolean}
+     * @private
+     */
+    _windowCovers(index) {
+        if (this.totalItems <= this.visibleCount) return this.domNodes.size >= this.totalItems;
+        const from = Math.max(0, index - this.bufferZone);
+        const to = Math.min(this.totalItems - 1, index + this.bufferZone + 1);
+        for (let i = from; i <= to; i++) {
+            if (!this.domNodes.has(i)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Key-path window maintenance. Does nothing while the cards around the focus
+     * are rendered; when the NEXT hop would run short, the window shift is queued
+     * for right after the coming frame (so the frame that starts the move stays
+     * light); only a missing target card forces an immediate shift.
+     * @param {number} index
+     * @private
+     */
+    _ensureWindow(index) {
+        if (!this.domNodes.has(index) || !this._windowCovers(index)) {
+            this._cancelScheduledWindow();
+            this._updateWindow(index);
+            return;
+        }
+        if (!this._windowCovers(index - 1) || !this._windowCovers(index + 1)) {
+            this._scheduleWindowUpdate();
+        }
+    }
+
+    /** @private */
+    _scheduleWindowUpdate() {
+        if (this._windowFrame || this._windowTimer) return;
+        const run = () => {
+            this._windowTimer = null;
+            if (this.track && this.track.isConnected) this._updateWindow(this.currentIndex);
+        };
+        if (typeof requestAnimationFrame !== 'function') {
+            this._windowTimer = setTimeout(run, 0);
+            return;
+        }
+        // rAF runs at the start of the next frame; the task after it runs once that
+        // frame (with the new glide) has been handed to the compositor.
+        this._windowFrame = requestAnimationFrame(() => {
+            this._windowFrame = null;
+            this._windowTimer = setTimeout(run, 0);
+        });
+    }
+
+    /** @private */
+    _cancelScheduledWindow() {
+        if (this._windowFrame) {
+            cancelAnimationFrame(this._windowFrame);
+            this._windowFrame = null;
+        }
+        if (this._windowTimer) {
+            clearTimeout(this._windowTimer);
+            this._windowTimer = null;
         }
     }
 
@@ -739,9 +814,13 @@ export class VirtualCardRow {
                         if (!this.isExpanding) {
                             let cardWidth = this.itemWidth;
                             if (cardNode.classList.contains('landscape') && !this.isLandscape) {
-                                const baseW = (this.isModern || this.isExpanded || this.isModernPosters) ? 396 : 400;
+                                const baseW = this.isModern || this.isExpanded || this.isModernPosters ? 396 : 400;
                                 cardWidth = Math.round(baseW * (this.modernMultiplier || this.scale || 1.0));
-                            } else if (cardNode.classList.contains('square') && this.cardType !== 'square' && this.cardType !== 'artist') {
+                            } else if (
+                                cardNode.classList.contains('square') &&
+                                this.cardType !== 'square' &&
+                                this.cardType !== 'artist'
+                            ) {
                                 cardWidth = Math.round(223 * (this.modernMultiplier || this.scale || 1.0));
                             }
                             cardNode.style.width = `${cardWidth}px`;
@@ -758,9 +837,16 @@ export class VirtualCardRow {
                             const cardImage = cardNode.querySelector('.card-image');
                             if (cardImage && (this.isModern || this.isExpanded || this.isModernPosters)) {
                                 let imageHeight;
-                                if (cardNode.classList.contains('landscape') || (this.isLandscape && !cardNode.classList.contains('square'))) {
+                                if (
+                                    cardNode.classList.contains('landscape') ||
+                                    (this.isLandscape && !cardNode.classList.contains('square'))
+                                ) {
                                     imageHeight = Math.round(222.75 * (this.modernMultiplier || this.scale || 1.0));
-                                } else if (cardNode.classList.contains('square') || this.cardType === 'square' || this.cardType === 'artist') {
+                                } else if (
+                                    cardNode.classList.contains('square') ||
+                                    this.cardType === 'square' ||
+                                    this.cardType === 'artist'
+                                ) {
                                     imageHeight = Math.round(223 * (this.modernMultiplier || this.scale || 1.0));
                                 } else {
                                     imageHeight = Math.round(318 * (this.modernMultiplier || this.scale || 1.0));
@@ -808,8 +894,9 @@ export class VirtualCardRow {
             // We maintain a backward buffer behind centerIndex to avoid eviction flicker
             // when navigating left, and a full visibleCount forward buffer ahead of centerIndex
             // so the entire viewport to the right of the focused card is populated and eager-loaded.
-            start = Math.max(0, centerIndex - this.bufferZone);
-            end = Math.min(this.totalItems - 1, centerIndex + this.visibleCount);
+            const pad = this._windowPad || 0;
+            start = Math.max(0, centerIndex - this.bufferZone - pad);
+            end = Math.min(this.totalItems - 1, centerIndex + this.visibleCount + pad);
 
             // Ensure we always render at least visibleCount items if totalItems allows it.
             // Symmetrically expand it to the right (if bounded left) or left (if bounded right).
@@ -830,12 +917,7 @@ export class VirtualCardRow {
         // Avoids re-allocating a Set, walking domNodes, and re-sorting children
         // on every D-pad press that stays inside the current window.
         const prevRange = this._renderedRange;
-        if (
-            prevRange &&
-            prevRange.start === start &&
-            prevRange.end === end &&
-            this.domNodes.size === end - start + 1
-        ) {
+        if (prevRange && prevRange.start === start && prevRange.end === end && this.domNodes.size === end - start + 1) {
             return;
         }
         this._renderedRange = { start, end };
@@ -899,9 +981,13 @@ export class VirtualCardRow {
                     if (!this.isExpanding) {
                         let cardWidth = this.itemWidth;
                         if (cardNode.classList.contains('landscape') && !this.isLandscape) {
-                            const baseW = (this.isModern || this.isExpanded || this.isModernPosters) ? 396 : 400;
+                            const baseW = this.isModern || this.isExpanded || this.isModernPosters ? 396 : 400;
                             cardWidth = Math.round(baseW * (this.modernMultiplier || this.scale || 1.0));
-                        } else if (cardNode.classList.contains('square') && this.cardType !== 'square' && this.cardType !== 'artist') {
+                        } else if (
+                            cardNode.classList.contains('square') &&
+                            this.cardType !== 'square' &&
+                            this.cardType !== 'artist'
+                        ) {
                             cardWidth = Math.round(223 * (this.modernMultiplier || this.scale || 1.0));
                         }
                         cardNode.style.width = `${cardWidth}px`;
@@ -918,9 +1004,16 @@ export class VirtualCardRow {
                         const cardImage = cardNode.querySelector('.card-image');
                         if (cardImage && (this.isModern || this.isExpanded || this.isModernPosters)) {
                             let imageHeight;
-                            if (cardNode.classList.contains('landscape') || (this.isLandscape && !cardNode.classList.contains('square'))) {
+                            if (
+                                cardNode.classList.contains('landscape') ||
+                                (this.isLandscape && !cardNode.classList.contains('square'))
+                            ) {
                                 imageHeight = Math.round(222.75 * (this.modernMultiplier || this.scale || 1.0));
-                            } else if (cardNode.classList.contains('square') || this.cardType === 'square' || this.cardType === 'artist') {
+                            } else if (
+                                cardNode.classList.contains('square') ||
+                                this.cardType === 'square' ||
+                                this.cardType === 'artist'
+                            ) {
                                 imageHeight = Math.round(223 * (this.modernMultiplier || this.scale || 1.0));
                             } else {
                                 imageHeight = Math.round(318 * (this.modernMultiplier || this.scale || 1.0));
@@ -1057,8 +1150,8 @@ export class VirtualCardRow {
         // 1. Update our internal state (for vertical navigation restoration)
         this.currentIndex = nextIndex;
 
-        // 2. Recalculate DOM nodes window to ensure the target is rendered
-        this._updateWindow(this.currentIndex);
+        // 2. Make sure the target is rendered (the window itself shifts lazily)
+        this._ensureWindow(this.currentIndex);
 
         // 3. Return the newly guaranteed DOM node for FocusManager to focus on
         return this.domNodes.get(this.currentIndex);

@@ -162,3 +162,46 @@ html[data-layout-tier="ultra-legacy"] .search-input {
 .search-results .media-row {
     margin-bottom: 32px;
 }
+
+/*
+ * Search Results Grid Sizing:
+ * Use 7 columns with a 240px max-width cap on desktop/TV so posters match
+ * HomePage/LibraryPage density and do not scale into giant cards on large
+ * desktop windows. Landscape grids (episodes) cap at 400px.
+ */
+.search-results .person-grid .media-card {
+    width: -webkit-calc(14.2857% - 24px) !important;
+    width: calc(14.2857% - 24px) !important;
+    max-width: 240px !important;
+}
+
+.search-results .person-grid.landscape-grid .media-card {
+    width: -webkit-calc(25% - 24px) !important;
+    width: calc(25% - 24px) !important;
+    max-width: 400px !important;
+}
+
+/*
+ * Ultra-Legacy Search Results (Tizen 2.x / Chrome < 47):
+ * Fixed 220x330 portrait (2:3) and 380x214 landscape (16:9) cards
+ * avoid calc() and percentage padding-bottom quirks in old WebKit.
+ */
+html[data-layout-tier="ultra-legacy"] .search-results .person-grid .media-card {
+    width: 220px !important;
+    max-width: 220px !important;
+}
+
+html[data-layout-tier="ultra-legacy"] .search-results .person-grid .card-image {
+    height: 330px !important;
+    padding-bottom: 0 !important;
+}
+
+html[data-layout-tier="ultra-legacy"] .search-results .person-grid.landscape-grid .media-card {
+    width: 380px !important;
+    max-width: 380px !important;
+}
+
+html[data-layout-tier="ultra-legacy"] .search-results .person-grid.landscape-grid .card-image {
+    height: 214px !important;
+    padding-bottom: 0 !important;
+}

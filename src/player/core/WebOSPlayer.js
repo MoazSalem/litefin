@@ -471,6 +471,22 @@ export class WebOSPlayer {
         video.style.opacity = '0';
         video.style.visibility = 'hidden';
 
+        /*
+         * ====================================================================
+         * Hardware Video Overlay Transparency
+         * ====================================================================
+         * On LG webOS, hardware decoders (notably AV1 on Alpha 9 series processors
+         * like the C2, and high-bitrate 4K HEVC streams) decode directly onto the
+         * underlying hardware video plane positioned physically beneath the webview.
+         *
+         * The <video> element must maintain an explicitly transparent background
+         * so the browser's compositor creates an unblocked punch-through viewport.
+         * Any solid background color on the video element will mask the hardware
+         * video plane with an opaque black quad, causing black screen playback.
+         * ====================================================================
+         */
+        video.style.backgroundColor = 'transparent';
+
         // Ensure the container exists before we try to append
         if (!this.container) {
             this.container = document.createElement('div');
@@ -869,15 +885,53 @@ export class WebOSPlayer {
          * the direct media playlist with the stream-copy query parameters.
          * The secondary SDR variant is eliminated entirely, locking webOS into
          * the stream-copied HDR track.
+         *
+         * Live and runtime-less sources must keep master.m3u8: Jellyfin serves
+         * main.m3u8 only when the media source has RunTimeTicks; anything
+         * without it is treated as a segmented live stream and exposed through
+         * live.m3u8. Requesting main.m3u8 for those returns 500 ("Invalid
+         * segment length or runtime ticks (0)"). That covers Live TV channels
+         * and in-progress recordings alike. The SDR entrance this bypass avoids
+         * is only injected for HDR sources, and master.m3u8 playback is what
+         * Litefin used before this optimisation existed.
          * ====================================================================
          */
         let streamUrl = options.url;
         const isVideoDirect = options.playMethod === 'DirectStream' ||
                               options.playMethod === 'Remux' ||
                               (options.mediaSource ? MediaHelper.getTranscodeStatus(options.mediaSource).isVideoDirect : false);
+        // Mirror Jellyfin's IsSegmentedLiveStream: no RunTimeTicks means the
+        // server builds the playlist through live.m3u8, so main.m3u8 is invalid.
+        const hasKnownRuntime = Boolean(options.mediaSource?.RunTimeTicks);
 
-        if (isVideoDirect && typeof streamUrl === 'string' && streamUrl.includes('/master.m3u8')) {
-            log.info('WebOSPlayer: Video stream copy active — requesting main.m3u8 directly to bypass server SDR variant');
+        // Inspect video stream dynamic range metadata from mediaSource and item fallbacks.
+        // We separate Dolby Vision (DOVI*) from standard HDR10/HLG because their HLS
+        // manifest signaling works differently in Jellyfin's DynamicHlsHelper.
+        const videoStream = (options.mediaSource?.MediaStreams || []).find((s) => s.Type === 'Video');
+        const rangeType = (videoStream?.VideoRangeType || videoStream?.VideoRange || '').toUpperCase();
+        const extendedRange = (videoStream?.ExtendedVideoRangeType || '').toUpperCase();
+        const itemRange = (options.item?.VideoRange || options.item?.VideoRangeType || '').toUpperCase();
+
+        // Dolby Vision streams MUST keep master.m3u8:
+        // Jellyfin emits SUPPLEMENTAL-CODECS="dvh1.08.xx/db1p" (for Profile 7/8) and
+        // CODECS="dvh1.05.xx,..." (for Profile 5) + VIDEO-RANGE=PQ only in master.m3u8.
+        // main.m3u8 is a bare media segment playlist with no #EXT-X-STREAM-INF tags, so
+        // bypassing master.m3u8 strips the dvh1 signaling and causes webOS to fall back
+        // to the HDR10 base layer (showing the HDR badge instead of Dolby Vision).
+        const isDoVi = rangeType.includes('DOVI') ||
+                       extendedRange.includes('DOVI') ||
+                       itemRange.includes('DOVI');
+
+        // Standard HDR10 / HDR10+ / HLG carry their metadata in-band in the HEVC bitstream,
+        // so they can safely bypass master.m3u8 to avoid the equal-bandwidth SDR fallback.
+        const isHdr = !isDoVi && (
+            rangeType.startsWith('HDR') || rangeType.startsWith('HLG') ||
+            extendedRange.startsWith('HDR') || extendedRange.startsWith('HLG') ||
+            itemRange.startsWith('HDR') || itemRange.startsWith('HLG')
+        );
+
+        if (hasKnownRuntime && isVideoDirect && isHdr && typeof streamUrl === 'string' && streamUrl.includes('/master.m3u8')) {
+            log.info('WebOSPlayer: HDR video stream copy active — requesting main.m3u8 directly to bypass server SDR variant');
             streamUrl = streamUrl.replace(/\/master\.m3u8/i, '/main.m3u8');
             options = { ...options, url: streamUrl };
         }
@@ -2020,8 +2074,15 @@ export class WebOSPlayer {
                         return;
                     }
 
-                    log.warn('WebOSPlayer: _applyInitialTracks — audioTracks empty, requested index', requestedIndex,
-                        '≠ container default', defaultIndex, '. Scheduling deferred remux restart.');
+                    // Distinguish an unplayable container default from a track index mismatch
+                    // so diagnostics don't report misleading "index 1 ≠ container default 1" warnings.
+                    if (isDefaultTrack) {
+                        log.warn('WebOSPlayer: _applyInitialTracks — audioTracks empty and container default track',
+                            defaultIndex, `(${defaultCodec || 'unknown'}) is not natively playable. Scheduling deferred remux restart.`);
+                    } else {
+                        log.warn('WebOSPlayer: _applyInitialTracks — audioTracks empty, requested index', requestedIndex,
+                            '≠ container default', defaultIndex, '. Scheduling deferred remux restart.');
+                    }
                     // Reported by play() once it has resolved: JellyfinPlayer restarts the
                     // item on it, and a restart while play() is still pending cancels that
                     // play(). A 0 ms timer started here fired before video.play() resolved
@@ -2472,6 +2533,11 @@ export class WebOSPlayer {
         if (targetVideo) {
             targetVideo.style.opacity = '';
             targetVideo.style.visibility = '';
+            /*
+             * Reassert transparent background on restored video presentation to
+             * ensure hardware video overlay punch-through remains unobstructed.
+             */
+            targetVideo.style.backgroundColor = 'transparent';
             log.debug('WebOSPlayer: Restored video visibility after resume landing');
         }
     }
@@ -3644,48 +3710,54 @@ export class WebOSPlayer {
 
     /**
      * Video box for the current aspect mode inside a cw × ch container.
+     *
+     * According to official LG webOS TV Developer Guidelines ("Playing video in full screen"):
+     * Fullscreen media playback requires the video element to occupy 100% of the viewport,
+     * with its coordinates explicitly anchored at (0, 0).
+     * Applying layout offsets (such as top/left shifts or transforms) signals to webOS
+     * that playback is occurring in a windowed / Picture-In-Graphics (PIG) layout.
+     * This triggers system-level screensavers or compositor dimming routines during playback.
+     *
+     * To adhere to the platform's fullscreen playback specifications and prevent unintentional
+     * screensaver activation or OSD dimming:
+     *   - 'auto' (Letterbox / Contain): 100% fullscreen at (0,0) with object-fit: contain.
+     *   - 'zoom' (Crop / Cover): 100% fullscreen at (0,0) with object-fit: cover.
+     *   - 'stretch' (Non-proportional fill): 100% fullscreen at (0,0) with object-fit: fill.
+     *
      * @private
+     * @param {number} cw - Container client width in pixels
+     * @param {number} ch - Container client height in pixels
      * @returns {{left: number, top: number, width: number, height: number, anchored: boolean, objectFit: string}}
      */
     _computeVideoBox(cw, ch) {
-        // ====================================================================
-        // Mode 1: Fullscreen Stretch
-        // ====================================================================
-        // Forces the hardware video plane to stretch edge-to-edge across the screen
+        /* --------------------------------------------------------------------
+         * Mode 1: Fullscreen Stretch
+         * --------------------------------------------------------------------
+         * Forces the hardware video plane to stretch edge-to-edge across the
+         * 16:9 display panel, utilizing the entire container rect.
+         * -------------------------------------------------------------------- */
         if (this._aspectMode === 'stretch') {
             return this._fullScreenBox(cw, ch, 'fill');
         }
 
-        // Intrinsic video stream dimensions with comprehensive fallback chain
-        const dims = this._getVideoDimensions();
-        const vw = dims?.width || 0;
-        const vh = dims?.height || 0;
-        const cwContent = dims?.contentWidth || vw;
-        const chContent = dims?.contentHeight || vh;
-
-        // If metadata has not loaded yet, default to full viewport until metadata/playback initializes
-        if (!vw || !vh) {
-            return this._fullScreenBox(cw, ch, 'contain');
+        /* --------------------------------------------------------------------
+         * Mode 2: Fullscreen Zoom (Crop / Cover)
+         * --------------------------------------------------------------------
+         * Scales video symmetrically to cover the display without black bars,
+         * maintaining 100% viewport occupancy at (0, 0) via object-fit: cover.
+         * -------------------------------------------------------------------- */
+        if (this._aspectMode === 'zoom') {
+            return this._fullScreenBox(cw, ch, 'cover');
         }
 
-        // ====================================================================
-        // Mode 2: Zoom (Cover / Crop) scales by the larger factor to cover the
-        // screen and crops the overflowing edges symmetrically (negative offsets).
-        // Mode 3: Auto (Contain / Letterbox) scales by the smaller factor to fit
-        // the screen and centers the picture between the bars.
-        // ====================================================================
-        const zoom = this._aspectMode === 'zoom';
-        const scale = zoom ? Math.max(cw / cwContent, ch / chContent) : Math.min(cw / vw, ch / vh);
-        const w = Math.round(vw * scale);
-        const h = Math.round(vh * scale);
-        return {
-            left: Math.round((cw - w) / 2),
-            top: Math.round((ch - h) / 2),
-            width: w,
-            height: h,
-            anchored: false,
-            objectFit: zoom ? 'cover' : 'contain'
-        };
+        /* --------------------------------------------------------------------
+         * Mode 3: Fullscreen Auto (Contain / Letterbox)
+         * --------------------------------------------------------------------
+         * Default playback mode. Ensures the <video> element occupies 100% of
+         * the viewport at position (0, 0) with object-fit: contain.
+         * Preserves stream aspect ratio while adhering to webOS requirements.
+         * -------------------------------------------------------------------- */
+        return this._fullScreenBox(cw, ch, 'contain');
     }
 
     /**
@@ -3717,6 +3789,11 @@ export class WebOSPlayer {
         style.height = `${box.height}px`;
         style.objectFit = box.objectFit;
         style.objectPosition = 'center';
+        /*
+         * Preserve transparent background across dynamic geometry recalibrations
+         * to guarantee continuous hardware overlay punch-through during playback.
+         */
+        style.backgroundColor = 'transparent';
         this._appliedVideoBox = { video, key };
         return true;
     }
@@ -4234,8 +4311,10 @@ export class WebOSPlayer {
         // once we know the player is already producing frames.
         if (!this._started) return;
 
-        if (!downloadIdle) this.onEvent({ type: 'waiting' });
-        this._startStallCheck();
+        if (!downloadIdle) {
+            this.onEvent({ type: 'waiting' });
+            this._startStallCheck();
+        }
     }
 
     /** @private */

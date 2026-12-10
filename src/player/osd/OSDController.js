@@ -42,6 +42,59 @@ const SEEK_HOLD_IDLE_MS = 300;
 const SEEK_HOLD_MAX_TICK_MS = 200;
 
 /**
+ * Parses a 6-digit hex color string into RGB channel values.
+ * Falls back to dark grey (169, 169, 169) if the input is invalid.
+ * @param {string} hex Hex color string (e.g. '#a9a9a9')
+ * @returns {{ r: number, g: number, b: number }}
+ */
+function parseHexRgb(hex) {
+    if (typeof hex === 'string') {
+        const match = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+        if (match) {
+            const intVal = parseInt(match[1], 16);
+            return {
+                r: (intVal >> 16) & 255,
+                g: (intVal >> 8) & 255,
+                b: intVal & 255
+            };
+        }
+    }
+    return { r: 169, g: 169, b: 169 };
+}
+
+/**
+ * Applies computed HDR OSD CSS custom properties onto a target element.
+ * @param {HTMLElement} el Target element (.player-osd or document.body)
+ * @param {number} r Red channel (0-255)
+ * @param {number} g Green channel (0-255)
+ * @param {number} b Blue channel (0-255)
+ * @param {boolean} isDovi Whether Dolby Vision alpha steps should be used
+ */
+function applyHdrThemeVars(el, r, g, b, isDovi) {
+    if (!el?.style) return;
+    el.style.setProperty('--hdr-dimmed-color', `rgb(${r}, ${g}, ${b})`);
+    el.style.setProperty('--hdr-dimmed-border', `rgba(${r}, ${g}, ${b}, ${isDovi ? 0.25 : 0.18})`);
+    el.style.setProperty('--hdr-dimmed-badge-bg', `rgba(${r}, ${g}, ${b}, ${isDovi ? 0.14 : 0.1})`);
+    el.style.setProperty('--hdr-dimmed-badge-border', `rgba(${r}, ${g}, ${b}, ${isDovi ? 0.35 : 0.3})`);
+    el.style.setProperty('--hdr-dimmed-ring-bg', `rgba(${r}, ${g}, ${b}, ${isDovi ? 0.25 : 0.2})`);
+    el.style.setProperty('--hdr-dimmed-slider-bg', `rgba(${r}, ${g}, ${b}, ${isDovi ? 0.32 : 0.3})`);
+}
+
+/**
+ * Removes inline HDR OSD CSS custom properties from a target element.
+ * @param {HTMLElement} el Target element (.player-osd or document.body)
+ */
+function clearHdrThemeVars(el) {
+    if (!el?.style) return;
+    el.style.removeProperty('--hdr-dimmed-color');
+    el.style.removeProperty('--hdr-dimmed-border');
+    el.style.removeProperty('--hdr-dimmed-badge-bg');
+    el.style.removeProperty('--hdr-dimmed-badge-border');
+    el.style.removeProperty('--hdr-dimmed-ring-bg');
+    el.style.removeProperty('--hdr-dimmed-slider-bg');
+}
+
+/**
  * OSDController
  * 
  * Manages the On-Screen Display (OSD) for the video player.
@@ -487,7 +540,9 @@ export default class OSDController extends Component {
         this._stopUpdates();
         if (this._updateTimer) clearInterval(this._updateTimer);
         if (this._autoHideTimer) clearTimeout(this._autoHideTimer);
-        document.body.classList.remove('hdr-darker-white');
+        // Remove HDR theme classes and any inline CSS variables from document.body
+        document.body.classList.remove('hdr-darker-white', 'dovi-darker-white');
+        clearHdrThemeVars(document.body);
         import('../../core/EventBus.js').then(({ eventBus }) => {
             eventBus.off('playqueue:updated', this._boundHandleQueueUpdate);
             if (this._boundSyncPlayButtonState) {
@@ -1633,25 +1688,57 @@ export default class OSDController extends Component {
      * ========================================================================
      * OSD HDR Theme Updater
      * ========================================================================
-     * Adjusts the overall OSD background contrast and overrides bright white
-     * highlights/text/icons with a softer dark grey color.
-     * Prevents eye strain when watching HDR/Dolby Vision content.
+     * Applies user-configured HDR OSD color and brightness overrides to
+     * prevent eye strain when watching HDR/Dolby Vision content.
+     * Dynamically computes CSS custom properties so any chosen color and
+     * brightness percentage scale uniformly across OSD text, icons, borders,
+     * badges, rings, slider tracks, and body-mounted overlays/toasts.
      * ========================================================================
      */
     updateHdrTheme() {
         if (!this._osdEl) return;
 
         const isHdr = this._player?.isCurrentMediaHDR?.() || false;
-        const darkerWhiteEnabled = PlayerSettings.get('osdHdrDarkerWhite') ?? true;
+        const isDovi = isHdr && (this._player?.isCurrentMediaDolbyVision?.() || false);
 
-        if (isHdr && darkerWhiteEnabled) {
+        if (isHdr) {
+            // Read user-configured HDR color (default dark grey) and per-range brightness:
+            // Dolby Vision uses its own osdDoviBrightness setting (default 55%) instead of
+            // applying an automatic multiplier on top of osdHdrBrightness.
+            const colorHex = PlayerSettings.get('osdHdrColor') || '#a9a9a9';
+            const brightnessRaw = PlayerSettings.get(isDovi ? 'osdDoviBrightness' : 'osdHdrBrightness');
+            const defaultBrightness = isDovi ? 55 : 100;
+            const brightnessPct = Number.isFinite(brightnessRaw) ? brightnessRaw : defaultBrightness;
+
+            // Parse base RGB channels from hex string, falling back to dark grey (#a9a9a9)
+            const { r: baseR, g: baseG, b: baseB } = parseHexRgb(colorHex);
+
+            // Scale and clamp each RGB channel directly by the user's chosen percentage
+            const factor = Math.max(0, Math.min(100, brightnessPct)) / 100;
+            const r = Math.max(0, Math.min(255, Math.round(baseR * factor)));
+            const g = Math.max(0, Math.min(255, Math.round(baseG * factor)));
+            const b = Math.max(0, Math.min(255, Math.round(baseB * factor)));
+
+            // Apply theme classes to both OSD root and body (for toasts/track menus)
             this._osdEl.classList.add('hdr-darker-white');
             document.body.classList.add('hdr-darker-white');
-            log.info('OSD HDR Darker White theme active');
+            this._osdEl.classList.toggle('dovi-darker-white', isDovi);
+            document.body.classList.toggle('dovi-darker-white', isDovi);
+
+            // Push computed color tokens as inline CSS variables on both targets
+            applyHdrThemeVars(this._osdEl, r, g, b, isDovi);
+            applyHdrThemeVars(document.body, r, g, b, isDovi);
+
+            log.info(
+                `OSD ${isDovi ? 'Dolby Vision' : 'HDR'} theme active (color=${colorHex}, brightness=${brightnessPct}%)`
+            );
         } else {
-            this._osdEl.classList.remove('hdr-darker-white');
-            document.body.classList.remove('hdr-darker-white');
-            log.info('OSD HDR Darker White theme inactive');
+            // Clear HDR theme classes and inline overrides when playing SDR content
+            this._osdEl.classList.remove('hdr-darker-white', 'dovi-darker-white');
+            document.body.classList.remove('hdr-darker-white', 'dovi-darker-white');
+            clearHdrThemeVars(this._osdEl);
+            clearHdrThemeVars(document.body);
+            log.info('OSD HDR theme inactive');
         }
     }
 
@@ -5011,6 +5098,9 @@ export default class OSDController extends Component {
         if (e.secondarySubtitleStreamIndex !== undefined) {
             this._currentSecondarySubtitleIndex = e.secondarySubtitleStreamIndex;
         }
+
+        // Re-evaluate HDR/Dolby Vision OSD theme whenever active media streams change
+        this.updateHdrTheme();
     }
 
     _resetSeekHold(released = true) {
@@ -5648,14 +5738,16 @@ export default class OSDController extends Component {
 
             // Populate the next item from the queue
             const nextItem = playQueue.peekNext();
-            if (nextItem) {
+            // Do not prompt already-watched episodes in Up Next unless rewatching is enabled
+            const allowRewatch = Boolean(PlayerSettings.get('enableRewatchingInNextUp'));
+            if (nextItem && (allowRewatch || !nextItem.UserData?.Played)) {
                 this.upNextDialog.setNextItem(nextItem);
                 const secondsRemaining = Math.ceil(timeRemainingTicks / TICKS_PER_SECOND);
                 this.upNextDialog.updateCountdown(secondsRemaining);
                 this.toggleUpNext(true);
                 log.debug(`[UpNext] Showing dialog. ${secondsRemaining}s remaining.`);
             } else {
-                // Queue check passed but peekNext() returned null — don't spam
+                // Queue check passed but peekNext() returned null or a watched episode — don't spam
                 this._upNextShown = false;
             }
         }

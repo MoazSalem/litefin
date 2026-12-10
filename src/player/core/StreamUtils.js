@@ -107,28 +107,45 @@ export function isAudioTrackNativelyPlayable(track, mediaSource = null, backendT
     // -------------------------------------------------------------------------
     // 2. Active Playback Session / Transcoding Status Inspection
     // -------------------------------------------------------------------------
+    // When mediaSource contains an active TranscodingUrl, an HLS or progressive
+    // session is actively streaming. We inspect session-specific constraints while
+    // ensuring we do not misapply one track's transcode target parameters to others.
     if (mediaSource?.TranscodingUrl && !isAdvancedBackend) {
         const { isVideoDirect, isAudioDirect } = MediaHelper.getTranscodeStatus(mediaSource);
 
+        // Resolve which audio stream index this TranscodingUrl was constructed for.
+        // Falls back through URL parameters, container defaults, or first audio stream.
         const urlAudioIndexMatch = mediaSource.TranscodingUrl.match(/[?&]AudioStreamIndex=([^&]+)/);
         const activeUrlAudioIndex = urlAudioIndexMatch
             ? parseInt(urlAudioIndexMatch[1], 10)
-            : (mediaSource.DefaultAudioStreamIndex ?? mediaSource.MediaStreams?.find((s) => s.Type === 'Audio' && s.IsDefault)?.Index);
+            : (mediaSource.DefaultAudioStreamIndex ??
+               mediaSource.MediaStreams?.find((s) => s.Type === 'Audio' && s.IsDefault)?.Index ??
+               mediaSource.MediaStreams?.find((s) => s.Type === 'Audio')?.Index);
 
-        if (track.Index === activeUrlAudioIndex || activeUrlAudioIndex === undefined) {
+        // Active stream evaluation:
+        // If we are evaluating the stream currently being delivered by this session,
+        // and the server has flagged that audio is not being streamed directly
+        // (for example, due to bitrate limits, downmixing, or codec transcoding),
+        // then this specific active track is currently transcoding.
+        if (typeof activeUrlAudioIndex === 'number' && track.Index === activeUrlAudioIndex) {
             if (!isAudioDirect) {
                 return false;
             }
         }
 
-        const allowedAudioCodecsStr = (mediaSource.TranscodingUrl.match(/[?&]AudioCodec=([^&]+)/) || [])[1];
-        if (allowedAudioCodecsStr) {
-            const allowed = allowedAudioCodecsStr.toLowerCase().split(',').map((c) => c.trim());
-            if (!allowed.includes(codec)) {
-                return false;
-            }
-        }
+        // Note on non-active tracks:
+        // In an active transcoding/remuxing session, the TranscodingUrl was built
+        // specifically for activeUrlAudioIndex with an AudioCodec parameter indicating
+        // the transcode target codec for THAT stream (such as EAC-3).
+        // Other tracks in the container must NEVER be matched against that AudioCodec
+        // parameter, because switching audio tracks triggers a playback restart with
+        // fresh capability negotiation, allowing direct play or remuxing if supported.
 
+        // Transport stream constraints when video requires server transcoding:
+        // When video is being re-encoded, delivery occurs through an HLS transport stream
+        // (MPEG-TS or fMP4). Codecs not supported for passthrough in MPEG-TS/fMP4 HLS
+        // (such as raw TrueHD, lossless FLAC, or Vorbis) cannot direct stream alongside
+        // transcoded video and will inevitably require an audio transcode pass by FFmpeg.
         if (!isVideoDirect) {
             const HLS_TS_SAFE_AUDIO = new Set(['aac', 'ac3', 'eac3', 'mp3', 'mp2']);
             if (!HLS_TS_SAFE_AUDIO.has(codec)) {
@@ -164,9 +181,15 @@ export function isAudioTrackNativelyPlayable(track, mediaSource = null, backendT
 
     const passthroughForcedOnWebOS = isForcedTrueHdWebOS || isForcedDtsWebOS;
 
+    const isNativeWebOSEac3 =
+        isWebOSActive &&
+        (backendType === 'webos' || PlayerSettings.get('playerBackend') !== 'html5') &&
+        (codec === 'eac3' || codec === 'ec-3');
     const effectiveMaxChannels = (userAllowedChannels && userAllowedChannels > 0)
         ? userAllowedChannels
-        : (isAdvancedBackend || passthroughForcedOnWebOS ? 8 : caps?.maxAudioChannels);
+        : isNativeWebOSEac3
+          ? undefined
+          : (isAdvancedBackend || passthroughForcedOnWebOS ? 8 : caps?.maxAudioChannels);
 
     if (effectiveMaxChannels && typeof track.Channels === 'number' && track.Channels > effectiveMaxChannels) {
         return false;
@@ -299,6 +322,17 @@ export function isAudioTrackNativelyPlayable(track, mediaSource = null, backendT
     if (codec === 'opus') {
         const isTizenPlatform = typeof platformInfo !== 'undefined' && platformInfo.isTizen;
         if (backendType === 'tizen' || backendType === 'avplay' || isTizenPlatform) {
+            return caps?.opus !== false;
+        }
+        /*
+         * WebOSProfile advertises Opus in MP4, MKV, and WebM DirectPlayProfiles
+         * on webOS 4+ devices. Exempt webOS 4+ from the WebM/Ogg-only guard so
+         * Opus MKV/MP4 tracks do not falsely trigger a server remux upgrade.
+         */
+        const isWebOSPlatform =
+            backendType === 'webos' ||
+            (!backendType && typeof platformInfo !== 'undefined' && platformInfo.isWebOS);
+        if (isWebOSPlatform && (caps?.webosVersion ?? 4) >= 4) {
             return caps?.opus !== false;
         }
         if (container && container !== 'webm' && container !== 'ogg' && container !== 'opus') {
@@ -481,9 +515,11 @@ export function resolveSubtitleStream(mediaSource, options = {}) {
         return 1;
     };
 
+    const isExternalStream = (s) => Boolean(s?.IsExternal || s?.IsExternalUrl);
+
     subtitleStreams.sort((a, b) => {
-        const aExt = !!a.IsExternal;
-        const bExt = !!b.IsExternal;
+        const aExt = isExternalStream(a);
+        const bExt = isExternalStream(b);
         if (aExt !== bExt) return aExt ? -1 : 1;
         const aPriority = getCodecPriority(a.Codec);
         const bPriority = getCodecPriority(b.Codec);
@@ -554,43 +590,46 @@ export function resolveSubtitleStream(mediaSource, options = {}) {
     }
 
     if (subtitleMode === 'Always') {
+        const preferExternal = Boolean(PlayerSettings.get('preferExternalSubtitles'));
+        const hasPrefLang = Boolean(prefLang && prefLang !== 'none');
+
+        // Select from candidate tracks while respecting the user's external/embedded preference
+        // and prioritizing container-default tracks within the preferred source group.
+        const pickBySourcePreference = (tracks) => {
+            if (tracks.length === 0) return undefined;
+            const preferred = tracks.filter(
+                (s) => isExternalStream(s) === preferExternal
+            );
+            return (
+                preferred.find((s) => s.IsDefault) ||
+                preferred[0] ||
+                tracks.find((s) => s.IsDefault) ||
+                tracks[0]
+            );
+        };
+
         let best = undefined;
 
-        if (PlayerSettings.get('preferExternalSubtitles')) {
-            const externalStreams = subtitleStreams.filter((s) => s.IsExternal);
-            if (externalStreams.length > 0) {
-                if (prefLang && prefLang !== 'none') {
-                    best = externalStreams.find(
-                        (s) => isLanguageMatch(s, prefLang) && (s.IsDefault || isForcedStream(s))
-                    );
-                    if (!best) {
-                        best = externalStreams.find((s) => isLanguageMatch(s, prefLang));
-                    }
-                }
-                if (!best) {
-                    best = externalStreams.find((s) => {
-                        const lang = (s.Language || '').toLowerCase();
-                        return !lang || lang === 'und' || lang === 'unknown' || lang === 'none';
-                    });
-                }
-            }
+        if (hasPrefLang) {
+            const langMatches = subtitleStreams.filter((s) => isLanguageMatch(s, prefLang));
+            // Prefer full (non-forced) tracks in the target language before falling back to forced ones
+            const regularMatches = langMatches.filter((s) => !isForcedStream(s));
+            best = pickBySourcePreference(regularMatches) || pickBySourcePreference(langMatches);
         }
 
+        // When external subtitles are preferred and no prefLang track matched,
+        // fall back to an untagged/undetermined external track.
+        if (!best && preferExternal) {
+            const externalStreams = subtitleStreams.filter(isExternalStream);
+            best = externalStreams.find((s) => {
+                const lang = (s.Language || '').toLowerCase();
+                return !lang || lang === 'und' || lang === 'unknown' || lang === 'none';
+            });
+        }
+
+        // Final fallback: any default/forced track, or the highest-priority available track
         if (!best) {
-            if (prefLang && prefLang !== 'none') {
-                best = subtitleStreams.find(
-                    (s) => isLanguageMatch(s, prefLang) && (s.IsDefault || isForcedStream(s))
-                );
-                if (!best) {
-                    best = subtitleStreams.find((s) => isLanguageMatch(s, prefLang));
-                }
-            }
-            if (!best) {
-                best = subtitleStreams.find((s) => s.IsDefault || isForcedStream(s));
-            }
-            if (!best && subtitleStreams.length > 0) {
-                best = subtitleStreams[0];
-            }
+            best = subtitleStreams.find((s) => s.IsDefault || isForcedStream(s)) || subtitleStreams[0];
         }
 
         return best ? best.Index : -1;
@@ -861,13 +900,12 @@ export function doesAudioTrackRequireDirectStream(mediaSource, audioStreamIndex,
         backendType === 'webos' ||
         (!backendType && typeof platformInfo !== 'undefined' && Boolean(platformInfo.isWebOS));
 
-    // With Force DTS on webOS, an unplayable default track (e.g. TrueHD) must not force a remux
-    // of a DTS track: the DTS bitstream is selected natively once the default is in place.
-    const targetCodec = (targetStream.Codec || '').toLowerCase();
-    const isForcedDtsTarget = isWebOSActive &&
-        (targetCodec.includes('dts') || targetCodec === 'dca') &&
-        PlayerSettings.get('enableDts') === 'enable';
-    if (physicalDefaultStream && !isForcedDtsTarget &&
+    // On non-webOS HTML5 backends without native track switching, an unplayable
+    // physical default track still requires server remuxing so the browser does
+    // not fail to open the default stream. On webOS, the hardware demuxer drops
+    // unplayable tracks from video.audioTracks and lets native selection pick any
+    // natively playable target (AC-3, E-AC-3, AAC, forced DTS, etc.) directly.
+    if (physicalDefaultStream && !isWebOSActive &&
         !isAudioTrackNativelyPlayable(physicalDefaultStream, mediaSource, backendType)) {
         return true;
     }

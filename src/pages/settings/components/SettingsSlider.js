@@ -22,7 +22,10 @@ const SLIDER_SETTINGS_MAP = {
     'subtitle-border-opacity': 'subtitleBorderOpacity',
     'subtitle-shadow-opacity': 'subtitleDropShadowOpacity',
     'subtitle-shadow-blur': 'subtitleDropShadowBlur',
+    // Primary subtitle absolute vertical offset from bottom
     'subtitle-custom-pos': 'subtitleVerticalPositionCustom',
+    // Secondary subtitle absolute vertical offset from bottom
+    'secondary-subtitle-custom-pos': 'secondarySubtitleVerticalPositionCustom',
     'subtitle-font-scale': 'subtitleFontScale',
     'subtitle-outline-thickness': 'subtitleOutlineThickness',
     'subtitle-shadow-thickness': 'subtitleShadowThickness',
@@ -31,7 +34,10 @@ const SLIDER_SETTINGS_MAP = {
     'subtitle-bottom-offset': 'subtitleBottomOffset',
     'subtitle-custom-size': 'subtitleSizeCustomValue',
     'osd-track-menu-bg-opacity': 'osdTrackMenuBgOpacity',
-    'osd-gradient-opacity': 'osdGradientOpacity'
+    'osd-gradient-opacity': 'osdGradientOpacity',
+    // HDR OSD brightness multipliers (10-100%)
+    'osd-hdr-brightness': 'osdHdrBrightness',
+    'osd-dovi-brightness': 'osdDoviBrightness'
 };
 
 const FLOAT_SETTING_KEYS = new Set([
@@ -128,9 +134,7 @@ export class SettingsSlider {
 
                 // Persist updated numeric value into PlayerSettings storage
                 if (key) {
-                    const parsedValue = FLOAT_SETTING_KEYS.has(key)
-                        ? parseFloat(value)
-                        : parseInt(value, 10);
+                    const parsedValue = FLOAT_SETTING_KEYS.has(key) ? parseFloat(value) : parseInt(value, 10);
                     PlayerSettings.set(key, parsedValue);
                 }
             });

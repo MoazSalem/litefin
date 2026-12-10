@@ -18,6 +18,7 @@ import { eventBus } from '../core/EventBus.js';
 import { state } from '../core/StateManager.js';
 import { focusManager } from '../ui/FocusManager.js';
 import { imageService } from '../utils/ImageService.js';
+import { platformInfo } from '../utils/PlatformInfo.js';
 
 import FavoriteButton from '../components/FavoriteButton.js';
 import { seerr } from '../api/seerrClient.js';
@@ -46,6 +47,7 @@ import { MediaHelper } from '../player/core/MediaHelper.js';
 import { lazyLoader } from '../utils/LazyLoader.js';
 import { prewarmManager } from '../player/core/PrewarmManager.js';
 import { VirtualCardRow } from '../components/VirtualCardRow.js';
+import { scrollController } from '../ui/ScrollController.js';
 import { logger } from '../utils/Logger.js';
 import { toast } from '../ui/Toast.js';
 import { i18n } from '../utils/i18n.js';
@@ -57,7 +59,12 @@ import { languageManager } from '../utils/LanguageManager.js';
 import { formatDate } from '../utils/TimeUtils.js';
 import { themeSongPlayer } from '../utils/ThemeSongPlayer.js';
 import { detailsIcons, settingsIcons } from '../utils/Icons.js';
-import { escapeHtml, getOverviewClampClass, shouldAlwaysShowOverviewButton, getOverviewButtonText } from '../utils/Utils.js';
+import {
+    escapeHtml,
+    getOverviewClampClass,
+    shouldAlwaysShowOverviewButton,
+    getOverviewButtonText
+} from '../utils/Utils.js';
 import { animeMarkerService } from '../utils/AnimeMarkerService.js';
 
 const log = logger.create('DetailsPage');
@@ -111,7 +118,7 @@ class DetailsPage extends Page {
      */
     _renderMediaCard(item, isLandscape, type, options = {}) {
         // Resolve contextType string cleanly so Page.js receives a valid string rather than an options Object
-        const contextType = typeof options === 'string' ? options : (options?.contextType || 'details-row');
+        const contextType = typeof options === 'string' ? options : options?.contextType || 'details-row';
         return super._renderMediaCard(item, isLandscape, type, contextType);
     }
 
@@ -519,11 +526,14 @@ class DetailsPage extends Page {
             // ----------------------------------------------------------------
             this._markerUnsub = animeMarkerService.onMarkersLoaded((loadedSeriesId, markers) => {
                 if (this._isDestroyed) return;
-                const currentSeriesId = this._item?.Type === 'Series'
-                    ? this._itemId
-                    : (this._item?.SeriesId || this._item?.ParentId || this._parentSeries?.Id);
+                const currentSeriesId =
+                    this._item?.Type === 'Series'
+                        ? this._itemId
+                        : this._item?.SeriesId || this._item?.ParentId || this._parentSeries?.Id;
                 if (!currentSeriesId) return;
-                if (animeMarkerService.normalizeId(currentSeriesId) === animeMarkerService.normalizeId(loadedSeriesId)) {
+                if (
+                    animeMarkerService.normalizeId(currentSeriesId) === animeMarkerService.normalizeId(loadedSeriesId)
+                ) {
                     this._seriesMarkers = markers;
                     this._updateHeroAnimeBadges();
                     this._updateEpisodeBadges();
@@ -1609,8 +1619,9 @@ class DetailsPage extends Page {
                 tag: item.ImageTags.Primary
             });
 
-            // Resolve Poster BlurHash
-            const isBlurHashDisabled = storage.getItem('litefin:disableBlurhash') === 'true';
+            // Resolve Poster BlurHash (defaults to disabled on c26 / ancient Chrome)
+            const blurhashPref = storage.getItem('litefin:disableBlurhash');
+            const isBlurHashDisabled = blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome;
             let posterBlurHash = '';
             if (!isBlurHashDisabled && item.ImageBlurHashes?.Primary) {
                 const keys = Object.keys(item.ImageBlurHashes.Primary);
@@ -1754,9 +1765,7 @@ class DetailsPage extends Page {
 
     async _loadSecondaryContent() {
         // Resolve target series identifier for anime content markers and audio classifications
-        const seriesId = this._item.Type === 'Series'
-            ? this._itemId
-            : (this._item.SeriesId || this._item.ParentId);
+        const seriesId = this._item.Type === 'Series' ? this._itemId : this._item.SeriesId || this._item.ParentId;
 
         // ---------------------------------------------------------------------
         // Anime Markers & Content Badges Query (Opt-In Feature)
@@ -1771,13 +1780,16 @@ class DetailsPage extends Page {
             this._seriesMarkers = animeMarkerService.getCachedSeriesMarkers(seriesId);
 
             // Fetch series markers in background and update DOM when resolved
-            animeMarkerService.fetchSeriesMarkers(seriesId).then((markers) => {
-                if (markers) {
-                    this._seriesMarkers = markers;
-                    this._updateHeroAnimeBadges();
-                    this._updateEpisodeBadges();
-                }
-            }).catch(() => {});
+            animeMarkerService
+                .fetchSeriesMarkers(seriesId)
+                .then((markers) => {
+                    if (markers) {
+                        this._seriesMarkers = markers;
+                        this._updateHeroAnimeBadges();
+                        this._updateEpisodeBadges();
+                    }
+                })
+                .catch(() => {});
         }
 
         // Load additional data based on type
@@ -2321,6 +2333,7 @@ class DetailsPage extends Page {
 
         if (!this._virtualRows) this._virtualRows = {};
         this._virtualRows[focusSectionName] = virtualRow;
+        this._warmVirtualRow(virtualRow);
 
         lazyLoader.observe(list);
 
@@ -2428,6 +2441,29 @@ class DetailsPage extends Page {
         });
 
         this._updateLeaveDown(upwardLink, focusSectionName);
+    }
+
+    /**
+     * Builds a virtual row's full card window while nothing scrolls, instead of on the
+     * first press into the row: building it there made that key press take 35-55 ms on
+     * a Samsung Tizen 9 TV (one or two extra repeated frames per first visit to a row).
+     * One row per idle moment; rows that were removed in the meantime are skipped.
+     * @param {VirtualCardRow} virtualRow
+     * @private
+     */
+    _warmVirtualRow(virtualRow) {
+        if (!this._rowWarmQueue) this._rowWarmQueue = [];
+        this._rowWarmQueue.push(virtualRow);
+        if (this._cancelRowWarm) return;
+        const warmNext = () => {
+            this._cancelRowWarm = null;
+            const row = this._rowWarmQueue && this._rowWarmQueue.shift();
+            if (!row) return;
+            if (row.track && row.track.isConnected) row._updateWindow(row.currentIndex);
+            if (this._rowWarmQueue && this._rowWarmQueue.length > 0)
+                this._cancelRowWarm = scrollController.whenIdle(warmNext);
+        };
+        this._cancelRowWarm = scrollController.whenIdle(warmNext);
     }
 
     _renderCollectionRow(sectionId, listId, items, leaveUpTarget, isLandscape = false, cardType = 'poster') {
@@ -3201,9 +3237,7 @@ class DetailsPage extends Page {
         });
 
         // Generate capsule HTML markup
-        const pillsHtml = pills.length > 0
-            ? animeMarkerService.renderPillsHtml(pills, { compact: false })
-            : '';
+        const pillsHtml = pills.length > 0 ? animeMarkerService.renderPillsHtml(pills, { compact: false }) : '';
 
         // Maintain mounted container element for dynamic background updates
         const displayStyle = pills.length > 0 ? '' : 'style="display: none;"';
@@ -3245,7 +3279,10 @@ class DetailsPage extends Page {
             const metaRow = this.$('.details-meta-row');
             if (metaRow) {
                 const pillsHtml = animeMarkerService.renderPillsHtml(pills, { compact: false });
-                metaRow.insertAdjacentHTML('beforeend', `<span id="details-hero-anime-pills" class="meta-item anime-pills-row details-hero-anime-pills">${pillsHtml}</span>`);
+                metaRow.insertAdjacentHTML(
+                    'beforeend',
+                    `<span id="details-hero-anime-pills" class="meta-item anime-pills-row details-hero-anime-pills">${pillsHtml}</span>`
+                );
             }
         }
     }
@@ -4023,19 +4060,22 @@ class DetailsPage extends Page {
             // on the /Shows/NextUp endpoint, so we fall back to querying the first
             // unplayed episode of the series via /Items, which matches NextUp logic.
             if (api.isEmby()) {
-                // Fetch the oldest unplayed episode of this series.
-                response = await api.getItems({
+                // Fetch the oldest unplayed episode of this series, or allow watched episodes when rewatching is enabled.
+                const embyParams = {
                     ParentId: seriesId,
                     Recursive: true,
                     IncludeItemTypes: 'Episode',
                     Limit: 1,
-                    Filters: 'IsUnplayed',
                     SortBy: 'ParentIndexNumber,IndexNumber',
                     // Request all necessary fields for rendering the next up card.
                     // Include SeriesPrimaryImageTag for reliable fallback to the series poster if thumbnails are missing.
                     // CriticRating is appended when card rating badges are enabled.
                     Fields: `Overview,RunTimeTicks,CommunityRating,PremiereDate,IndexNumber,ParentIndexNumber,SeriesPrimaryImageTag,SeriesThumbImageTag,ParentThumbImageTag,BackdropImageTags,ParentBackdropImageTags${storage.getItem('pref:cardRatingsEnabled') === 'true' ? ',CriticRating' : ''}`
-                });
+                };
+                if (!PlayerSettings.get('enableRewatchingInNextUp')) {
+                    embyParams.Filters = 'IsUnplayed';
+                }
+                response = await api.getItems(embyParams);
             } else {
                 // For Jellyfin, use the standard NextUp endpoint which filters by SeriesId correctly.
                 response = await api.getNextUp({ SeriesId: seriesId, Limit: 1 });
@@ -4159,18 +4199,21 @@ class DetailsPage extends Page {
                 // -------------------------------------------------------------
                 const showContent = storage.getItem('pref:detailsShowAnimeContentBadges') === 'true';
                 const showAudio = storage.getItem('pref:detailsShowAudioBadges') === 'true';
-                const pills = (showContent || showAudio)
-                    ? animeMarkerService.getEpisodePills(ep, this._seriesMarkers, {
-                        series: this._item,
-                        showContentBadges: showContent,
-                        showAudioBadges: showAudio
-                    })
-                    : [];
-                const animePillsHtml = pills.length > 0
-                    ? animeMarkerService.renderPillsHtml(pills, { compact: true })
-                    : '';
+                const pills =
+                    showContent || showAudio
+                        ? animeMarkerService.getEpisodePills(ep, this._seriesMarkers, {
+                              series: this._item,
+                              showContentBadges: showContent,
+                              showAudioBadges: showAudio
+                          })
+                        : [];
+                const animePillsHtml =
+                    pills.length > 0 ? animeMarkerService.renderPillsHtml(pills, { compact: true }) : '';
 
-                const targetSeriesId = ep.SeriesId || this._item?.SeriesId || (this._item?.Type === 'Series' ? this._item.Id : this._item?.Id);
+                const targetSeriesId =
+                    ep.SeriesId ||
+                    this._item?.SeriesId ||
+                    (this._item?.Type === 'Series' ? this._item.Id : this._item?.Id);
                 const seriesIdAttr = targetSeriesId ? animeMarkerService.normalizeId(targetSeriesId) : '';
 
                 html += `
@@ -4285,13 +4328,16 @@ class DetailsPage extends Page {
             const shouldFetch = showContent || showAudio;
 
             if (!this._seriesMarkers && seriesId && shouldFetch) {
-                animeMarkerService.fetchSeriesMarkers(seriesId).then((markers) => {
-                    if (markers) {
-                        this._seriesMarkers = markers;
-                        this._updateHeroAnimeBadges();
-                        this._renderEpisodes();
-                    }
-                }).catch(() => {});
+                animeMarkerService
+                    .fetchSeriesMarkers(seriesId)
+                    .then((markers) => {
+                        if (markers) {
+                            this._seriesMarkers = markers;
+                            this._updateHeroAnimeBadges();
+                            this._renderEpisodes();
+                        }
+                    })
+                    .catch(() => {});
             }
             if (this._episodes.length > 0) {
                 this._renderEpisodes();
@@ -4320,7 +4366,7 @@ class DetailsPage extends Page {
 
             const [response, markers] = await Promise.all([
                 api.getEpisodes(seriesId, { SeasonId: seasonId }),
-                (seriesId && shouldFetch)
+                seriesId && shouldFetch
                     ? animeMarkerService.fetchSeriesMarkers(seriesId).catch(() => null)
                     : Promise.resolve(null)
             ]);
@@ -4424,18 +4470,20 @@ class DetailsPage extends Page {
                     // ---------------------------------------------------------
                     const showContent = storage.getItem('pref:detailsShowAnimeContentBadges') === 'true';
                     const showAudio = storage.getItem('pref:detailsShowAudioBadges') === 'true';
-                    const animePills = (showContent || showAudio)
-                        ? animeMarkerService.getEpisodePills(ep, this._seriesMarkers, {
-                            series: this._item,
-                            showContentBadges: showContent,
-                            showAudioBadges: showAudio
-                        })
-                        : [];
-                    const animePillsHtml = animePills.length > 0
-                        ? animeMarkerService.renderPillsHtml(animePills)
-                        : '';
+                    const animePills =
+                        showContent || showAudio
+                            ? animeMarkerService.getEpisodePills(ep, this._seriesMarkers, {
+                                  series: this._item,
+                                  showContentBadges: showContent,
+                                  showAudioBadges: showAudio
+                              })
+                            : [];
+                    const animePillsHtml = animePills.length > 0 ? animeMarkerService.renderPillsHtml(animePills) : '';
 
-                    const targetSeriesId = ep.SeriesId || this._item?.SeriesId || (this._item?.Type === 'Series' ? this._item.Id : this._item?.Id);
+                    const targetSeriesId =
+                        ep.SeriesId ||
+                        this._item?.SeriesId ||
+                        (this._item?.Type === 'Series' ? this._item.Id : this._item?.Id);
                     const seriesIdAttr = targetSeriesId ? animeMarkerService.normalizeId(targetSeriesId) : '';
 
                     html += `
@@ -5818,17 +5866,20 @@ class DetailsPage extends Page {
                         let nextUp;
                         if (api.isEmby()) {
                             // On Emby, /Shows/NextUp does not filter by SeriesId.
-                            // We fetch the oldest unplayed episode of the series via /Items instead.
-                            nextUp = await api.getItems({
+                            // Fetch the oldest unplayed episode via /Items, or omit the unplayed filter when rewatching is enabled.
+                            const embyParams = {
                                 ParentId: this._item.Id,
                                 Recursive: true,
                                 IncludeItemTypes: 'Episode',
                                 Limit: 1,
-                                Filters: 'IsUnplayed',
                                 SortBy: 'ParentIndexNumber,IndexNumber',
                                 // Include SeriesPrimaryImageTag for complete artwork fallback chains
                                 Fields: 'SeriesPrimaryImageTag,SeriesThumbImageTag,ParentThumbImageTag,BackdropImageTags,ParentBackdropImageTags'
-                            });
+                            };
+                            if (!PlayerSettings.get('enableRewatchingInNextUp')) {
+                                embyParams.Filters = 'IsUnplayed';
+                            }
+                            nextUp = await api.getItems(embyParams);
                         } else {
                             // On Jellyfin, query next up directly using SeriesId parameter.
                             nextUp = await api.getNextUp({ SeriesId: this._item.Id, Limit: 1 });
@@ -7770,6 +7821,9 @@ class DetailsPage extends Page {
         // race conditions from launching theme playback in the background.
         // --------------------------------------------------------------------
         this._isDestroyed = true;
+        if (this._cancelRowWarm) this._cancelRowWarm();
+        this._cancelRowWarm = null;
+        this._rowWarmQueue = null;
 
         // --------------------------------------------------------------------
         // Stop background ambient theme score loop playback.

@@ -12,6 +12,7 @@ import { router } from '../core/Router.js';
 import { focusManager } from '../ui/FocusManager.js';
 import { imageService } from '../utils/ImageService.js';
 import { storage } from '../utils/StorageService.js';
+import { platformInfo } from '../utils/PlatformInfo.js';
 import MediaGrid from '../components/MediaGrid.js';
 import { i18n } from '../utils/i18n.js';
 import { state } from '../core/StateManager.js';
@@ -532,8 +533,10 @@ class PersonPage extends Page {
                     ...(primaryTag ? { tag: primaryTag } : {})
                 });
 
-                // Resolve person poster blurhash if enabled in preferences
-                const isBlurHashDisabled = storage.getItem('litefin:disableBlurhash') === 'true';
+                // Resolve person poster blurhash if enabled in preferences (defaults to off on c26)
+                const blurhashPref = storage.getItem('litefin:disableBlurhash');
+                const isBlurHashDisabled =
+                    blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome;
                 let posterBlurHash = '';
                 if (!isBlurHashDisabled && p.ImageBlurHashes?.Primary) {
                     const keys = Object.keys(p.ImageBlurHashes.Primary);
@@ -1680,9 +1683,24 @@ class PersonPage extends Page {
 
         // Standard Jellyfin refresh modes
         const options = [
-            { id: 'scan', label: i18n.t('ScanForNewAndUpdatedFiles') || 'Scan for new and updated files', mode: 'Default', replace: false },
-            { id: 'missing', label: i18n.t('SearchForMissingMetadata') || 'Search for missing metadata', mode: 'FullRefresh', replace: false },
-            { id: 'all', label: i18n.t('ReplaceAllMetadata') || 'Replace all metadata', mode: 'FullRefresh', replace: true }
+            {
+                id: 'scan',
+                label: i18n.t('ScanForNewAndUpdatedFiles') || 'Scan for new and updated files',
+                mode: 'Default',
+                replace: false
+            },
+            {
+                id: 'missing',
+                label: i18n.t('SearchForMissingMetadata') || 'Search for missing metadata',
+                mode: 'FullRefresh',
+                replace: false
+            },
+            {
+                id: 'all',
+                label: i18n.t('ReplaceAllMetadata') || 'Replace all metadata',
+                mode: 'FullRefresh',
+                replace: true
+            }
         ];
 
         // Build option buttons

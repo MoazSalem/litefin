@@ -242,7 +242,7 @@ public class LitefinWebController : ControllerBase
                 return ServeIndexHtml(fullPath);
             }
 
-            return PhysicalFile(fullPath, GetContentType(fullPath));
+            return ServeWebFile(fullPath);
         }
 
         // ====================================================================
@@ -261,7 +261,7 @@ public class LitefinWebController : ControllerBase
             if (TryResolvePath(webRoot, fallbackRelative, out var fallbackPath) && System.IO.File.Exists(fallbackPath))
             {
                 // Serve the existing root asset with correct MIME type
-                return PhysicalFile(fallbackPath, GetContentType(fallbackPath));
+                return ServeWebFile(fallbackPath);
             }
         }
         else if (requestedPath.StartsWith("js/assets/", StringComparison.OrdinalIgnoreCase))
@@ -271,7 +271,7 @@ public class LitefinWebController : ControllerBase
             if (TryResolvePath(webRoot, fallbackRelative, out var fallbackPath) && System.IO.File.Exists(fallbackPath))
             {
                 // Serve the existing root asset with correct MIME type
-                return PhysicalFile(fallbackPath, GetContentType(fallbackPath));
+                return ServeWebFile(fallbackPath);
             }
         }
 
@@ -328,6 +328,21 @@ public class LitefinWebController : ControllerBase
 
         // Credentialless COEP allows external image/media loads without strict CORP headers
         Response.Headers["Cross-Origin-Embedder-Policy"] = "credentialless";
+    }
+
+    /// <summary>
+    /// Serves a web client file, telling browsers to check for a newer copy before using a cached one.
+    /// </summary>
+    /// <param name="filePath">Physical path to the file.</param>
+    /// <returns>Physical file response.</returns>
+    private PhysicalFileResult ServeWebFile(string filePath)
+    {
+        // The bundle's file names (js/main-*.js, js/1874.js, ...) stay the same from one build to
+        // the next. Without a Cache-Control header, browsers cached them heuristically and kept
+        // running old chunks after the plugin was updated. "no-cache" still lets them keep a copy,
+        // but they revalidate it with the Last-Modified date first (a 304 when nothing changed).
+        Response.Headers["Cache-Control"] = "no-cache";
+        return PhysicalFile(filePath, GetContentType(filePath));
     }
 
     /// <summary>

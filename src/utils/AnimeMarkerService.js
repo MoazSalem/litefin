@@ -222,12 +222,16 @@ class AnimeMarkerService {
                     );
                     if (responseData) {
                         const epCount = responseData.episodes ? Object.keys(responseData.episodes).length : 0;
-                        log.verbose(`Litefin AnimeMarkers responded: matched=${responseData.matched}, slug=${responseData.slug || 'none'}, episodes=${epCount}, seasons=${responseData.seasons ? Object.keys(responseData.seasons).length : 0}`);
+                        log.verbose(
+                            `Litefin AnimeMarkers responded: matched=${responseData.matched}, slug=${responseData.slug || 'none'}, episodes=${epCount}, seasons=${responseData.seasons ? Object.keys(responseData.seasons).length : 0}`
+                        );
                     } else {
                         log.verbose('Litefin AnimeMarkers returned an empty response');
                     }
                 } catch (litefinErr) {
-                    log.verbose(`Litefin AnimeMarkers request failed (status=${litefinErr?.status || 'unknown'}): ${litefinErr?.message || litefinErr}`);
+                    log.verbose(
+                        `Litefin AnimeMarkers request failed (status=${litefinErr?.status || 'unknown'}): ${litefinErr?.message || litefinErr}`
+                    );
                     responseData = null;
                 }
 
@@ -245,7 +249,9 @@ class AnimeMarkerService {
 
                         // Run heuristic classifier against series attributes
                         const isAnimeMatch = this.isAnime(seriesItem);
-                        log.verbose(`AnimeMarkers endpoints unavailable for series ${seriesId}; local probe isAnime=${isAnimeMatch}`);
+                        log.verbose(
+                            `AnimeMarkers endpoints unavailable for series ${seriesId}; local probe isAnime=${isAnimeMatch}`
+                        );
                         const fallbackData = {
                             episodes: {},
                             seasons: {},
@@ -266,7 +272,9 @@ class AnimeMarkerService {
 
                         return fallbackData;
                     } catch (probeErr) {
-                        log.debug(`Anime markers probe failed for series ${seriesId}: ${probeErr?.message || probeErr}`);
+                        log.debug(
+                            `Anime markers probe failed for series ${seriesId}: ${probeErr?.message || probeErr}`
+                        );
                         this._negativeCache.set(key, Date.now());
                         return null;
                     }
@@ -281,7 +289,9 @@ class AnimeMarkerService {
 
                 // Temporary pending status on remote processing
                 if (responseData.pending === true) {
-                    log.verbose(`Litefin AnimeMarkers reports processing pending for series ${seriesId}; retrying later`);
+                    log.verbose(
+                        `Litefin AnimeMarkers reports processing pending for series ${seriesId}; retrying later`
+                    );
                     this._negativeCache.set(key, Date.now());
                     return null;
                 }
@@ -337,15 +347,20 @@ class AnimeMarkerService {
                 // (Filler, Mixed, MangaCanon, AnimeCanon) or recap flag
                 // ------------------------------------------------------------
                 const hasAnimeContentMarkers = Object.values(episodes).some(
-                    (e) => e && (e.kind === 'Filler' || e.kind === 'Mixed' || e.kind === 'MangaCanon' || e.kind === 'AnimeCanon' || e.recap)
+                    (e) =>
+                        e &&
+                        (e.kind === 'Filler' ||
+                            e.kind === 'Mixed' ||
+                            e.kind === 'MangaCanon' ||
+                            e.kind === 'AnimeCanon' ||
+                            e.recap)
                 );
 
                 // Confirm whether series satisfies anime classification criteria:
                 // requires either an explicit database slug match from the server OR
                 // verified anime content markers present on the episode list
                 const isConfirmedAnime =
-                    (responseData.matched === true && Boolean(responseData.slug)) ||
-                    hasAnimeContentMarkers;
+                    (responseData.matched === true && Boolean(responseData.slug)) || hasAnimeContentMarkers;
 
                 const parsedData = {
                     episodes,
@@ -364,7 +379,9 @@ class AnimeMarkerService {
 
                 // Only emit debug log if anime markers were actually discovered
                 if (isConfirmedAnime && (hasAnimeContentMarkers || (responseData.matched && responseData.slug))) {
-                    log.debug(`Anime markers loaded for series ${seriesId}: ${Object.keys(episodes).length} episode entries, content kinds: ${Object.values(episodes).filter((e) => e.kind === 'Filler' || e.kind === 'Mixed').length} filler/mixed, ${Object.values(episodes).filter((e) => e.recap).length} recap`);
+                    log.debug(
+                        `Anime markers loaded for series ${seriesId}: ${Object.keys(episodes).length} episode entries, content kinds: ${Object.values(episodes).filter((e) => e.kind === 'Filler' || e.kind === 'Mixed').length} filler/mixed, ${Object.values(episodes).filter((e) => e.recap).length} recap`
+                    );
                 }
 
                 // Broadcast cache invalidation and UI updates to listeners
@@ -373,7 +390,10 @@ class AnimeMarkerService {
                 return parsedData;
             } catch (error) {
                 // Unexpected runtime exception during parsing or network call
-                log.error(`Anime markers fetch threw unexpectedly for series ${seriesId}: ${error?.message || error}`, error);
+                log.error(
+                    `Anime markers fetch threw unexpectedly for series ${seriesId}: ${error?.message || error}`,
+                    error
+                );
                 this._negativeCache.set(key, Date.now());
                 return null;
             } finally {
@@ -446,7 +466,13 @@ class AnimeMarkerService {
             // Verify if marker payload contains verified anime kinds (Filler, Mixed, Manga/Anime Canon, Recap)
             if (seriesMarkers.episodes && typeof seriesMarkers.episodes === 'object') {
                 const hasAnimeKinds = Object.values(seriesMarkers.episodes).some(
-                    (e) => e && (e.kind === 'Filler' || e.kind === 'Mixed' || e.kind === 'MangaCanon' || e.kind === 'AnimeCanon' || e.recap)
+                    (e) =>
+                        e &&
+                        (e.kind === 'Filler' ||
+                            e.kind === 'Mixed' ||
+                            e.kind === 'MangaCanon' ||
+                            e.kind === 'AnimeCanon' ||
+                            e.recap)
                 );
                 if (hasAnimeKinds) {
                     return true;
@@ -474,7 +500,13 @@ class AnimeMarkerService {
                 // Check if cached markers include verified filler/mixed/recap content kinds
                 if (cached.episodes && typeof cached.episodes === 'object') {
                     const hasAnimeKinds = Object.values(cached.episodes).some(
-                        (e) => e && (e.kind === 'Filler' || e.kind === 'Mixed' || e.kind === 'MangaCanon' || e.kind === 'AnimeCanon' || e.recap)
+                        (e) =>
+                            e &&
+                            (e.kind === 'Filler' ||
+                                e.kind === 'Mixed' ||
+                                e.kind === 'MangaCanon' ||
+                                e.kind === 'AnimeCanon' ||
+                                e.recap)
                     );
                     if (hasAnimeKinds) {
                         return true;
@@ -523,11 +555,7 @@ class AnimeMarkerService {
             });
         };
 
-        if (
-            checkAnimeGenre(item.Genres) ||
-            checkAnimeGenre(item.GenreItems) ||
-            checkAnimeGenre(item.SeriesGenres)
-        ) {
+        if (checkAnimeGenre(item.Genres) || checkAnimeGenre(item.GenreItems) || checkAnimeGenre(item.SeriesGenres)) {
             return true;
         }
 
@@ -540,11 +568,7 @@ class AnimeMarkerService {
             });
         };
 
-        if (
-            checkAnimeTag(item.Tags) ||
-            checkAnimeTag(item.TagItems) ||
-            checkAnimeTag(item.SeriesTags)
-        ) {
+        if (checkAnimeTag(item.Tags) || checkAnimeTag(item.TagItems) || checkAnimeTag(item.SeriesTags)) {
             return true;
         }
 
@@ -559,7 +583,8 @@ class AnimeMarkerService {
         }
 
         // 9. Japanese animation studios
-        const ANIME_STUDIO_REGEX = /\b(toei animation|studio ghibli|ghibli|madhouse|bones|mappa|wit studio|kyoto animation|ufotable|cloverworks|a-1 pictures|sunrise|shaft|pierrot|production i\.?g\.?|david production|trigger|gainax|tms entertainment|j\.?c\.?staff|comix wave films|coMix wave)\b/i;
+        const ANIME_STUDIO_REGEX =
+            /\b(toei animation|studio ghibli|ghibli|madhouse|bones|mappa|wit studio|kyoto animation|ufotable|cloverworks|a-1 pictures|sunrise|shaft|pierrot|production i\.?g\.?|david production|trigger|gainax|tms entertainment|j\.?c\.?staff|comix wave films|coMix wave)\b/i;
         const checkStudio = (sList) => {
             if (!Array.isArray(sList)) return false;
             return sList.some((s) => {
@@ -682,7 +707,12 @@ class AnimeMarkerService {
                     type: 'anime-canon',
                     label: getLabel('BadgeAnimeCanon', 'Anime Canon')
                 });
-            } else if (kindStr === 'mangacanon' || kindStr === 'manga_canon' || kindStr === 'canon' || marker.kind === 0) {
+            } else if (
+                kindStr === 'mangacanon' ||
+                kindStr === 'manga_canon' ||
+                kindStr === 'canon' ||
+                marker.kind === 0
+            ) {
                 pills.push({
                     id: 'canon',
                     type: 'canon',

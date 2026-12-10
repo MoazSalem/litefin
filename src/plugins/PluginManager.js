@@ -89,6 +89,15 @@ const BUNDLED_PLUGINS = [
     {
         id: 'home-screen-sections',
         load: () => import('./installed/home-screen-sections/index.js')
+    },
+
+    // -------------------------------------------------------------------------
+    // JellyfinHelper Discovery — personalized Seerr & Trakt recommendations
+    // Server dependency: jellyfin-helper
+    // -------------------------------------------------------------------------
+    {
+        id: 'jellyfin-helper',
+        load: () => import('./installed/jellyfin-helper/index.js')
     }
 ];
 
@@ -114,6 +123,10 @@ class PluginManager {
 
         // Whether the manager has been initialized
         this._initialized = false;
+
+        // The page currently mounted ({ pageId, pageEl }), so plugins that finish loading
+        // after it mounted still get its onPageLoad (see _replayCurrentPage)
+        this._currentPage = null;
 
         // Resolves once init() has finished loading every bundled plugin.
         // Consumers that render before plugins are ready (e.g. the home hero
@@ -154,6 +167,25 @@ class PluginManager {
         this._initialized = true;
         log.info(`Plugin system ready. ${this._plugins.size} plugin(s) active.`);
         this._resolveReady();
+
+        this._replayCurrentPage();
+    }
+
+    /**
+     * Give the page that is already mounted to the plugins that just loaded.
+     *
+     * init() runs after the splash screen is hidden, so the first page (a details page
+     * opened from a link, a refresh or a deep link) mounts before any plugin is loaded,
+     * and its notifyPageLoad reached none of them. MDBList ratings, for one, never
+     * appeared on that page. Plugins that already had this page's onPageLoad (loaded
+     * before it mounted) don't get it twice.
+     * @private
+     */
+    _replayCurrentPage() {
+        const page = this._currentPage;
+        if (!page || !page.pageEl || page.pageEl.isConnected === false) return;
+        log.info(`Replaying page load '${page.pageId}' to plugins loaded after it mounted`);
+        this._dispatchPageLoad(page);
     }
 
     /**
@@ -361,11 +393,23 @@ class PluginManager {
      * @param {HTMLElement} pageEl - The page's root DOM element
      */
     notifyPageLoad(pageId, pageEl) {
+        this._currentPage = { pageId, pageEl };
+        this._dispatchPageLoad(this._currentPage);
+    }
+
+    /**
+     * Call onPageLoad on every enabled plugin that hasn't had it for this page yet.
+     *
+     * @param {{ pageId: string, pageEl: HTMLElement }} page - A page recorded by notifyPageLoad
+     * @private
+     */
+    _dispatchPageLoad(page) {
         for (const [id, entry] of this._plugins) {
-            if (!entry.enabled) continue;
+            if (!entry.enabled || entry.loadedPage === page) continue;
+            entry.loadedPage = page;
             try {
                 if (typeof entry.plugin.onPageLoad === 'function') {
-                    entry.plugin.onPageLoad(pageId, pageEl, entry.api);
+                    entry.plugin.onPageLoad(page.pageId, page.pageEl, entry.api);
                 }
             } catch (err) {
                 log.error(`Plugin '${id}' onPageLoad() threw:`, err);
@@ -379,7 +423,10 @@ class PluginManager {
      * @param {string} pageId - Route/page identifier
      */
     notifyPageUnload(pageId) {
+        this._currentPage = null;
         for (const [id, entry] of this._plugins) {
+            // Drop the reference to the unmounted page so detached DOM elements aren't retained
+            entry.loadedPage = null;
             if (!entry.enabled) continue;
             try {
                 if (typeof entry.plugin.onPageUnload === 'function') {
@@ -612,6 +659,7 @@ class PluginManager {
         this._plugins.clear();
 
         serverPluginClient.reset();
+        this._currentPage = null;
         this._initialized = false;
         this._readyPromise = new Promise((resolve) => {
             this._resolveReady = resolve;

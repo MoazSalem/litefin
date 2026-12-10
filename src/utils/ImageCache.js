@@ -98,6 +98,16 @@ const MAX_WARMED = 150;
  */
 const MAX_RETAINED_IMAGES = 20;
 
+/**
+ * Number of Image instances kept for preload(urls, { keep: true }) on modern engines.
+ * Chromium keeps a loaded image in its memory cache only while something references
+ * it; without a reference the grid's later request goes to the disk cache instead
+ * (Samsung Tizen 9: a fresh app made 84 poster requests in 12 Films presses; with
+ * the pre-loaded posters kept, 35, the same as a library visited before). Covers a
+ * full library page (150 at most) plus a margin. Released by cancel().
+ */
+const MAX_KEPT_IMAGES = 200;
+
 class ImageCache {
     constructor() {
         // ====================================================================
@@ -138,8 +148,11 @@ class ImageCache {
         // ====================================================================
         // LEGACY WEBKIT RETENTION RING BUFFER
         // ====================================================================
-        /** Small ring buffer of retained Image instances (legacy only). */
+        /** Ring buffer of retained Image instances (legacy, and kept pre-loads). */
         this._retainedImages = [];
+
+        /** URLs whose Image instance must be kept after loading (lookup map). */
+        this._keepMap = Object.create(null);
 
         // ====================================================================
         // SCROLL / INTERACTION PAUSE STATE
@@ -186,8 +199,13 @@ class ImageCache {
      * are throttled to MAX_CONCURRENT to protect the TV connection pool.
      *
      * @param {string[]} urls - Image URLs to pre-warm.
+     * @param {Object} [options]
+     * @param {boolean} [options.keep=false] - Keep the loaded images referenced until
+     *   cancel(), so Chromium serves them from its memory cache. Already warmed URLs
+     *   are loaded again (a cheap cache hit) so they are kept too.
      */
-    preload(urls) {
+    preload(urls, options = {}) {
+        const keep = options.keep === true;
         if (!this._ready || !urls || urls.length === 0) return;
 
         const freshCount = this._queue.length;
@@ -196,7 +214,8 @@ class ImageCache {
         for (let i = 0; i < urls.length; i++) {
             const url = urls[i];
             if (!url) continue;
-            if (this._warmedMap[url]) {
+            if (keep) this._keepMap[url] = true;
+            if (this._warmedMap[url] && !keep) {
                 // Requested item is already in warm cache
                 this._hits++;
                 continue;
@@ -336,8 +355,9 @@ class ImageCache {
             this._resumeTimer = null;
         }
 
-        /* ── 5. Release retained legacy Image references ─────────────────── */
+        /* ── 5. Release retained / kept Image references ───────────────────── */
         this._retainedImages = [];
+        this._keepMap = Object.create(null);
 
         log.info(`ImageCache cancelled: ${abortedCount} in-flight aborted, ${queuedCount} queued dropped.`);
     }
@@ -472,8 +492,9 @@ class ImageCache {
                     if (this._activeCount > 0) this._activeCount--;
 
                     // Keep a live reference on legacy WebKit so GC cannot
-                    // evict freshly decoded preloaded resources.
-                    if (loaded && isLegacyWebKit) this._retainImage(img);
+                    // evict freshly decoded preloaded resources, and for
+                    // preload(..., { keep: true }) (memory cache hits).
+                    if (loaded && (isLegacyWebKit || this._keepMap[url])) this._retainImage(img);
 
                     this._processQueue();
                 }, INTER_LOAD_DELAY_MS);
@@ -557,7 +578,8 @@ class ImageCache {
     _retainImage(img) {
         this._retainedImages.push(img);
 
-        while (this._retainedImages.length > MAX_RETAINED_IMAGES) {
+        const max = isLegacyWebKit ? MAX_RETAINED_IMAGES : MAX_KEPT_IMAGES;
+        while (this._retainedImages.length > max) {
             this._retainedImages.shift();
         }
     }

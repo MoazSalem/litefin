@@ -12,6 +12,17 @@
  * page (/seerr/:mediaType/:tmdbId) so it can be requested. Without a match and
  * without Seerr, Litefin opens as usual.
  *
+ * A launcher that knows the server's own item id (a "continue watching" row
+ * built from /UserItems/Resume) can pass it instead of, or beside, the TMDB id:
+ *
+ *   { id: 'org.litefin.app', params: { itemId: '<item id>', play: true, tmdbId?: 1399, mediaType?: 'tv' } }
+ *
+ * With play the item plays at once from its saved position, the way the Play
+ * key does on a card (QuickPlay): an episode resumes where it stopped, a series
+ * plays its Next Up. Without play its details page opens. An item id the
+ * active profile cannot see falls back to the TMDB id when one was sent, so a
+ * launcher can send both and still work with Litefin versions before this.
+ *
  * Mirrors SmartHubManager: a cold start is resolved before the router starts
  * and opened by the default route (openStartupTarget), a relaunch while Litefin
  * runs opens it directly, and both wait for the profile picker when it shows.
@@ -27,6 +38,7 @@ import { state } from '../core/StateManager.js';
 import { router } from '../core/Router.js';
 import { logger } from '../utils/Logger.js';
 import { pinManager } from '../utils/PinManager.js';
+import { quickPlayItem } from '../utils/QuickPlay.js';
 import { storage } from '../utils/StorageService.js';
 
 const log = logger.create('LaunchTargetManager');
@@ -134,7 +146,7 @@ class LaunchTargetManager {
     handleRelaunch(rawParams) {
         const params = parseLaunchParams(rawParams);
         if (!params) return;
-        log.info(`Relaunched for ${params.mediaType} ${params.tmdbId}`);
+        log.info(`Relaunched for ${describe(params)}`);
 
         /* webOS fires webOSRelaunch before the page is visible again. App's resume
          * handling (e.g. "show profiles when returning to app") runs on app:visible
@@ -204,14 +216,14 @@ class LaunchTargetManager {
         }
         const params = parseLaunchParams(raw);
         if (!params) return;
-        log.info(`Launched for ${params.mediaType} ${params.tmdbId}`);
+        log.info(`Launched for ${describe(params)}`);
         this._pending = await this._preparePending(params);
     }
 
     /**
      * Build a pending target, looked up for the active profile when signed in.
      *
-     * @param {{ tmdbId: number, mediaType: string, title: string }} params
+     * @param {Object} params - Parsed launch params (see parseLaunchParams)
      * @returns {Promise<Object>} Pending target (see _pending)
      * @private
      */
@@ -240,6 +252,17 @@ class LaunchTargetManager {
             return;
         }
         router.setHistory(['/home']);
+        // The item itself was found: play it as the Play key would, its details page if that fails.
+        const found = path.slice('/details/'.length);
+        if (pending.params.play && path.startsWith('/details/') && sameId(found, pending.params.itemId)) {
+            let played = false;
+            try {
+                played = await quickPlayItem(found);
+            } catch (e) {
+                log.warn('Playing the launch target failed:', e?.message || e);
+            }
+            if (played) return;
+        }
         router.navigate(path);
     }
 
@@ -247,10 +270,11 @@ class LaunchTargetManager {
      * ========================================================================
      * Launch Target Route Resolution
      * ========================================================================
-     * Determines target route: library item details if matched, else Seerr details.
+     * Determines target route: the sent item's details when the server has it,
+     * else the library item matched by TMDB id, else Seerr details.
      * Bounded by RESOLVE_TIMEOUT_MS overall so slow queries never exceed the budget.
      *
-     * @param {{ tmdbId: number, mediaType: string, title: string }} params
+     * @param {{ tmdbId?: number, mediaType?: string, title: string, itemId?: string }} params
      * @returns {Promise<string|null>} Route path, or null when there is nothing to open
      * @private
      */
@@ -269,13 +293,26 @@ class LaunchTargetManager {
             });
         };
 
+        // The server's own item id, when the launcher sent one
+        if (params.itemId) {
+            let item = null;
+            try {
+                item = await withTimeout(api.getItem(params.itemId), RESOLVE_TIMEOUT_MS);
+            } catch (e) {
+                log.warn('Launch target item lookup failed:', e?.message || e);
+            }
+            if (item && item.Id) return `/details/${item.Id}`;
+            if (!params.tmdbId) return null;
+            log.info('Launch target item not found — trying its TMDB id');
+        }
+
         // Probed alongside the lookup (cached once per session by seerr client)
         const seerrAvailable = seerr.isAvailable().catch(() => false);
 
         let itemId = null;
         try {
-            // Race the library query against the overall timeout budget
-            itemId = await withTimeout(this._findLibraryItem(params), RESOLVE_TIMEOUT_MS);
+            // Race the library query against what is left of the overall timeout budget
+            itemId = await withTimeout(this._findLibraryItem(params), RESOLVE_TIMEOUT_MS - (Date.now() - startTime));
         } catch (e) {
             log.warn('Library lookup for launch target failed:', e?.message || e);
         }
@@ -352,13 +389,18 @@ class LaunchTargetManager {
  * ============================================================================
  * Validates and extracts launch parameters:
  *   { tmdbId: number|string, mediaType: 'movie'|'tv'|'series', title?: string }
+ *   { itemId: string, play?: boolean, tmdbId?, mediaType?, title? }
+ *
+ * itemId is the server's item id (Jellyfin's 32 hex digits, Emby's digits);
+ * anything else is ignored, since it goes into a route.
  *
  * Supports parameters provided directly at top-level or encapsulated within a
  * nested `params` wrapper object (standard format used by webOS applicationManager
  * launch service requests).
  *
  * @param {Object|null} raw - Raw launch parameters object
- * @returns {{ tmdbId: number, mediaType: string, title: string }|null} Normalized parameters or null
+ * @returns {{ tmdbId?: number, mediaType?: string, title: string, itemId?: string, play?: boolean }|null}
+ *   Normalized parameters or null
  */
 export function parseLaunchParams(raw) {
     // Reject null or non-object arguments
@@ -367,23 +409,41 @@ export function parseLaunchParams(raw) {
     // Support both direct payloads ({ tmdbId, ... }) and nested parameters wrappers
     // ({ params: { tmdbId, ... } }) as dispatched by webOS applicationManager launch calls
     const payload = raw.params && typeof raw.params === 'object' ? raw.params : raw;
+    const title = typeof payload.title === 'string' ? payload.title : '';
+
+    // The server's own item id, when sent and well-formed
+    const itemId =
+        typeof payload.itemId === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(payload.itemId) ? payload.itemId : null;
 
     // Parse numeric TMDB ID ensuring positive integer value
     const tmdbId = parseInt(payload.tmdbId, 10);
-    if (!(tmdbId > 0)) return null;
-
     // Normalize media category identifier
     const type = String(payload.mediaType || '').toLowerCase();
-    if (type !== 'movie' && type !== 'tv' && type !== 'series') {
+    const knownType = type === 'movie' || type === 'tv' || type === 'series';
+    if (tmdbId > 0 && !knownType && !itemId) {
         log.warn(`Launch params ignored — unknown mediaType "${payload.mediaType}"`);
-        return null;
     }
+    const tmdb = tmdbId > 0 && knownType ? { tmdbId, mediaType: type === 'movie' ? 'movie' : 'tv' } : null;
 
+    if (!itemId) return tmdb ? { ...tmdb, title } : null;
     return {
-        tmdbId,
-        mediaType: type === 'movie' ? 'movie' : 'tv',
-        title: typeof payload.title === 'string' ? payload.title : ''
+        ...(tmdb || {}),
+        title,
+        itemId,
+        play: payload.play === true || payload.play === 'true'
     };
+}
+
+/** Item ids compare without dashes and case (Jellyfin writes them both ways). */
+function sameId(a, b) {
+    const plain = (id) => String(id).replace(/-/g, '').toLowerCase();
+    return plain(a) === plain(b);
+}
+
+/** What a launch asks for, for the log. */
+function describe(params) {
+    if (params.itemId) return `item ${params.itemId}${params.play ? ' (play)' : ''}`;
+    return `${params.mediaType} ${params.tmdbId}`;
 }
 
 export const launchTargetManager = new LaunchTargetManager();

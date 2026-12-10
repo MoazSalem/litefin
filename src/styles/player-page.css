@@ -25,6 +25,12 @@
     /* Above sidebar (1000) */
 }
 
+/* The player page never shows a theme's page gradient (.page::before): the page is
+   transparent and above everything, so it would cover the video or flash on close. */
+.page.player-page::before {
+    display: none !important;
+}
+
 /* ==========================================================================
    Loading Overlay & Backdrop Transition Layer
    ========================================================================== */
@@ -100,6 +106,12 @@ html[data-platform="webos"] .player-container {
     height: 100%;
     object-fit: contain;
     background: #000;
+}
+
+/* Keep the webOS <video> element transparent so it does not mask the native
+   hardware video plane rendered behind the Chromium webview. */
+html[data-platform="webos"] .player-container video {
+    background: transparent !important;
 }
 
 /* ExoPlayer Surface Proxy:
@@ -659,13 +671,13 @@ html[data-light-music-player="true"] .audio-subtitle {
  * and text-shadow depth remain fully consistent with the primary subtitle.
  * ========================================================================== */
 .subtitle-overlay.secondary {
-    /* Clear bottom pin from base subtitle-overlay */
-    bottom: auto;
-    /* Baseline top offset for standard placement */
-    top: 10%;
-    /* Anchor scaling transitions to top center */
-    -webkit-transform-origin: top center;
-    transform-origin: top center;
+    /* Baseline bottom offset for standard placement (anchored from bottom) */
+    bottom: 80%;
+    /* Neutralize top constraint so cues expand upward without jumping */
+    top: auto;
+    /* Anchor scaling transitions to bottom center */
+    -webkit-transform-origin: bottom center;
+    transform-origin: bottom center;
 }
 
 /* ==========================================================================
@@ -696,11 +708,16 @@ html[data-light-music-player="true"] .audio-subtitle {
 }
 
 .subtitle-overlay.pos-top,
-.subtitle-overlay.secondary:not(.pos-bottom),
 .player-page .subtitle-overlay.pos-top,
 .player-container ~ .subtitle-overlay.pos-top {
     bottom: auto;
     top: 10%;
+    -webkit-transform-origin: top center;
+    transform-origin: top center;
+}
+
+.subtitle-overlay.secondary:not(.pos-bottom) {
+    /* Upper hemisphere origin for smooth downward dodging and scaling */
     -webkit-transform-origin: top center;
     transform-origin: top center;
 }

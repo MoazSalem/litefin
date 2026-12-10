@@ -1,6 +1,6 @@
 {
     "id": "org.litefin.app",
-    "version": "2.10.0",
+    "version": "2.10.200",
     "vendor": "Litefin",
     "type": "web",
     "main": "index.html",
@@ -17,9 +17,7 @@
     "iconColor": "#0f0a14",
     "supportTouchMode": "full",
     "enablePigScreenSaver": false,
-    "screenSaverProperties": {
-        "preferredType": 2
-    },
+    "resolution": "1920x1080",
     "requiredPermissions": [
         "time.query"
     ]

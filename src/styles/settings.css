@@ -263,7 +263,11 @@ html[data-layout-tier="ultra-legacy"] .settings-menu-btn .menu-icon {
     align-items: center;
     padding: 24px 24px;
     min-height: 80px;
-    transition: background-color 0.2s ease;
+    /*
+     * No background-color fade for the focus highlight: the row is painted into
+     * the panel's scrolling layer, so every frame of the fade repainted the whole
+     * panel (Samsung Tizen 9 TV, scrolling the panel: 17% -> 10.5% repeated frames).
+     */
     border-radius: var(--jf-border-radius);
     margin: 8px 0;
     border: 1px solid transparent;
@@ -1310,6 +1314,117 @@ html[data-layout-tier="ultra-legacy"] .about-device-specs-grid .about-device-til
     box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.28), 0 0 18px var(--jf-accent, #00a4dc), 0 4px 14px rgba(0, 0, 0, 0.5) !important;
     outline: none !important;
     z-index: 5 !important;
+}
+
+/* ==========================================================================
+   About Dialog Modals — Light Theme Overrides (Classic Light, Frost, Paper)
+   ========================================================================== */
+
+/* Modal surface and border: replace hardcoded dark charcoal with light card surface */
+html[data-theme-mode="classic-light"] .settings-modal.about-dialog-modal,
+html[data-theme-mode="frost"] .settings-modal.about-dialog-modal,
+html[data-theme-mode="paper"] .settings-modal.about-dialog-modal {
+    background: var(--jf-card-bg, #ffffff);
+    border-color: var(--jf-input-border, rgba(0, 0, 0, 0.14));
+    box-shadow: var(--jf-shadow-lg, 0 20px 60px rgba(0, 0, 0, 0.18));
+}
+
+/* Modal header & footer bars: use subtle secondary surface and dark divider */
+html[data-theme-mode="classic-light"] .about-dialog-header,
+html[data-theme-mode="frost"] .about-dialog-header,
+html[data-theme-mode="paper"] .about-dialog-header {
+    background: var(--jf-background-alt, rgba(0, 0, 0, 0.03));
+    border-bottom-color: var(--jf-divider, rgba(0, 0, 0, 0.08));
+}
+
+html[data-theme-mode="classic-light"] .about-dialog-actions,
+html[data-theme-mode="frost"] .about-dialog-actions,
+html[data-theme-mode="paper"] .about-dialog-actions {
+    background: var(--jf-background-alt, rgba(0, 0, 0, 0.03));
+    border-top-color: var(--jf-divider, rgba(0, 0, 0, 0.08));
+}
+
+/* Device specification tiles & QR cards: switch translucent white to light-ink chrome */
+html[data-theme-mode="classic-light"] .about-device-tile,
+html[data-theme-mode="frost"] .about-device-tile,
+html[data-theme-mode="paper"] .about-device-tile,
+html[data-theme-mode="classic-light"] .about-qr-card,
+html[data-theme-mode="frost"] .about-qr-card,
+html[data-theme-mode="paper"] .about-qr-card {
+    background: var(--jf-input-bg, rgba(0, 0, 0, 0.04));
+    border-color: var(--jf-input-border, rgba(0, 0, 0, 0.1));
+    box-shadow: none;
+}
+
+/* QR URL chip & QR card image backing shadow */
+html[data-theme-mode="classic-light"] .about-qr-url-chip,
+html[data-theme-mode="frost"] .about-qr-url-chip,
+html[data-theme-mode="paper"] .about-qr-url-chip {
+    background: var(--jf-button-bg, rgba(0, 0, 0, 0.06));
+}
+
+html[data-theme-mode="classic-light"] .about-qr-image-wrap,
+html[data-theme-mode="frost"] .about-qr-image-wrap,
+html[data-theme-mode="paper"] .about-qr-image-wrap {
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+    border: 1px solid var(--jf-input-border, rgba(0, 0, 0, 0.1));
+}
+
+/* Codec badges: deepen semantic text colors for high contrast on light tiles */
+html[data-theme-mode="classic-light"] .about-codec-badge,
+html[data-theme-mode="frost"] .about-codec-badge,
+html[data-theme-mode="paper"] .about-codec-badge {
+    background: var(--jf-button-bg, rgba(0, 0, 0, 0.06));
+    color: var(--jf-text-primary, #111111);
+    border-color: var(--jf-input-border, rgba(0, 0, 0, 0.12));
+}
+
+html[data-theme-mode="classic-light"] .about-codec-badge.supported,
+html[data-theme-mode="frost"] .about-codec-badge.supported,
+html[data-theme-mode="paper"] .about-codec-badge.supported {
+    background: rgba(46, 125, 50, 0.12);
+    color: #1b5e20;
+    border-color: rgba(46, 125, 50, 0.3);
+}
+
+html[data-theme-mode="classic-light"] .about-codec-badge.unsupported,
+html[data-theme-mode="frost"] .about-codec-badge.unsupported,
+html[data-theme-mode="paper"] .about-codec-badge.unsupported {
+    background: rgba(211, 47, 47, 0.09);
+    color: #992b2b;
+    border-color: rgba(211, 47, 47, 0.24);
+}
+
+html[data-theme-mode="classic-light"] .about-codec-badge.disabled,
+html[data-theme-mode="frost"] .about-codec-badge.disabled,
+html[data-theme-mode="paper"] .about-codec-badge.disabled {
+    background: rgba(237, 108, 2, 0.12);
+    color: #9a4a00;
+    border-color: rgba(237, 108, 2, 0.3);
+}
+
+/* Dialog close button idle & focused states on light backgrounds */
+html[data-theme-mode="classic-light"] .about-dialog-close-btn,
+html[data-theme-mode="frost"] .about-dialog-close-btn,
+html[data-theme-mode="paper"] .about-dialog-close-btn {
+    background: var(--jf-button-bg, rgba(0, 0, 0, 0.06)) !important;
+    border-color: var(--jf-input-border, rgba(0, 0, 0, 0.16)) !important;
+    color: var(--jf-text-primary, #111111) !important;
+}
+
+html[data-theme-mode="classic-light"] .about-dialog-close-btn:focus,
+html[data-theme-mode="classic-light"] .about-dialog-close-btn.focused,
+html[data-theme-mode="classic-light"] .about-dialog-close-btn:hover,
+html[data-theme-mode="frost"] .about-dialog-close-btn:focus,
+html[data-theme-mode="frost"] .about-dialog-close-btn.focused,
+html[data-theme-mode="frost"] .about-dialog-close-btn:hover,
+html[data-theme-mode="paper"] .about-dialog-close-btn:focus,
+html[data-theme-mode="paper"] .about-dialog-close-btn.focused,
+html[data-theme-mode="paper"] .about-dialog-close-btn:hover {
+    background: var(--jf-accent, #00a4dc) !important;
+    color: var(--jf-accent-content-color, #ffffff) !important;
+    border-color: var(--jf-accent, #00a4dc) !important;
+    box-shadow: 0 0 0 2px rgba(var(--jf-accent-rgb, 0, 164, 220), 0.25), 0 4px 14px rgba(0, 0, 0, 0.16) !important;
 }
 
 /* ==========================================================================

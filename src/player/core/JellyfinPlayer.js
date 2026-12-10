@@ -320,6 +320,10 @@ export class JellyfinPlayer extends EventEmitter {
         // (see the resumeseekfailed handler); any other restart creates new options
         this._resumeRetryOptions = null;
 
+        // Play options of the single bounded remux/transcode restart allowed for
+        // audiotrackswitchfailed so DirectPlay-only servers cannot loop forever
+        this._audioTrackSwitchRetryOptions = null;
+
         // Play options of the reload a stuck seek gets (see the seekstuck handler)
         this._seekReloadOptions = null;
 
@@ -890,6 +894,46 @@ export class JellyfinPlayer extends EventEmitter {
             }
 
             if (this._currentPlayOptions && !this._audioRestartInProgress) {
+                // =============================================================
+                // Bounded Audio Track Switch Recovery Guard
+                // =============================================================
+                // Prevent an infinite restart loop when server remuxing is
+                // unavailable (e.g. a DirectPlay-only server that ignores
+                // EnableDirectPlay=false and still returns SupportsDirectPlay=true,
+                // SupportsDirectStream=false) or when the remuxed stream still
+                // cannot switch/decode the requested audio track.
+                //
+                // Stop retrying if:
+                //   1. We already restarted for audiotrackswitchfailed on this
+                //      exact play options instance, OR
+                //   2. We already requested 'remux' or 'transcode' yet the
+                //      server still returned a DirectPlay-only response.
+                // =============================================================
+                const alreadyRetriedAudioSwitch = Boolean(
+                    this._audioTrackSwitchRetryOptions &&
+                    this._currentPlayOptions === this._audioTrackSwitchRetryOptions
+                );
+                const remuxUnavailableOnDirectPlay =
+                    (this._playbackMode === 'remux' || this._playbackMode === 'transcode') &&
+                    this._currentPlayMethod === 'DirectPlay';
+
+                if (alreadyRetriedAudioSwitch || remuxUnavailableOnDirectPlay) {
+                    log.error(
+                        'audiotrackswitchfailed: bounded recovery exhausted ' +
+                        `(mode=${this._playbackMode}, playMethod=${this._currentPlayMethod}, ` +
+                        `audioIndex=${targetIndex}) — stopping playback`
+                    );
+                    this.emit(PlayerEvent.ERROR, {
+                        code: 'AUDIO_REMUX_UNAVAILABLE',
+                        message: remuxUnavailableOnDirectPlay
+                            ? 'This audio track is not supported on this device and server remuxing is unavailable. Try another version or audio track.'
+                            : 'Failed to switch to the selected audio track. Try another version or audio track.',
+                        type: 'playback'
+                    });
+                    this.stop();
+                    return;
+                }
+
                 const currentTicks = this.getCurrentPositionTicks();
 
                 // Build clean restart options carrying active audio and subtitle tracks
@@ -916,6 +960,9 @@ export class JellyfinPlayer extends EventEmitter {
                     playbackMode: this._playbackMode === 'transcode' ? 'transcode' : 'remux'
                 };
 
+                // Track this exact restart attempt by object identity so a second
+                // audiotrackswitchfailed on the restarted session terminates cleanly
+                this._audioTrackSwitchRetryOptions = restartOptions;
                 this._currentPlayOptions = restartOptions;
                 this._lastPlayOptions = restartOptions;
                 this._audioRestartInProgress = true;
@@ -1832,6 +1879,10 @@ export class JellyfinPlayer extends EventEmitter {
                 this._userPlaybackMode = requestedMode;
                 // Fresh playback request resets the escalation safeguard
                 this._directPlayEscalated = false;
+                // Speed to start at (remembered speed); applied once the backend has loaded
+                if (options.playbackSpeed) {
+                    this._playbackSpeed = options.playbackSpeed;
+                }
             } else {
                 this._itemFallbackMode = { itemId: options.itemId, mode: this._playbackMode };
             }
@@ -2249,8 +2300,9 @@ export class JellyfinPlayer extends EventEmitter {
                 mediaAttachments: mediaSource.MediaAttachments || [],
                 // Use the resolved _backendType string so SubtitleManager knows
                 // whether it should attempt embedded-native subtitle routing
-                // (Tizen only) or always defer to external text/ASS/PGS paths.
+                // (Tizen / Android ExoPlayer) or defer to external text/ASS/PGS paths.
                 backendType: this._backendType,
+                selectNativeText: backend?.selectNativeTextTrack?.bind(backend),
                 videoElement: (backend && backend.getVideoElement) ? backend.getVideoElement() : null,
                 playMethod: this._currentPlayMethod,
                 isHdr: this.isCurrentMediaHDR()
@@ -2400,11 +2452,11 @@ export class JellyfinPlayer extends EventEmitter {
             const isAudioItemSetup = options.item?.MediaType === 'Audio' ||
                 options.item?.Type === 'AudioBook';
 
-            const awaitTracks = PlayerSettings.get('awaitTracksBeforePlayback');
+            const awaitTracks = PlayerSettings.get('awaitTracksBeforePlayback') &&
+                !this._subtitleManager.canTryNativeText(this._currentSubtitleStreamIndex);
 
             if (awaitTracks && !isAudioItemSetup && this._currentSubtitleStreamIndex !== undefined && this._currentSubtitleStreamIndex !== -1) {
                 log.info('[Play-Flow] Awaiting subtitle track setup pre-flight...');
-                this._playSetupInProgress = true;
 
                 let preFlightTimeoutId = null;
                 try {
@@ -2420,7 +2472,9 @@ export class JellyfinPlayer extends EventEmitter {
                      * the background asynchronously.
                      * -----------------------------------------------------------------
                      */
-                    const subtitlePromise = this.setSubtitleStreamIndex(this._currentSubtitleStreamIndex);
+                    const subtitlePromise = this.setSubtitleStreamIndex(this._currentSubtitleStreamIndex, {
+                        initialSetup: true
+                    });
 
                     const timeoutPromise = new Promise((_, reject) => {
                         preFlightTimeoutId = setTimeout(() => {
@@ -2436,7 +2490,6 @@ export class JellyfinPlayer extends EventEmitter {
                     if (preFlightTimeoutId) {
                         clearTimeout(preFlightTimeoutId);
                     }
-                    this._playSetupInProgress = false;
                 }
                 if (isSuperseded()) return abandon('subtitle pre-flight');
 
@@ -2558,11 +2611,9 @@ export class JellyfinPlayer extends EventEmitter {
                 // Initialize the SubtitleManager with the selected subtitle track.
                 // The subtitle index is already included in the server request, so
                 // this call only needs to set up CLIENT-SIDE rendering.
-                this._playSetupInProgress = true;
                 // Fire-and-forget — don't block playback on subtitle fetch
-                this.setSubtitleStreamIndex(this._currentSubtitleStreamIndex)
-                    .catch((err) => log.warn('Initial subtitle setup failed:', err))
-                    .finally(() => { this._playSetupInProgress = false; });
+                this.setSubtitleStreamIndex(this._currentSubtitleStreamIndex, { initialSetup: true })
+                    .catch((err) => log.warn('Initial subtitle setup failed:', err));
             }
 
             /*
@@ -2887,6 +2938,7 @@ export class JellyfinPlayer extends EventEmitter {
             this._currentMediaSource = null;
             this._currentPlayOptions = null;
             this._directPlayEscalated = false;
+            this._audioTrackSwitchRetryOptions = null;
         }
 
         this._isPlaying = false;
@@ -3252,8 +3304,13 @@ export class JellyfinPlayer extends EventEmitter {
      * SubtitleStreamIndex — we must restart playback from the current position.
      *
      * @param {number} index - Subtitle stream index (-1 to disable)
+     * @param {Object} [options]
+     * @param {boolean} [options.initialSetup] - Track already selected in the playback request
      */
-    async setSubtitleStreamIndex(index) {
+    async setSubtitleStreamIndex(index, { initialSetup = false } = {}) {
+        const playRequest = this._playRequestId;
+        const subtitleRequest = (this._subtitleRequestId = (this._subtitleRequestId || 0) + 1);
+
         // =====================================================================
         // Prewarm Cache Invalidation
         // =====================================================================
@@ -3263,7 +3320,7 @@ export class JellyfinPlayer extends EventEmitter {
         // fetch fresh item metadata from Jellyfin rather than reusing stale
         // prewarmed metadata with the previous default subtitle track.
         // =====================================================================
-        if (!this._playSetupInProgress && this._currentSubtitleStreamIndex !== index) {
+        if (!initialSetup && this._currentSubtitleStreamIndex !== index) {
             log.info(`[Prewarm] Invalidating prewarm cache due to subtitle stream change (${this._currentSubtitleStreamIndex} -> ${index})`);
             prewarmManager.invalidateCache();
         }
@@ -3296,7 +3353,7 @@ export class JellyfinPlayer extends EventEmitter {
         //                   VOBSUB, ASS, SSA). Simple Text formats (SRT, VTT) are 
         //                   delivered externally — no restart needed for those.
         //
-        // Guards: _playSetupInProgress     → called from play()'s own setup;
+        // Guards: initialSetup     → called from play()'s own setup;
         //                                    subtitle index already in server req.
         //         _burnInRestartInProgress → already inside a restart; prevents
         //                                    re-entrant second restart from play().
@@ -3333,7 +3390,7 @@ export class JellyfinPlayer extends EventEmitter {
 
         const needsBurnInRestart = burnIn === 'all' || isComplexBurnIn;
 
-        if (needsBurnInRestart && this._currentPlayOptions && !this._burnInRestartInProgress && !this._playSetupInProgress) {
+        if (needsBurnInRestart && this._currentPlayOptions && !this._burnInRestartInProgress && !initialSetup) {
             log.info(`Burn-in restart (mode: ${burnIn}, track: ${index}) — retranscoding`);
 
             // Capture current position so we can resume from the same spot
@@ -3390,6 +3447,9 @@ export class JellyfinPlayer extends EventEmitter {
         // Let SubtitleManager determine the best delivery method
         const delivery = await this._subtitleManager.setPrimaryTrack(index);
 
+        // An older load must not change the backend or notify the OSD after a switch.
+        if (playRequest !== this._playRequestId || subtitleRequest !== this._subtitleRequestId) return;
+
         // If SubtitleManager chose embedded native, we need to tell the backend.
         //
         // IMPORTANT: In a transcoding session (Transcode or DirectStream play method)
@@ -3401,7 +3461,7 @@ export class JellyfinPlayer extends EventEmitter {
             const isTranscoding = this._currentPlayMethod === 'Transcode' ||
                 this._currentPlayMethod === 'DirectStream';
 
-            if (isTranscoding && this._currentPlayOptions && !this._burnInRestartInProgress && !this._playSetupInProgress) {
+            if (isTranscoding && this._currentPlayOptions && !this._burnInRestartInProgress && !initialSetup) {
                 // Same restart pattern as burn-in — we reuse the burn-in guard flag
                 // because the two paths are mutually exclusive (burn-in was already
                 // checked earlier and would have returned by now).
@@ -3445,7 +3505,7 @@ export class JellyfinPlayer extends EventEmitter {
                 // Skip explicit backend call during initial playback setup.
                 // TizenAVPlayer natively handles initial track selection via _pendingSubtitleIndex
                 // deferred until the 'onbufferingcomplete' event safely transitions the player.
-                if (this._playSetupInProgress) {
+                if (initialSetup) {
                     log.info('Skipping backend subtitle assignment during initial play (Tizen handles natively via pending index)');
                 } else if (index === -1) {
                     this._backend.setSubtitleStreamIndex(-1);
@@ -4482,8 +4542,8 @@ export class JellyfinPlayer extends EventEmitter {
        HDR DETECTION UTILITY
        =========================================================================
        Determines if the currently loaded/playing media source contains a video
-       stream in High Dynamic Range (HDR). Checks the video stream properties
-       which are parsed dynamically from the Jellyfin media metadata.
+       stream in High Dynamic Range (HDR) or Dolby Vision (DoVi). Checks stream
+       and item metadata across Jellyfin and Emby server schemas.
        ========================================================================= */
     isCurrentMediaHDR() {
         // Retrieve the selected active media source
@@ -4501,23 +4561,147 @@ export class JellyfinPlayer extends EventEmitter {
         }
 
         // ---------------------------------------------------------------------
-        // Check 1: Coarse range description (e.g. HDR vs SDR)
+        // Check 1: Coarse range description (e.g. HDR, DOVI, DolbyVision, HLG)
         // ---------------------------------------------------------------------
         const videoRange = (videoStream.VideoRange || '').toUpperCase();
-        if (videoRange.includes('HDR')) {
+        if (
+            videoRange.includes('HDR') ||
+            videoRange.includes('DOVI') ||
+            videoRange.includes('DOLBY') ||
+            videoRange.includes('HLG')
+        ) {
             return true;
         }
 
         // ---------------------------------------------------------------------
-        // Check 2: Fine-grained Range Type (e.g., HDR10, HDR10Plus, DOVI, HLG)
-        // Ensure we filter out explicit 'SDR' values
+        // Check 2: Fine-grained range types across Jellyfin & Emby fields
+        // Filter out explicit non-HDR / unknown sentinel values
         // ---------------------------------------------------------------------
-        const videoRangeType = (videoStream.VideoRangeType || '').toUpperCase();
-        if (videoRangeType && videoRangeType !== 'SDR') {
+        const rangeCandidates = [
+            videoStream.VideoRangeType,
+            videoStream.ExtendedVideoRangeType,
+            videoStream.ExtendedVideoType
+        ];
+        for (const candidate of rangeCandidates) {
+            const normalized = (candidate || '').toUpperCase();
+            if (
+                normalized &&
+                normalized !== 'SDR' &&
+                normalized !== 'NONE' &&
+                normalized !== 'UNKNOWN'
+            ) {
+                return true;
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // Check 3: Dedicated Dolby Vision metadata & codec/profile indicators
+        // Covers DoVi Profile 5/7/8 streams where VideoRange may be reported as
+        // SDR or omitted by the server's media probe.
+        // ---------------------------------------------------------------------
+        if (videoStream.VideoDoViTitle) {
+            return true;
+        }
+
+        const codec = (videoStream.Codec || '').toLowerCase();
+        if (codec.startsWith('dv')) {
+            return true;
+        }
+
+        const descriptorString = `${videoStream.Profile || ''} ${videoStream.Title || ''} ${videoStream.DisplayTitle || ''}`.toLowerCase();
+        if (
+            descriptorString.includes('dolby vision') ||
+            descriptorString.includes('dovi') ||
+            descriptorString.includes('hdr10') ||
+            descriptorString.includes('hlg')
+        ) {
+            return true;
+        }
+
+        // ---------------------------------------------------------------------
+        // Check 4: Color transfer characteristics (PQ / HLG)
+        // ---------------------------------------------------------------------
+        const colorTransfer = (videoStream.ColorTransfer || '').toLowerCase();
+        if (colorTransfer === 'smpte2084' || colorTransfer === 'arib-std-b67') {
+            return true;
+        }
+
+        // ---------------------------------------------------------------------
+        // Check 5: Top-level item fallback metadata
+        // ---------------------------------------------------------------------
+        const itemRange = `${this._currentItem?.VideoRange || ''} ${this._currentItem?.VideoRangeType || ''}`.toUpperCase();
+        if (
+            itemRange.includes('HDR') ||
+            itemRange.includes('DOVI') ||
+            itemRange.includes('DOLBY') ||
+            itemRange.includes('HLG')
+        ) {
             return true;
         }
 
         // Content is fallback SDR (Standard Dynamic Range)
+        return false;
+    }
+
+    /* =========================================================================
+       DOLBY VISION DETECTION UTILITY
+       =========================================================================
+       Determines if the currently loaded/playing media source specifically
+       uses Dolby Vision (DoVi). Used to apply stronger OSD/toast dimming
+       since Dolby Vision UI compositors map SDR overlay luminance higher
+       than standard HDR10 on TV panels.
+       ========================================================================= */
+    isCurrentMediaDolbyVision() {
+        // Retrieve the selected active media source
+        const mediaSource = this.getCurrentMediaSource();
+        if (!mediaSource) {
+            return false;
+        }
+
+        // Locate the primary video stream within the streams list
+        const videoStream = (mediaSource.MediaStreams || []).find(s => s.Type === 'Video');
+        if (!videoStream) {
+            return false;
+        }
+
+        // ---------------------------------------------------------------------
+        // Check 1: Explicit DoVi metadata title or codec prefix (dvhe/dvh1/etc.)
+        // ---------------------------------------------------------------------
+        if (videoStream.VideoDoViTitle) {
+            return true;
+        }
+
+        const codec = (videoStream.Codec || '').toLowerCase();
+        if (codec.startsWith('dv')) {
+            return true;
+        }
+
+        // ---------------------------------------------------------------------
+        // Check 2: Range & extended range fields across Jellyfin and Emby
+        // ---------------------------------------------------------------------
+        const rangeStrings = [
+            videoStream.VideoRange,
+            videoStream.VideoRangeType,
+            videoStream.ExtendedVideoRangeType,
+            videoStream.ExtendedVideoType,
+            this._currentItem?.VideoRange,
+            this._currentItem?.VideoRangeType
+        ];
+        for (const val of rangeStrings) {
+            const upper = (val || '').toUpperCase();
+            if (upper.includes('DOVI') || upper.includes('DOLBY')) {
+                return true;
+            }
+        }
+
+        // ---------------------------------------------------------------------
+        // Check 3: Profile / Title / DisplayTitle fallback descriptors
+        // ---------------------------------------------------------------------
+        const descriptorString = `${videoStream.Profile || ''} ${videoStream.Title || ''} ${videoStream.DisplayTitle || ''}`.toLowerCase();
+        if (descriptorString.includes('dolby vision') || descriptorString.includes('dovi')) {
+            return true;
+        }
+
         return false;
     }
 
@@ -4655,7 +4839,22 @@ export class JellyfinPlayer extends EventEmitter {
                         log.info(
                             '[Prewarm] Prewarmed PlaybackInfo cached DirectPlay, but active track requires Remux. Discarding in favor of fresh direct-stream request.'
                         );
-                    } else if (remuxMkvToMp4Setting && isPrewarmedMkv && this._playbackMode === 'transcode' && (firstSource.SupportsDirectPlay || firstSource.SupportsDirectStream)) {
+                    } else if (
+                        remuxMkvToMp4Setting &&
+                        isPrewarmedMkv &&
+                        this._playbackMode !== 'directPlay' &&
+                        (firstSource.SupportsDirectPlay ||
+                            (firstSource.SupportsDirectStream && !firstSource.TranscodingUrl) ||
+                            (this._playbackMode === 'transcode' && firstSource.SupportsDirectStream))
+                    ) {
+                        // Discard cached DirectPlay or raw progressive DirectStream MKV responses
+                        // so a fresh PlaybackInfo request enforces MKV remuxing (or transcoding).
+                        log.info(
+                            '[Prewarm] Prewarmed PlaybackInfo cached raw DirectPlay/DirectStream for MKV, but active policy requires Remux/Transcode. Discarding in favor of fresh request.'
+                        );
+                    } else if (this._playbackMode === 'transcode' && (firstSource.SupportsDirectPlay || firstSource.SupportsDirectStream)) {
+                        // Discard cached DirectPlay/DirectStream metadata when transcode mode is active
+                        // (e.g. after DirectPlay error escalation or manual OSD transcode selection).
                         log.info(
                             '[Prewarm] Prewarmed PlaybackInfo cached DirectPlay/DirectStream, but active mode requires Transcode. Discarding in favor of fresh transcode request.'
                         );
@@ -4916,43 +5115,38 @@ export class JellyfinPlayer extends EventEmitter {
         // -------------------------------------------------------------------------
         // MKV → MP4 Remux Enforcement
         // -------------------------------------------------------------------------
-        // If the user enabled "Remux MKV to MP4", we surgically remove 'mkv' from
-        // every DirectPlayProfile entry in the cloned device profile — but ONLY when
-        // the item being played is actually an MKV container. The server then cannot
-        // DirectPlay that MKV file and falls back to DirectStream, which remuxes the
-        // container into MP4 (lossless stream copy — no re-encoding).
+        // If the user enabled "Remux MKV to MP4", we remove 'mkv' from both
+        // DirectPlayProfiles and DirectStreamProfiles in the cloned device profile —
+        // but ONLY when the item being played is actually an MKV container.
+        // Removing it from DirectStreamProfiles as well is essential on webOS, where
+        // DirectStreamProfiles declares 'mkv' and would otherwise serve raw MKV
+        // over HTTP (/stream.mkv) instead of falling through to HLS remuxing.
         //
         // We also skip when already in a locked override mode (directPlay / transcode /
         // remux) since those modes rebuild the profile wholesale themselves.
         const remuxMkvToMp4Setting = PlayerSettings.get('remuxMkvToMp4');
         const modeLockedProfiles = currentMode === 'directPlay' || currentMode === 'transcode' || currentMode === 'remux';
-        // Treat both 'mkv' and 'matroska' as Matroska containers.
-        // Check top-level item container, nested MediaSources[0].Container, and mediaSource.Container
-        // because Jellyfin episode and item metadata responses frequently place the container
-        // format under MediaSources rather than the root item object.
+        // Resolve the active MediaSource first (when mediaSourceId is specified) before
+        // falling back to the root item or first MediaSource.
+        const matchedSource =
+            options.mediaSource ||
+            (options.mediaSourceId && options.item?.MediaSources?.find((m) => m.Id === options.mediaSourceId)) ||
+            options.item?.MediaSources?.[0];
         const itemContainer = (
+            matchedSource?.Container ||
             options.item?.Container ||
-            options.item?.MediaSources?.[0]?.Container ||
-            options.mediaSource?.Container ||
             ''
         ).toLowerCase();
-        const isMkvItem = itemContainer === 'mkv' || itemContainer === 'matroska' || itemContainer.includes('mkv');
+        const itemPath = (matchedSource?.Path || options.item?.Path || '').toLowerCase();
+        const isMkvItem =
+            itemContainer === 'mkv' ||
+            itemContainer === 'matroska' ||
+            itemContainer.includes('mkv') ||
+            itemPath.endsWith('.mkv');
         if (remuxMkvToMp4Setting && !modeLockedProfiles && isMkvItem) {
-            const profiles = requestBody.DeviceProfile.DirectPlayProfiles;
-            if (Array.isArray(profiles)) {
-                for (const profile of profiles) {
-                    if (typeof profile.Container === 'string') {
-                        // Split the comma-separated container list, filter out 'mkv', rejoin
-                        const containers = profile.Container.split(',').filter(c => c.trim() !== 'mkv');
-                        profile.Container = containers.join(',');
-                    }
-                }
-                // Remove any entries that became empty after stripping mkv
-                requestBody.DeviceProfile.DirectPlayProfiles = profiles.filter(
-                    p => typeof p.Container !== 'string' || p.Container.length > 0
-                );
-            }
-            log.info('[RemuxMkvToMp4] Item container is MKV — stripping from DirectPlayProfiles so server remuxes to MP4.');
+            // Strip 'mkv' / 'matroska' from both DirectPlayProfiles and DirectStreamProfiles
+            BaseProfile.stripMkvContainerFromProfiles(requestBody.DeviceProfile);
+            log.info('[RemuxMkvToMp4] Item container is MKV — stripping from DirectPlayProfiles and DirectStreamProfiles so server remuxes.');
         } else if (remuxMkvToMp4Setting && !isMkvItem) {
             // Item is not MKV — leave the profile untouched, let the server DirectPlay normally
             log.debug(`[RemuxMkvToMp4] Setting enabled but item container "${itemContainer}" is not MKV — skipping.`);

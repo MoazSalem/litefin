@@ -1,11 +1,13 @@
 package org.litefin.app
 
 import android.app.Application
+import android.os.Build
 import android.util.Log
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewStartUpConfig
 import androidx.webkit.WebViewStartUpResult
 import androidx.webkit.WebViewStartupException
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
 /**
@@ -35,10 +37,36 @@ class LitefinApplication : Application() {
    * Kept as a singleton field so the executor outlives the startup request
    * (the framework dispatches async work onto it).
    */
-  private val webViewStartUpExecutor = Executors.newSingleThreadExecutor()
+  private val rawStartUpExecutor = Executors.newSingleThreadExecutor()
+
+  /**
+   * Safe executor wrapper that absorbs any uncaught Throwable from OEM
+   * WebView startup internals so a broken provider cannot crash the app.
+   */
+  private val webViewStartUpExecutor = Executor { command ->
+    rawStartUpExecutor.execute {
+      try {
+        command.run()
+      } catch (t: Throwable) {
+        Log.w("LitefinStartup", "Suppressed WebView background startup error: ${t.message}", t)
+      }
+    }
+  }
 
   override fun onCreate() {
     super.onCreate()
+
+    // -------------------------------------------------------------------------
+    // API Level Guard for Async WebView Warm-Up
+    // -------------------------------------------------------------------------
+    // Android 7.x / Fire OS 6 (API 24-25) and older OEM WebView providers can
+    // throw uncaught exceptions inside WebViewCompat.startUpWebView(). Skip the
+    // optimization there and let tao/wry initialize WebView normally.
+    // -------------------------------------------------------------------------
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+      Log.i("LitefinStartup", "Skipping async WebView warm-up on API ${Build.VERSION.SDK_INT}.")
+      return
+    }
 
     // -------------------------------------------------------------------------
     // Asynchronous WebView Engine Warm-Up
@@ -48,38 +76,44 @@ class LitefinApplication : Application() {
     // We intentionally do not gate subsequent startup on this callback since
     // the WebView is required immediately on the critical path.
     // -------------------------------------------------------------------------
-    val startUpConfig = WebViewStartUpConfig.Builder(webViewStartUpExecutor).build()
+    try {
+      val startUpConfig = WebViewStartUpConfig.Builder(webViewStartUpExecutor).build()
 
-    WebViewCompat.startUpWebView(
-      this,
-      startUpConfig,
-      object : androidx.webkit.WebViewOutcomeReceiver<androidx.webkit.WebViewStartUpResult, WebViewStartupException> {
-        override fun onResult(result: androidx.webkit.WebViewStartUpResult) {
-          // -------------------------------------------------------------------
-          // Startup Audit (debug diagnostics)
-          // -------------------------------------------------------------------
-          // Surface any call sites that forced WebView startup onto the UI
-          // thread anyway — e.g. tao touching WebSettings before background
-          // init finished. Empty result means the async warm-up fully won.
-          // -------------------------------------------------------------------
-          try {
-            val uiBlocking = result.getUiThreadBlockingStartUpLocations()
-            if (!uiBlocking.isNullOrEmpty()) {
-              for (loc in uiBlocking) {
-                Log.w("LitefinStartup", "WebView startup still blocked the UI thread at:", loc.stackInformation)
+      WebViewCompat.startUpWebView(
+        this,
+        startUpConfig,
+        object : androidx.webkit.WebViewOutcomeReceiver<androidx.webkit.WebViewStartUpResult, WebViewStartupException> {
+          override fun onResult(result: androidx.webkit.WebViewStartUpResult) {
+            // -----------------------------------------------------------------
+            // Startup Audit (debug diagnostics)
+            // -----------------------------------------------------------------
+            // Surface any call sites that forced WebView startup onto the UI
+            // thread anyway — e.g. tao touching WebSettings before background
+            // init finished. Empty result means the async warm-up fully won.
+            // -----------------------------------------------------------------
+            try {
+              val uiBlocking = result.getUiThreadBlockingStartUpLocations()
+              if (!uiBlocking.isNullOrEmpty()) {
+                for (loc in uiBlocking) {
+                  Log.w("LitefinStartup", "WebView startup still blocked the UI thread at:", loc.stackInformation)
+                }
+              } else {
+                Log.i("LitefinStartup", "WebView background startup completed with zero UI-thread blocking.")
               }
-            } else {
-              Log.i("LitefinStartup", "WebView background startup completed with zero UI-thread blocking.")
+            } catch (e: Exception) {
+              Log.w("LitefinStartup", "Startup audit unavailable on this WebView version: ${e.message}")
             }
-          } catch (e: Exception) {
-            Log.w("LitefinStartup", "Startup audit unavailable on this WebView version: ${e.message}")
+          }
+
+          override fun onError(error: WebViewStartupException) {
+            Log.e("LitefinStartup", "WebView async startup failed; falling back to implicit startup.", error)
           }
         }
-
-        override fun onError(error: WebViewStartupException) {
-          Log.e("LitefinStartup", "WebView async startup failed; falling back to implicit startup.", error)
-        }
-      }
-    )
+      )
+    } catch (t: Throwable) {
+      // Fall back cleanly to standard implicit WebView startup if the provider
+      // rejects or lacks support for async warm-up.
+      Log.w("LitefinStartup", "WebView async warm-up unsupported; falling back to implicit startup.", t)
+    }
   }
 }

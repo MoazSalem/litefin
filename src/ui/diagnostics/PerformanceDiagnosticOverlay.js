@@ -379,10 +379,9 @@ export class PerformanceDiagnosticOverlay {
             typeof globalThis.process.versions !== 'undefined' &&
             Boolean(globalThis.process.versions.node);
         if (typeof window !== 'undefined' && !isNode) {
-            import(/* webpackChunkName: "perf-overlay-css" */ '../../styles/performance-overlay.css')
-                .catch((err) => {
-                    this._stylesLoaded = false;
-                });
+            import(/* webpackChunkName: "perf-overlay-css" */ '../../styles/performance-overlay.css').catch((err) => {
+                this._stylesLoaded = false;
+            });
         }
     }
 
@@ -410,9 +409,10 @@ export class PerformanceDiagnosticOverlay {
                         if (lastEntry.element) {
                             const tag = lastEntry.element.tagName ? lastEntry.element.tagName.toLowerCase() : 'element';
                             const id = lastEntry.element.id ? `#${lastEntry.element.id}` : '';
-                            const cls = lastEntry.element.className && typeof lastEntry.element.className === 'string'
-                                ? `.${lastEntry.element.className.trim().split(/\s+/)[0]}`
-                                : '';
+                            const cls =
+                                lastEntry.element.className && typeof lastEntry.element.className === 'string'
+                                    ? `.${lastEntry.element.className.trim().split(/\s+/)[0]}`
+                                    : '';
                             this._vitals.lcpElement = `${tag}${id}${cls}` || tag;
                         } else if (lastEntry.id) {
                             this._vitals.lcpElement = `#${lastEntry.id}`;
@@ -1077,8 +1077,8 @@ export class PerformanceDiagnosticOverlay {
             dragThresholdPassed = false;
             this._justDragged = false;
 
-            const clientX = e.clientX !== undefined ? e.clientX : (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
-            const clientY = e.clientY !== undefined ? e.clientY : (e.touches && e.touches[0] ? e.touches[0].clientY : 0);
+            const clientX = e.clientX !== undefined ? e.clientX : e.touches && e.touches[0] ? e.touches[0].clientX : 0;
+            const clientY = e.clientY !== undefined ? e.clientY : e.touches && e.touches[0] ? e.touches[0].clientY : 0;
 
             startX = clientX;
             startY = clientY;
@@ -1108,8 +1108,8 @@ export class PerformanceDiagnosticOverlay {
         const onPointerMove = (e) => {
             if (!isPointerDown) return;
 
-            const clientX = e.clientX !== undefined ? e.clientX : (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
-            const clientY = e.clientY !== undefined ? e.clientY : (e.touches && e.touches[0] ? e.touches[0].clientY : 0);
+            const clientX = e.clientX !== undefined ? e.clientX : e.touches && e.touches[0] ? e.touches[0].clientX : 0;
+            const clientY = e.clientY !== undefined ? e.clientY : e.touches && e.touches[0] ? e.touches[0].clientY : 0;
 
             // Require 5px movement in physical screen pixels before engaging drag state
             if (!dragThresholdPassed) {
@@ -1629,13 +1629,18 @@ export class PerformanceDiagnosticOverlay {
         if (valDom) {
             const count = document.getElementsByTagName('*').length;
             valDom.textContent = count.toLocaleString();
-            valDom.className = 'perf-system-val ' + (count > 2000 ? 'perf-val-poor' : count > 1200 ? 'perf-val-warn' : 'perf-val-good');
+            valDom.className =
+                'perf-system-val ' +
+                (count > 2000 ? 'perf-val-poor' : count > 1200 ? 'perf-val-warn' : 'perf-val-good');
         }
 
         // Current active route
         const valRoute = this._container.querySelector('#perf-val-route');
         if (valRoute) {
-            valRoute.textContent = router && typeof router.getCurrentPath === 'function' ? router.getCurrentPath() : window.location.hash || '/';
+            valRoute.textContent =
+                router && typeof router.getCurrentPath === 'function'
+                    ? router.getCurrentPath()
+                    : window.location.hash || '/';
         }
 
         // Viewport and screen resolution (with active CSS zoom factor)
@@ -1650,10 +1655,17 @@ export class PerformanceDiagnosticOverlay {
         // Platform target identifier
         const valPlatform = this._container.querySelector('#perf-val-platform');
         if (valPlatform) {
-            const plat = platformInfo.isTizen ? 'Samsung Tizen TV' :
-                         platformInfo.isWebOS ? 'LG webOS TV' :
-                         platformInfo.isAndroid ? (platformInfo.isAndroidTv ? 'Android TV' : 'Android Mobile') :
-                         platformInfo.isDesktop ? 'Tauri Desktop' : 'Web Browser';
+            const plat = platformInfo.isTizen
+                ? 'Samsung Tizen TV'
+                : platformInfo.isWebOS
+                  ? 'LG webOS TV'
+                  : platformInfo.isAndroid
+                    ? platformInfo.isAndroidTv
+                        ? 'Android TV'
+                        : 'Android Mobile'
+                    : platformInfo.isDesktop
+                      ? 'Tauri Desktop'
+                      : 'Web Browser';
             valPlatform.textContent = plat;
         }
     }

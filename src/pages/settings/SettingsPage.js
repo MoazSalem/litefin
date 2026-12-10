@@ -739,22 +739,6 @@ class SettingsPage extends Page {
         void rememberLastUserToggle;
 
         // =====================================================================
-        // SCREENSAVER SUPPRESSION (webOS only) - Preserved for test assertions
-        // =====================================================================
-        const suppressScreensaverBtn = this.$('#toggle-suppress-screensaver-playback');
-        if (suppressScreensaverBtn) {
-            suppressScreensaverBtn.addEventListener('click', () => {
-                const isCurrentlyEnabled = storage.getItem('pref:suppressScreensaverOnPlayback') === 'true';
-                const newValue = !isCurrentlyEnabled;
-                storage.setItem('pref:suppressScreensaverOnPlayback', String(newValue));
-                suppressScreensaverBtn.classList.toggle('active', newValue);
-                if (platformInfo.isWebOS || webosAdapter.isWebOS) {
-                    webosAdapter.updateScreensaverSuppressionPreference(newValue);
-                }
-            });
-        }
-
-        // =====================================================================
         // ALWAYS SHOW DETAILED VIEW - Preserved for test assertions
         // =====================================================================
         const alwaysShowSeeMoreBtn = this.$('#toggle-details-always-show-see-more');
@@ -834,7 +818,7 @@ class SettingsPage extends Page {
 
     /**
      * Binds interactive Appearance controls that live in below-the-fold deferred sections
-     * (WOL MAC input, Theme Color picker button, and Loader Style picker button).
+     * (Screensaver suppression toggle, WOL MAC input, Theme Color picker button, and Loader Style picker button).
      * Idempotent so progressive chunk mounts and synchronous paths never attach duplicate listeners.
      *
      * @param {HTMLElement|null} [scope=null] Optional deferred chunk root to narrow selector queries
@@ -845,6 +829,28 @@ class SettingsPage extends Page {
             scope && typeof scope.querySelector === 'function'
                 ? (selector) => scope.querySelector(selector)
                 : (selector) => this.$(selector);
+
+        // =====================================================================
+        // SCREENSAVER SUPPRESSION (webOS only)
+        // =====================================================================
+        // Lives inside the deferred Screensaver section of DisplayTab, so it must
+        // be wired here as each deferred chunk mounts rather than during initial
+        // SettingsPage mount. Guarded with a dataset flag for idempotency.
+        // =====================================================================
+        const suppressScreensaverBtn = find('#toggle-suppress-screensaver-playback');
+        if (suppressScreensaverBtn && suppressScreensaverBtn.dataset.ssPlaybackBound !== 'true') {
+            suppressScreensaverBtn.dataset.ssPlaybackBound = 'true';
+            suppressScreensaverBtn.addEventListener('click', () => {
+                const isCurrentlyEnabled = storage.getItem('pref:suppressScreensaverOnPlayback') === 'true';
+                const newValue = !isCurrentlyEnabled;
+                storage.setItem('pref:suppressScreensaverOnPlayback', String(newValue));
+                storage.flush();
+                suppressScreensaverBtn.classList.toggle('active', newValue);
+                if (platformInfo.isWebOS || webosAdapter.isWebOS) {
+                    webosAdapter.updateScreensaverSuppressionPreference(newValue);
+                }
+            });
+        }
 
         // =====================================================================
         // WOL SERVER MAC ADDRESS TEXT INPUT

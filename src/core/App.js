@@ -26,6 +26,8 @@ import { webAdapter } from '../web/WebAdapter.js';
 import { platformInfo } from '../utils/PlatformInfo.js';
 import { webCodecsProbe } from '../utils/WebCodecsProbe.js';
 import { layoutManager } from '../ui/LayoutManager.js';
+import { cssPruner } from '../utils/CssPruner.js';
+import { compositorKeepAwake } from '../ui/CompositorKeepAwake.js';
 import { isFallbackFont } from '../utils/FallbackFonts.js';
 import { i18n } from '../utils/i18n.js';
 import { syncPlayGroupMenu } from './syncplay/SyncPlayGroupMenu.js';
@@ -548,6 +550,20 @@ class LibraryPage extends Page {
         return false;
     }
 
+    canKeepAlive(destPath) {
+        return !!(this._realInstance && this._realInstance.el && this._realInstance.canKeepAlive(destPath));
+    }
+
+    suspend() {
+        this._suspended = true;
+        if (this._realInstance) this._realInstance.suspend();
+    }
+
+    resume() {
+        this._suspended = false;
+        if (this._realInstance) this._realInstance.resume();
+    }
+
     destroy() {
         this._isDestroyed = true;
         if (this._realInstance && typeof this._realInstance.destroy === 'function') {
@@ -715,6 +731,9 @@ const seerrPersonChunk = createPageChunkLoader(
 const discoverChunk = createPageChunkLoader(
     () => import(/* webpackChunkName: "discover" */ '../pages/DiscoverPage.js')
 );
+const jellyfinHelperDiscoveryChunk = createPageChunkLoader(
+    () => import(/* webpackChunkName: "jellyfin-helper-discovery" */ '../pages/JellyfinHelperDiscoveryPage.js')
+);
 const favoritesChunk = createPageChunkLoader(
     () => import(/* webpackChunkName: "favorites" */ '../pages/FavoritesPage.js')
 );
@@ -852,6 +871,27 @@ class AsyncPageProxy extends Page {
         return false;
     }
 
+    canKeepAlive(destPath) {
+        return !!(this._realInstance && this._realInstance.el && this._realInstance.canKeepAlive(destPath));
+    }
+
+    isKeepAliveFresh() {
+        return !!(
+            this._realInstance &&
+            (typeof this._realInstance.isKeepAliveFresh !== 'function' || this._realInstance.isKeepAliveFresh())
+        );
+    }
+
+    suspend() {
+        this._suspended = true;
+        if (this._realInstance) this._realInstance.suspend();
+    }
+
+    resume() {
+        this._suspended = false;
+        if (this._realInstance) this._realInstance.resume();
+    }
+
     destroy() {
         this._isDestroyed = true;
         if (this._realInstance && typeof this._realInstance.destroy === 'function') {
@@ -927,6 +967,15 @@ class SeerrPersonPage extends AsyncPageProxy {
 class DiscoverPage extends AsyncPageProxy {
     constructor(options) {
         super(options, discoverChunk);
+    }
+}
+
+/**
+ * Route proxy for JellyfinHelper's personalized Seerr & Trakt Discovery view.
+ */
+class JellyfinHelperDiscoveryPage extends AsyncPageProxy {
+    constructor(options) {
+        super(options, jellyfinHelperDiscoveryChunk);
     }
 }
 
@@ -1181,6 +1230,23 @@ class App {
 
         document.documentElement.setAttribute('dir', isRtl ? 'rtl' : 'ltr');
 
+        // 3.6.1. Keep inactive look variants (other layouts, themes, tiers, RTL) out
+        // of the style engine; they come back the moment an <html> attribute changes.
+        if (
+            !platformInfo.isLegacyEngine &&
+            platformInfo.layoutTier === 'modern' &&
+            storage.getItem('pref:cssPruning') !== 'false'
+        ) {
+            cssPruner.start();
+        }
+
+        // 3.6.2. Keep the compositor awake while the user navigates: a glide that
+        // starts from an idle compositor misses 2-3 display refreshes on Tizen 9.
+        // Modern-tier TVs only until it is measured on older engines.
+        if (!platformInfo.isLegacyEngine && platformInfo.layoutTier === 'modern' && platformInfo.isTv) {
+            compositorKeepAwake.start();
+        }
+
         // RTL mirror rules are needed only when the resolved direction is rtl.
         // Load the 29KB stylesheet as an async chunk right away so RTL users
         // get identical timing to the old static import, while the (vast)
@@ -1421,34 +1487,6 @@ class App {
 
             // Remove the body class that blocks duplicate page-level spinners
             document.body.classList.remove('app-splash-active');
-
-            /*
-             * ================================================================
-             * TIZEN BOOT WARMUP HAND-OFF (before the splash starts fading)
-             * ================================================================
-             * warmupCompositor() may still be inside the native AVPlay cycle
-             * (and the parallel HTML5 <video>) behind the opaque splash. On a
-             * cold-booted TV the FIRST native prepareAsync() takes 2.5-3.5s
-             * plus a 400ms PLAYING hold, so aborting here left AVPlay cold for
-             * the user's first real playback.
-             *
-             * hideWarmupBehindApp() hands the screen back without killing the
-             * native session: it removes the visible HTML5 warmup layer, drops
-             * the temporary player-active transparency classes (so html/body
-             * paint the solid opaque theme canvas again) and docks the AVPlay
-             * <object> at z-index:-1 / opacity:0 beneath the opaque UI while
-             * AVPlay finishes its 400ms hardware play cycle. The cycle's own
-             * 8000ms watchdog bounds it, and TizenAVPlayer.play() still calls
-             * abortWarmup() before opening a real stream.
-             * ================================================================
-             */
-            try {
-                if (tizenAdapter && typeof tizenAdapter.hideWarmupBehindApp === 'function') {
-                    tizenAdapter.hideWarmupBehindApp();
-                }
-            } catch (err) {
-                log.warn('Tizen boot warmup hand-off failed:', err);
-            }
 
             const splash = document.getElementById('app-splash');
             if (splash) {
@@ -1750,7 +1788,9 @@ class App {
         // When video playback is active in PlayerPage, allow player's dedicated
         // in-stream auto-recovery HUD and pipeline retry loop to handle the drop
         if (currentPath.startsWith('/player')) {
-            log.info(`[OfflineCheck] Server offline detected (${source}) during playback; delegating to PlayerPage auto-recovery`);
+            log.info(
+                `[OfflineCheck] Server offline detected (${source}) during playback; delegating to PlayerPage auto-recovery`
+            );
             return;
         }
 
@@ -1764,7 +1804,11 @@ class App {
             const rememberLastUser = storage.getItem('pref:rememberLastActiveUser') === 'true';
             const skipProfilesOnce = storage.getItem('litefin:skip_profiles_once') === 'true';
 
-            if (state.get('user:authenticated') && ((sessionCount > 1 && !rememberLastUser) || activeHasPin) && !skipProfilesOnce) {
+            if (
+                state.get('user:authenticated') &&
+                ((sessionCount > 1 && !rememberLastUser) || activeHasPin) &&
+                !skipProfilesOnce
+            ) {
                 returnUrl = '/profiles';
             } else if (state.get('user:authenticated')) {
                 returnUrl = '/home';
@@ -1773,7 +1817,9 @@ class App {
             }
         }
 
-        log.warn(`[OfflineCheck] Server offline detected via ${source}. Storing returnUrl: "${returnUrl}" and navigating to /offline`);
+        log.warn(
+            `[OfflineCheck] Server offline detected via ${source}. Storing returnUrl: "${returnUrl}" and navigating to /offline`
+        );
 
         // Update server connectivity state flags
         state.set('server:connected', false);
@@ -1874,6 +1920,8 @@ class App {
                 // Reopen WebSocket when app becomes visible again
                 // This makes user appear online again without re-login
                 if (state.get('user:authenticated')) {
+                    // Proactively wake a sleeping server on foreground resume
+                    api.maybeSendSpeculativeWol?.('app-resume');
                     api.openWebSocket();
                 }
 
@@ -2439,6 +2487,7 @@ class App {
         router.register('/person/:id', PersonPage);
         router.register('/search', SearchPage);
         router.register('/discover', DiscoverPage);
+        router.register('/jellyfin-helper/discovery', JellyfinHelperDiscoveryPage);
         router.register('/favorites', FavoritesPage);
         router.register('/settings', SettingsPage);
         router.register('/livetv', LiveTvPage);

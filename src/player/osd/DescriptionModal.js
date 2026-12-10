@@ -150,7 +150,7 @@ export default class DescriptionModal extends BaseMenu {
         try {
             // Fetch metadata (ratings only, no awards for compact modal)
             const imdbId = item.ProviderIds?.Imdb || item.ProviderIds?.imdb;
-            const data = await pluginEntry.plugin.getItemMetadata(item.Id, imdbId, false);
+            const data = await pluginEntry.plugin.getItemMetadata(item.Id, imdbId, false, item);
 
             if (data && data.ratings && data.ratings.length > 0) {
                 const row = this.$el.querySelector('#description-mdb-row');

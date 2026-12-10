@@ -11,6 +11,7 @@ import { PlayerSettings } from '../../../utils/PlayerSettings.js';
 import { platformInfo } from '../../../utils/PlatformInfo.js';
 import { i18n } from '../../../utils/i18n.js';
 import { logger } from '../../../utils/Logger.js';
+import { state } from '../../../core/StateManager.js';
 import { getDeviceCapabilities, clearCapabilitiesCache } from '../../../api/DeviceProfile.js';
 
 const log = logger.create('PlayerTab');
@@ -286,6 +287,16 @@ export class PlayerTab {
                 <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="EnableSeekAcceleration">${i18n.t('EnableSeekAcceleration') || 'Accelerate seek speed'}</span><span class="setting-description" data-i18n="EnableSeekAccelerationDescription">${i18n.t('EnableSeekAccelerationDescription') || 'Gradually increase seek speed (up to 10x) when holding directional buttons on the timeline.'}</span></div><div class="setting-control"><button class="toggle-switch ${PlayerSettings.get('enableSeekAcceleration') ? 'active' : ''}" id="toggle-enable-seek-acceleration" data-setting="enableSeekAcceleration" tabindex="0"></button></div></div>
                 <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="ResetSeekSpeedOnDirectionChange">${i18n.t('ResetSeekSpeedOnDirectionChange') || 'Reset seek speed on direction change'}</span><span class="setting-description" data-i18n="ResetSeekSpeedOnDirectionChangeDescription">${i18n.t('ResetSeekSpeedOnDirectionChangeDescription') || 'Reset accelerated seek speed back to 1x when reversing direction during timeline scrubbing.'}</span></div><div class="setting-control"><button class="toggle-switch ${PlayerSettings.get('resetSeekSpeedOnDirectionChange') ? 'active' : ''}" id="toggle-reset-seek-speed-on-direction-change" data-setting="resetSeekSpeedOnDirectionChange" tabindex="0"></button></div></div>
 
+                <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="RememberPlaybackSpeed">${i18n.t('RememberPlaybackSpeed') || 'Remember playback speed'}</span><span class="setting-description" data-i18n="RememberPlaybackSpeedDescription">${i18n.t('RememberPlaybackSpeedDescription') || 'Keep the speed you choose instead of going back to 1x. Per series remembers a separate speed for each show.'}</span></div><div class="setting-control">${this._drop(
+                    'remember-playback-speed-select',
+                    [
+                        { value: 'off', label: i18n.t('Off') || 'Off' },
+                        { value: 'series', label: i18n.t('RememberPlaybackSpeedSeries') || 'Per series' },
+                        { value: 'all', label: i18n.t('RememberPlaybackSpeedAll') || 'For everything' }
+                    ],
+                    PlayerSettings.get('rememberPlaybackSpeed') || 'off'
+                )}</div></div>
+
                 <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="LabelAudioLanguagePreference">${i18n.t('LabelAudioLanguagePreference')}</span><span class="setting-description" data-i18n="AudioLanguageFallbackDescription">${i18n.t('AudioLanguageFallbackDescription')}</span></div><div class="setting-control"><button class="setting-action-btn audio-fallback-select-btn" id="audio-fallback-languages-btn" tabindex="0" data-focusable="true"><span class="btn-label">${audioFallbackLabel}</span></button></div></div>
                 <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="LabelSkipForwardLength">${i18n.t('LabelSkipForwardLength')}</span><span class="setting-description" data-i18n="SkipForwardDurationDescription">${i18n.t('SkipForwardDurationDescription')}</span></div><div class="setting-control">${this._drop('skip-forward-select', MS_OPTS([5, 10, 15, 20, 30, 60]), PlayerSettings.get('skipForwardLength') || 30000)}</div></div>
                 <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="LabelSkipBackLength">${i18n.t('LabelSkipBackLength')}</span><span class="setting-description" data-i18n="SkipBackDurationDescription">${i18n.t('SkipBackDurationDescription')}</span></div><div class="setting-control">${this._drop('skip-back-select', MS_OPTS([5, 10, 15, 20, 30, 60]), PlayerSettings.get('skipBackLength') || 10000)}</div></div>
@@ -312,6 +323,7 @@ export class PlayerTab {
                 )}</div></div>
 
                 <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="PlayNextUpDialog">${i18n.t('PlayNextUpDialog') || 'Show Up Next dialog'}</span><span class="setting-description" data-i18n="PlayNextUpDialogDescription">${i18n.t('PlayNextUpDialogDescription') || 'Show the countdown dialog for the next episode before the current one ends'}</span></div><div class="setting-control"><button class="toggle-switch ${PlayerSettings.get('enableNextUpDialog') ? 'active' : ''}" id="toggle-next-up-dialog" data-setting="enableNextUpDialog" tabindex="0"></button></div></div>
+                <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="EnableRewatchingNextUp">${i18n.t('EnableRewatchingNextUp') || 'Enable rewatching in Next Up & Queue'}</span><span class="setting-description" data-i18n="EnableRewatchingNextUpHelp">${i18n.t('EnableRewatchingNextUpHelp') || "Enable showing already watched episodes in 'Next Up' sections and the playback queue."}</span></div><div class="setting-control"><button class="toggle-switch ${PlayerSettings.get('enableRewatchingInNextUp') ? 'active' : ''}" id="toggle-enable-rewatching-nextup" data-setting="enableRewatchingInNextUp" tabindex="0"></button></div></div>
                 <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="LabelNextUpTriggerMode">${i18n.t('LabelNextUpTriggerMode') || 'Up Next Trigger Point'}</span><span class="setting-description" data-i18n="NextUpTriggerModeDescription">${i18n.t('NextUpTriggerModeDescription') || 'Choose when the next episode card should appear.'}</span></div><div class="setting-control">${this._drop(
                     'next-up-dialog-trigger-select',
                     [
@@ -516,6 +528,10 @@ export class PlayerTab {
                 btn.classList.toggle('active', nextValue);
                 if (CLEAR_CAPS_KEYS.has(settingKey)) {
                     clearCapabilitiesCache();
+                }
+                if (settingKey === 'enableRewatchingInNextUp') {
+                    // Invalidate cached Home page so Next Up rows reflect the updated rewatching preference
+                    state.delete('home:pageCache');
                 }
                 log.info(`Player setting changed: ${settingKey} = ${nextValue}`);
             });

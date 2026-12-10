@@ -366,12 +366,16 @@ const DEFAULTS = {
     subtitleTextOpacityHdr: 100,
 
     /* -------------------------------------------------------------------------
-       OSD HDR DARKER WHITE
+       OSD HDR COLOR & BRIGHTNESS
        -------------------------------------------------------------------------
-       Toggle to make the whole OSD darker in HDR by overriding white/light-grey
-       elements with subtitle dark grey color instead.
+       Replaces bright white/light-grey OSD elements with a customizable color
+       and per-range brightness level during HDR/Dolby Vision playback to
+       prevent eye strain. Defaults to dark grey (#a9a9a9) at 100% for HDR10/HLG
+       and 55% for Dolby Vision.
        ------------------------------------------------------------------------- */
-    osdHdrDarkerWhite: true,
+    osdHdrColor: '#a9a9a9',
+    osdHdrBrightness: 100,
+    osdDoviBrightness: 55,
 
     // Subtitle background color
     subtitleTextBackground: 'transparent',
@@ -444,11 +448,23 @@ const DEFAULTS = {
     // Secondary subtitle text size (independent from primary)
     secondarySubtitleSize: 'medium',
 
-    // Secondary subtitle vertical position (defaults to 'custom' for absolute slider)
+    // Secondary subtitle vertical position mode
+    // Defaults to 'custom' to allow exact percentage alignment
     secondarySubtitleVerticalPosition: 'custom',
 
-    // Secondary subtitle absolute position (% from top)
-    secondarySubtitleVerticalPositionCustom: 10,
+    /* -------------------------------------------------------------------------
+     * SECONDARY SUBTITLE ABSOLUTE VERTICAL POSITION (% FROM BOTTOM)
+     * -------------------------------------------------------------------------
+     * Anchored from the bottom of the viewport, matching primary subtitles.
+     * Anchoring both primary and secondary tracks from the bottom ensures that
+     * single-line and multi-line cues expand upward consistently, eliminating
+     * awkward vertical gaps between the two language tracks when rendered
+     * together near the bottom of the screen.
+     *
+     * Default: 80% from bottom (positions secondary cues in the upper screen
+     * hemisphere, visually matching the standard top placement with safe clearance).
+     * ------------------------------------------------------------------------- */
+    secondarySubtitleVerticalPositionCustom: 80,
 
     // Burn-in subtitles mode ('', 'allcomplex', 'all')
     subtitleBurnIn: '',
@@ -706,6 +722,17 @@ const DEFAULTS = {
     // Up Next dialog trigger point mode ('default', 'time_fallback', 'seconds_20', 'seconds_30')
     nextUpTriggerMode: 'default',
 
+    /**
+     * =========================================================================
+     * ENABLE REWATCHING IN NEXT UP
+     * =========================================================================
+     * Controls whether episodes already marked as watched/played are included
+     * in Next Up queries (Home, Details, QuickPlay, and the companion plugin's
+     * merged row). Mirrors Jellyfin Web's enableRewatchingInNextUp option.
+     * =========================================================================
+     */
+    enableRewatchingInNextUp: true,
+
     // Show trickplay (sprite-sheet) thumbnail previews when scrubbing through videos.
     // Disable to skip all trickplay calculations and image fetches entirely.
     enableTrickplay: true,
@@ -772,6 +799,19 @@ const DEFAULTS = {
      *   false (default) — Preserves current accelerated seek speed across direction changes.
      */
     resetSeekSpeedOnDirectionChange: false,
+
+    /*
+     * Remember Playback Speed
+     * -------------------------------------------------------------------------
+     * Whether the speed picked in the player is kept instead of resetting to 1x.
+     * Speeds are stored on this device for each user.
+     *
+     *   'off'    (default) — Every video starts at 1x.
+     *   'series'           — Each series keeps its own speed. Videos that are
+     *                        not episodes start at 1x.
+     *   'all'              — The last speed picked is used for every video.
+     */
+    rememberPlaybackSpeed: 'off',
 
     // Enable mouse/magic cursor support in the OSD (hover and click)
     // Enabled by default across all platforms whenever a pointer/mouse is active
@@ -959,6 +999,14 @@ export const PlayerSettings = {
             if (key === 'playerBackend') {
                 return getRecommendedPlayerBackend();
             }
+
+            // Legacy migration: if the user previously disabled the old boolean
+            // osdHdrDarkerWhite toggle and has not chosen an osdHdrColor yet,
+            // default to white (#ffffff) so their preference is preserved.
+            if (key === 'osdHdrColor' && storage.getItem(STORAGE_PREFIX + 'osdHdrDarkerWhite') === 'false') {
+                return '#ffffff';
+            }
+
             return DEFAULTS[key];
         }
 
@@ -1182,6 +1230,48 @@ export const PlayerSettings = {
         );
 
         return adjustedTicks;
+    },
+
+    /**
+     * Storage key for a remembered playback speed, or null when the
+     * rememberPlaybackSpeed setting does not cover this item.
+     * @private
+     * @param {Object} item - Jellyfin item (SeriesId is used in 'series' mode)
+     * @param {string} userId - Current user ID
+     * @returns {string|null} Storage key, or null when no speed should be kept
+     */
+    _speedKey(item, userId) {
+        if (!userId) return null;
+        const mode = this.get('rememberPlaybackSpeed');
+        if (mode === 'all') return `${STORAGE_PREFIX}speed:${userId}:all`;
+        if (mode === 'series' && item?.SeriesId) return `${STORAGE_PREFIX}speed:${userId}:${item.SeriesId}`;
+        return null;
+    },
+
+    /**
+     * Playback speed to start an item at, from the rememberPlaybackSpeed setting.
+     * @param {Object} item - Jellyfin item about to play
+     * @param {string} userId - Current user ID
+     * @returns {number} Remembered speed, or 1 when none applies
+     */
+    getRememberedSpeed(item, userId) {
+        const key = this._speedKey(item, userId);
+        const speed = key ? parseFloat(storage.getItem(key)) : NaN;
+        return Number.isFinite(speed) && speed > 0 ? speed : 1;
+    },
+
+    /**
+     * Save a speed the user picked so later playback starts at it.
+     * Does nothing when the rememberPlaybackSpeed setting does not cover the item.
+     * @param {Object} item - Jellyfin item playing
+     * @param {string} userId - Current user ID
+     * @param {number} speed - Picked speed
+     */
+    rememberSpeed(item, userId, speed) {
+        const key = this._speedKey(item, userId);
+        if (!key) return;
+        if (speed === 1) storage.removeItem(key);
+        else storage.setItem(key, String(speed));
     },
 
     /**

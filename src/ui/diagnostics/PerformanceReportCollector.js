@@ -211,9 +211,12 @@ export class PerformanceReportCollector {
         // Record session start timestamps
         this._startTime = typeof performance !== 'undefined' ? performance.now() : Date.now();
         this._startDate = new Date().toISOString();
-        this._initialRoute = router && typeof router.getCurrentPath === 'function'
-            ? router.getCurrentPath()
-            : (typeof window !== 'undefined' && window.location ? window.location.hash || '/' : '/');
+        this._initialRoute =
+            router && typeof router.getCurrentPath === 'function'
+                ? router.getCurrentPath()
+                : typeof window !== 'undefined' && window.location
+                  ? window.location.hash || '/'
+                  : '/';
 
         // Reset telemetry buffers
         this._totalFrames = 0;
@@ -271,22 +274,28 @@ export class PerformanceReportCollector {
             const self = this;
             window.requestIdleCallback = function (cb, options) {
                 self._idleCallbacks.scheduledCount++;
-                return self._origRequestIdleCallback.call(window, function (deadline) {
-                    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-                    try {
-                        return cb(deadline);
-                    } finally {
-                        const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
-                        const dur = Math.max(0, t1 - t0);
-                        self._idleCallbacks.executedCount++;
-                        self._idleCallbacks.totalDurationMs += dur;
-                        if (dur > self._idleCallbacks.maxDurationMs) {
-                            self._idleCallbacks.maxDurationMs = Math.round(dur * 10) / 10;
+                return self._origRequestIdleCallback.call(
+                    window,
+                    function (deadline) {
+                        const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+                        try {
+                            return cb(deadline);
+                        } finally {
+                            const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+                            const dur = Math.max(0, t1 - t0);
+                            self._idleCallbacks.executedCount++;
+                            self._idleCallbacks.totalDurationMs += dur;
+                            if (dur > self._idleCallbacks.maxDurationMs) {
+                                self._idleCallbacks.maxDurationMs = Math.round(dur * 10) / 10;
+                            }
+                            self._idleCallbacks.avgDurationMs =
+                                Math.round(
+                                    (self._idleCallbacks.totalDurationMs / self._idleCallbacks.executedCount) * 10
+                                ) / 10;
                         }
-                        self._idleCallbacks.avgDurationMs =
-                            Math.round((self._idleCallbacks.totalDurationMs / self._idleCallbacks.executedCount) * 10) / 10;
-                    }
-                }, options);
+                    },
+                    options
+                );
             };
         }
 
@@ -378,11 +387,7 @@ export class PerformanceReportCollector {
         }
 
         // Restore original HTMLImageElement.prototype.decode implementation
-        if (
-            this._origImageDecode &&
-            typeof HTMLImageElement !== 'undefined' &&
-            HTMLImageElement.prototype
-        ) {
+        if (this._origImageDecode && typeof HTMLImageElement !== 'undefined' && HTMLImageElement.prototype) {
             HTMLImageElement.prototype.decode = this._origImageDecode;
             this._origImageDecode = null;
         }
@@ -781,9 +786,7 @@ export class PerformanceReportCollector {
      */
     _setupRouteListener() {
         // Track the current active route path so source navigation can be attributed
-        this._currentRoute = router && typeof router.getCurrentPath === 'function'
-            ? router.getCurrentPath()
-            : '/';
+        this._currentRoute = router && typeof router.getCurrentPath === 'function' ? router.getCurrentPath() : '/';
 
         const onNavigate = ({ path }) => {
             const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -1075,79 +1078,84 @@ export class PerformanceReportCollector {
     buildReport() {
         const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
         const sessionDurationSec = Math.max(0.1, Math.round((now - this._startTime) / 100) / 10);
-        const avgFps = this._totalDurationMs > 0
-            ? Math.round((this._totalFrames / this._totalDurationMs) * 1000)
-            : 60;
+        const avgFps = this._totalDurationMs > 0 ? Math.round((this._totalFrames / this._totalDurationMs) * 1000) : 60;
 
         const { onePercentLow, pointOnePercentLow } = this._calculatePercentiles();
         const { slowApis, slowImages } = this._collectResourceTimings();
 
         // Target platform string
-        const platformStr = platformInfo.isTizen ? 'Samsung Tizen TV' :
-            platformInfo.isWebOS ? 'LG webOS TV' :
-            platformInfo.isAndroid ? (platformInfo.isAndroidTv ? 'Android TV' : 'Android Mobile') :
-            platformInfo.isDesktop ? 'Tauri Desktop' : 'Web Browser';
+        const platformStr = platformInfo.isTizen
+            ? 'Samsung Tizen TV'
+            : platformInfo.isWebOS
+              ? 'LG webOS TV'
+              : platformInfo.isAndroid
+                ? platformInfo.isAndroidTv
+                    ? 'Android TV'
+                    : 'Android Mobile'
+                : platformInfo.isDesktop
+                  ? 'Tauri Desktop'
+                  : 'Web Browser';
 
         // Memory calculations
-        const bytesToMb = (bytes) => bytes ? (bytes / (1024 * 1024)).toFixed(1) : 'N/A';
-        const curHeap = (typeof performance !== 'undefined' && performance.memory)
-            ? performance.memory.usedJSHeapSize
-            : null;
-        const totalHeap = (typeof performance !== 'undefined' && performance.memory)
-            ? performance.memory.totalJSHeapSize
-            : null;
-        const totalHeapLimit = (typeof performance !== 'undefined' && performance.memory)
-            ? performance.memory.jsHeapSizeLimit
-            : null;
-        const heapUtilPct = (curHeap && totalHeapLimit && totalHeapLimit > 0)
-            ? `${((curHeap / totalHeapLimit) * 100).toFixed(1)}%`
-            : 'N/A';
+        const bytesToMb = (bytes) => (bytes ? (bytes / (1024 * 1024)).toFixed(1) : 'N/A');
+        const curHeap =
+            typeof performance !== 'undefined' && performance.memory ? performance.memory.usedJSHeapSize : null;
+        const totalHeap =
+            typeof performance !== 'undefined' && performance.memory ? performance.memory.totalJSHeapSize : null;
+        const totalHeapLimit =
+            typeof performance !== 'undefined' && performance.memory ? performance.memory.jsHeapSizeLimit : null;
+        const heapUtilPct =
+            curHeap && totalHeapLimit && totalHeapLimit > 0
+                ? `${((curHeap / totalHeapLimit) * 100).toFixed(1)}%`
+                : 'N/A';
 
         // Current live DOM nodes
-        const currentDomNodes = (typeof document !== 'undefined' && typeof document.getElementsByTagName === 'function')
-            ? document.getElementsByTagName('*').length
-            : 0;
+        const currentDomNodes =
+            typeof document !== 'undefined' && typeof document.getElementsByTagName === 'function'
+                ? document.getElementsByTagName('*').length
+                : 0;
 
         // Active CSS Zoom and display scale
-        const currentZoom = (typeof document !== 'undefined' && document.documentElement)
-            ? parseFloat(document.documentElement.style.zoom) || 1.0
-            : 1.0;
+        const currentZoom =
+            typeof document !== 'undefined' && document.documentElement
+                ? parseFloat(document.documentElement.style.zoom) || 1.0
+                : 1.0;
         const displayScalePref = storage.getItem('pref:displayScale') || 'auto';
 
         // Group captured long tasks by route and by initiating operation
         const groupedTasks = this._groupLongTasks(this._longTasks);
 
         // Compute elapsed time since the user last pressed a remote key or mouse/touch input
-        const lastInteractionTime = idleGate && typeof idleGate.getLastActivityTime === 'function'
-            ? idleGate.getLastActivityTime()
-            : Date.now();
+        const lastInteractionTime =
+            idleGate && typeof idleGate.getLastActivityTime === 'function'
+                ? idleGate.getLastActivityTime()
+                : Date.now();
         const timeSinceInteractionMs = Math.max(0, Date.now() - lastInteractionTime);
         const timeSinceInteractionSec = Math.round(timeSinceInteractionMs / 100) / 10;
 
         // Gather image cache telemetry (pre-warm count, hits, misses, hit ratio)
-        const cacheStats = imageCache && typeof imageCache.getStats === 'function'
-            ? imageCache.getStats()
-            : {
-                pendingRequests: 0,
-                activeRequests: 0,
-                queuedRequests: 0,
-                hits: 0,
-                misses: 0,
-                hitRatio: 0,
-                hitPercentage: 'N/A',
-                warmedCount: 0
-            };
+        const cacheStats =
+            imageCache && typeof imageCache.getStats === 'function'
+                ? imageCache.getStats()
+                : {
+                      pendingRequests: 0,
+                      activeRequests: 0,
+                      queuedRequests: 0,
+                      hits: 0,
+                      misses: 0,
+                      hitRatio: 0,
+                      hitPercentage: 'N/A',
+                      warmedCount: 0
+                  };
 
         // Query LazyLoader queue and active image fetch/decode trackers
-        const lazyPending = lazyLoader && typeof lazyLoader.getPendingCount === 'function'
-            ? lazyLoader.getPendingCount()
-            : 0;
+        const lazyPending =
+            lazyLoader && typeof lazyLoader.getPendingCount === 'function' ? lazyLoader.getPendingCount() : 0;
         const totalPendingImageRequests = (cacheStats.pendingRequests || 0) + lazyPending;
 
         // Query pending background tasks parked in IdleGate
-        const pendingIdleGateTasks = idleGate && typeof idleGate.getPendingTaskCount === 'function'
-            ? idleGate.getPendingTaskCount()
-            : 0;
+        const pendingIdleGateTasks =
+            idleGate && typeof idleGate.getPendingTaskCount === 'function' ? idleGate.getPendingTaskCount() : 0;
         const totalBackgroundTasks = pendingIdleGateTasks + (cacheStats.pendingRequests || 0);
 
         // Structured JSON telemetry dictionary
@@ -1162,23 +1170,29 @@ export class PerformanceReportCollector {
             environment: {
                 platformTarget: platformStr,
                 userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'Unknown',
-                screenResolution: typeof window !== 'undefined' && window.screen
-                    ? `${window.screen.width}x${window.screen.height}`
-                    : 'Unknown',
-                viewportResolution: typeof window !== 'undefined'
-                    ? `${window.innerWidth}x${window.innerHeight}`
-                    : 'Unknown',
-                devicePixelRatio: typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1,
+                screenResolution:
+                    typeof window !== 'undefined' && window.screen
+                        ? `${window.screen.width}x${window.screen.height}`
+                        : 'Unknown',
+                viewportResolution:
+                    typeof window !== 'undefined' ? `${window.innerWidth}x${window.innerHeight}` : 'Unknown',
+                devicePixelRatio: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
                 rootCssZoom: currentZoom,
                 displayScalePreference: displayScalePref,
-                cpuCores: typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 'N/A') : 'N/A',
-                deviceMemoryGb: typeof navigator !== 'undefined' ? (navigator.deviceMemory || 'N/A') : 'N/A',
+                cpuCores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 'N/A' : 'N/A',
+                deviceMemoryGb: typeof navigator !== 'undefined' ? navigator.deviceMemory || 'N/A' : 'N/A',
                 activeSettings: {
                     // Check canonical litefin settings and legacy preference keys
-                    lowVram: storage.getItem('litefin:lowVramMode') === 'true' || storage.getItem('pref:lowVram') === 'true',
-                    disableCardScaling: storage.getItem('litefin:disableCardScaling') === 'true' || storage.getItem('pref:disableCardScaling') === 'true',
-                    disableBlurhash: storage.getItem('litefin:disableBlurhash') === 'true' || storage.getItem('pref:disableBlurhash') === 'true',
-                    loaderStyle: storage.getItem('litefin:loaderStyle') || storage.getItem('pref:loaderStyle') || 'ring',
+                    lowVram:
+                        storage.getItem('litefin:lowVramMode') === 'true' || storage.getItem('pref:lowVram') === 'true',
+                    disableCardScaling:
+                        storage.getItem('litefin:disableCardScaling') === 'true' ||
+                        storage.getItem('pref:disableCardScaling') === 'true',
+                    disableBlurhash:
+                        storage.getItem('litefin:disableBlurhash') === 'true' ||
+                        storage.getItem('pref:disableBlurhash') === 'true',
+                    loaderStyle:
+                        storage.getItem('litefin:loaderStyle') || storage.getItem('pref:loaderStyle') || 'ring',
                     mediaRowsLayout: storage.getItem('pref:mediaRowsLayout') || 'modern'
                 }
             },
@@ -1194,27 +1208,32 @@ export class PerformanceReportCollector {
                 recentJankSpikes: this._jankEvents,
                 prePlayback: {
                     totalFrames: this._prePlaybackFrames.count,
-                    averageFps: this._prePlaybackFrames.durationMs > 0
-                        ? Math.round((this._prePlaybackFrames.count / this._prePlaybackFrames.durationMs) * 1000)
-                        : 0,
+                    averageFps:
+                        this._prePlaybackFrames.durationMs > 0
+                            ? Math.round((this._prePlaybackFrames.count / this._prePlaybackFrames.durationMs) * 1000)
+                            : 0,
                     under16ms: this._prePlaybackFrames.under16ms,
                     under25ms: this._prePlaybackFrames.under25ms,
                     over50ms: this._prePlaybackFrames.over50ms
                 },
                 duringPlayback: {
                     totalFrames: this._duringPlaybackFrames.count,
-                    averageFps: this._duringPlaybackFrames.durationMs > 0
-                        ? Math.round((this._duringPlaybackFrames.count / this._duringPlaybackFrames.durationMs) * 1000)
-                        : 0,
+                    averageFps:
+                        this._duringPlaybackFrames.durationMs > 0
+                            ? Math.round(
+                                  (this._duringPlaybackFrames.count / this._duringPlaybackFrames.durationMs) * 1000
+                              )
+                            : 0,
                     under16ms: this._duringPlaybackFrames.under16ms,
                     under25ms: this._duringPlaybackFrames.under25ms,
                     over50ms: this._duringPlaybackFrames.over50ms
                 },
                 postPlayback: {
                     totalFrames: this._postPlaybackFrames.count,
-                    averageFps: this._postPlaybackFrames.durationMs > 0
-                        ? Math.round((this._postPlaybackFrames.count / this._postPlaybackFrames.durationMs) * 1000)
-                        : 0,
+                    averageFps:
+                        this._postPlaybackFrames.durationMs > 0
+                            ? Math.round((this._postPlaybackFrames.count / this._postPlaybackFrames.durationMs) * 1000)
+                            : 0,
                     under16ms: this._postPlaybackFrames.under16ms,
                     under25ms: this._postPlaybackFrames.under25ms,
                     over50ms: this._postPlaybackFrames.over50ms
@@ -1240,24 +1259,30 @@ export class PerformanceReportCollector {
                 totalHeapMb: bytesToMb(totalHeap),
                 heapLimitMb: bytesToMb(totalHeapLimit),
                 heapUtilizationPct: heapUtilPct,
-                raw: (typeof performance !== 'undefined' && performance.memory) ? {
-                    usedJSHeapSize: curHeap,
-                    totalJSHeapSize: totalHeap,
-                    jsHeapSizeLimit: totalHeapLimit
-                } : null,
+                raw:
+                    typeof performance !== 'undefined' && performance.memory
+                        ? {
+                              usedJSHeapSize: curHeap,
+                              totalJSHeapSize: totalHeap,
+                              jsHeapSizeLimit: totalHeapLimit
+                          }
+                        : null,
                 initialDomNodes: this._initialDomNodes,
                 peakDomNodes: this._peakDomNodes,
                 currentDomNodes
             },
-            memory: (typeof performance !== 'undefined' && performance.memory) ? {
-                usedJSHeapSize: curHeap,
-                totalJSHeapSize: totalHeap,
-                jsHeapSizeLimit: totalHeapLimit,
-                usedMb: bytesToMb(curHeap),
-                totalMb: bytesToMb(totalHeap),
-                limitMb: bytesToMb(totalHeapLimit),
-                utilizationPct: heapUtilPct
-            } : null,
+            memory:
+                typeof performance !== 'undefined' && performance.memory
+                    ? {
+                          usedJSHeapSize: curHeap,
+                          totalJSHeapSize: totalHeap,
+                          jsHeapSizeLimit: totalHeapLimit,
+                          usedMb: bytesToMb(curHeap),
+                          totalMb: bytesToMb(totalHeap),
+                          limitMb: bytesToMb(totalHeapLimit),
+                          utilizationPct: heapUtilPct
+                      }
+                    : null,
             runtimeMetrics: {
                 idleCallbacks: {
                     supported: this._idleCallbacks.supported,
@@ -1372,7 +1397,7 @@ export class PerformanceReportCollector {
             `  Candidate Element:            ${v.lcpElement || 'N/A'}`,
             `First Contentful Paint (FCP):   ${v.fcp !== null ? `${v.fcp} ms` : 'Waiting'} [Target: < 1800ms]`,
             `Cumulative Layout Shift (CLS):  ${v.cls.toFixed(3)} [Target: < 0.100]`,
-            `Interaction Latency (INP/FID):  ${v.inp !== null ? `${v.inp} ms` : (v.fid !== null ? `${v.fid} ms` : 'N/A')} [Target: < 200ms]`,
+            `Interaction Latency (INP/FID):  ${v.inp !== null ? `${v.inp} ms` : v.fid !== null ? `${v.fid} ms` : 'N/A'} [Target: < 200ms]`,
             `Time to First Byte (TTFB):      ${v.ttfb !== null ? `${v.ttfb} ms` : 'N/A'} [Target: < 800ms]`,
             '',
             '--------------------------------------------------------------------------------',
@@ -1486,7 +1511,9 @@ export class PerformanceReportCollector {
                 '--------------------------------------------------------------------------------'
             );
             data.routeNavigations.forEach((nav, idx) => {
-                lines.push(`  ${idx + 1}. ${nav.from} -> ${nav.to} (${nav.durationMs}ms duration, ${nav.jankCount} dropped frames)`);
+                lines.push(
+                    `  ${idx + 1}. ${nav.from} -> ${nav.to} (${nav.durationMs}ms duration, ${nav.jankCount} dropped frames)`
+                );
             });
             lines.push('');
         }

@@ -26,6 +26,7 @@ import { eventBus } from '../core/EventBus.js';
 import { platformInfo } from '../utils/PlatformInfo.js';
 import { imageCache } from '../utils/ImageCache.js';
 import { markPerfOperation } from '../utils/PerfMarker.js';
+import { cameraAnimator, CameraChannel, isCameraSupported } from './CameraAnimator.js';
 import {
     createSpring,
     springStep,
@@ -33,6 +34,7 @@ import {
     railStep,
     flingStep,
     normalizeScrollPhysics,
+    resolveScrollSmoothingDuration,
     SPRING_SUBSTEP_MS,
     SPRING_SETTLE_DISTANCE_PX,
     SPRING_SETTLE_VELOCITY_PX_MS,
@@ -64,8 +66,11 @@ import {
  * @returns {number} Duration in milliseconds
  */
 function getBaseVerticalDuration() {
-    // Defaults to 'smooth' for fluid vertical navigation motion
-    const pref = storage.getItem('pref:scrollSmoothingDuration') || 'smooth';
+    // Defaults to 'instant' on c26 / ancient Chrome and 'smooth' elsewhere
+    const pref = resolveScrollSmoothingDuration(
+        storage.getItem('pref:scrollSmoothingDuration'),
+        platformInfo.isAncientChrome
+    );
     if (pref === 'instant') return 0;
     const isDesktop = platformInfo.isDesktop || platformInfo.isWeb;
     if (pref === 'slower') return isDesktop ? 280 : 340;
@@ -163,6 +168,14 @@ const LARGE_SCROLL_SNAP_FRACTION = 0.45;
 // still slowing true hero/multi-row leaps.
 const LARGE_JUMP_THRESHOLD_PX = 700;
 
+// A fresh scroll (on either axis) starts this many frames after the call. The
+// focus change that triggers it (style, layout, layer work and the raster of the
+// card's focus scale) lands in the same 1-3 frames; starting the motion right
+// away made its first frames miss vsync, which reads as a hitch at the start of
+// every move. Delaying the start moves that work in front of the motion
+// (~50 ms of latency instead).
+const SCROLL_START_DELAY_FRAMES = 3;
+
 // ============================================================================
 // ADAPTIVE PHYSICS SAMPLING (webOS 3 / low-tier hardware)
 // ============================================================================
@@ -202,6 +215,8 @@ class ScrollController {
         this._horizontalScrollState = null;
         this._verticalScrollAnimationId = null;
         this._horizontalScrollAnimationId = null;
+        // Deferred scroll starts per axis (see SCROLL_START_DELAY_FRAMES)
+        this._pendingStart = { vertical: null, horizontal: null };
 
         // ====================================================================
         // NATIVE SCROLL ANIMATION STATE TRACKING
@@ -302,6 +317,56 @@ class ScrollController {
         // degrade to CHASE on frame-time-starved panels (webOS 3 et al).
         // --------------------------------------------------------------------
         this._frameSamples = [];
+
+        // --------------------------------------------------------------------
+        // COMPOSITOR CAMERA (default on TVs, see CameraAnimator.js)
+        // --------------------------------------------------------------------
+        // Vertical: the page scroller jumps to its target scrollTop at once and
+        // a transform glide on its children shows the motion, so every reader
+        // of scrollTop (virtual grids, focus restore, lazy loading) sees the
+        // final position while the compositor animates. Horizontal: the row
+        // track's transform owns position (like 'gpu' mode) and glides there.
+        // --------------------------------------------------------------------
+        this._vCamera = new CameraChannel();
+        this._vCamera.container = null;
+        this._vCamera.scrollTarget = 0;
+        this._boxlessObserver = null; // boxless children of the vertical glide (_watchBoxlessLayers)
+        this._hCameras = new WeakMap();
+        this._hCamerasActive = new Set();
+        this._applyVerticalScrollMode(this.getVerticalScrollMode());
+        eventBus.on('pref:verticalScrollMode', () => {
+            this.cancelAnimation('vertical');
+            this._applyVerticalScrollMode(this.getVerticalScrollMode());
+        });
+    }
+
+    /**
+     * Default scroll mode for an axis: the compositor camera on modern-tier TVs
+     * whose engine has Web Animations, the JS easing path ('native') everywhere
+     * else. Older engines keep the upstream default until the camera is measured
+     * there; it can still be chosen in the settings.
+     * @returns {'camera'|'native'}
+     * @private
+     */
+    _defaultScrollMode() {
+        const modern = !platformInfo.isLegacyEngine && platformInfo.layoutTier === 'modern';
+        return platformInfo.isTv && modern && isCameraSupported() ? 'camera' : 'native';
+    }
+
+    /**
+     * Stamps html[data-vertical-scroll] so CSS can keep the camera layers stable.
+     * @param {string} mode
+     * @private
+     */
+    _applyVerticalScrollMode(mode) {
+        if (typeof document === 'undefined' || typeof document.documentElement?.setAttribute !== 'function') return;
+        if (
+            typeof document.documentElement.getAttribute === 'function' &&
+            document.documentElement.getAttribute('data-vertical-scroll') === mode
+        ) {
+            return;
+        }
+        document.documentElement.setAttribute('data-vertical-scroll', mode);
     }
 
     /**
@@ -317,14 +382,14 @@ class ScrollController {
     getVerticalScrollMode() {
         // Retrieve explicit user preference from persistent local storage
         const stored = storage.getItem('pref:verticalScrollMode');
+        if (stored === 'camera' && !isCameraSupported()) return 'native';
         if (stored) {
             return stored;
         }
 
-        // Default to smooth native scrolling across all platforms
-        // for unified, fluid, and predictable vertical viewport transitions.
-        // Native mode ensures consistent scroll dynamics without compositor quirks.
-        return 'native';
+        // TVs: compositor camera (motion keeps going while the main thread
+        // works). Elsewhere: smooth JS easing.
+        return this._defaultScrollMode();
     }
 
     /**
@@ -339,9 +404,11 @@ class ScrollController {
     getHorizontalScrollMode() {
         // Retrieve explicit user preference from persistent local storage
         const stored = storage.getItem('pref:horizontalScrollMode');
+        if (stored === 'camera' && !isCameraSupported()) return 'native';
         if (stored) {
             return stored;
         }
+        if (this._defaultScrollMode() === 'camera') return 'camera';
 
         /*
          * Default horizontal scrolling animation behavior:
@@ -415,7 +482,11 @@ class ScrollController {
      * @returns {'easing'|'spring'|'chase'|'rail'|'fling'} Active physics engine
      */
     getScrollPhysics() {
-        return normalizeScrollPhysics(storage.getItem('pref:scrollPhysics'));
+        // Default to 'easing' (classic) on c26 / ancient Chrome, 'spring' elsewhere
+        return normalizeScrollPhysics(
+            storage.getItem('pref:scrollPhysics'),
+            platformInfo.isAncientChrome ? 'easing' : 'spring'
+        );
     }
 
     /**
@@ -490,8 +561,12 @@ class ScrollController {
     get isAnimating() {
         return (
             this._verticalScrollAnimationId !== null ||
+            this._pendingStart.vertical !== null ||
             this._horizontalScrollAnimationId !== null ||
-            this._nativeScrollActive === true
+            this._pendingStart.horizontal !== null ||
+            this._nativeScrollActive === true ||
+            this._vCamera.active ||
+            this._hCamerasActive.size > 0
         );
     }
 
@@ -502,7 +577,12 @@ class ScrollController {
      * @returns {boolean}
      */
     get isVerticalAnimating() {
-        return this._verticalScrollAnimationId !== null || this._nativeScrollActive === true;
+        return (
+            this._verticalScrollAnimationId !== null ||
+            this._pendingStart.vertical !== null ||
+            this._nativeScrollActive === true ||
+            this._vCamera.active
+        );
     }
 
     /**
@@ -513,7 +593,9 @@ class ScrollController {
         if (
             this._verticalScrollAnimationId === null &&
             this._horizontalScrollAnimationId === null &&
-            !this._nativeScrollActive
+            !this._nativeScrollActive &&
+            !this._vCamera.active &&
+            this._hCamerasActive.size === 0
         ) {
             // Defer scroll:finished delivery by one macrotask turn so Frame K's
             // rAF only commits the final scroll transform/offset and yields to
@@ -533,6 +615,44 @@ class ScrollController {
                 eventBus.emit('scroll:finished');
             }, 0);
         }
+    }
+
+    /**
+     * Run non-urgent work once nothing is scrolling.
+     *
+     * DOM changes while content glides (rebuilding off-screen rows, re-indexing)
+     * make the TV run a heavy main-thread frame and commit in the middle of the
+     * motion, which shows as repeated frames. Work that is not needed for the
+     * current frame waits for `scroll:finished`; `maxWaitMs` bounds the wait
+     * when glides keep chaining (a held or rapidly pressed key). Callers keep
+     * their own urgency check and do the work at once when it is needed now.
+     *
+     * @param {() => void} fn
+     * @param {number} [maxWaitMs=1500]
+     * @returns {() => void} Cancels the pending call
+     */
+    whenIdle(fn, maxWaitMs = 1500) {
+        let done = false;
+        let timer = null;
+        const run = () => {
+            if (done) return;
+            done = true;
+            if (timer) clearTimeout(timer);
+            eventBus.off('scroll:finished', run);
+            fn();
+        };
+        if (!this.isAnimating) {
+            timer = setTimeout(run, 0);
+        } else {
+            eventBus.on('scroll:finished', run);
+            timer = setTimeout(run, maxWaitMs);
+        }
+        return () => {
+            if (done) return;
+            done = true;
+            if (timer) clearTimeout(timer);
+            eventBus.off('scroll:finished', run);
+        };
     }
 
     /**
@@ -595,8 +715,7 @@ class ScrollController {
             this._imageResumeTimer = null;
         }
 
-        const wait =
-            typeof delayMs === 'number' && delayMs >= 0 ? delayMs : this.getHorizontalScrollDuration();
+        const wait = typeof delayMs === 'number' && delayMs >= 0 ? delayMs : this.getHorizontalScrollDuration();
 
         this._imageResumeTimer = setTimeout(() => {
             this._imageResumeTimer = null;
@@ -662,6 +781,7 @@ class ScrollController {
             // containers will exit early and must NOT be cached (stale values).
             if (current === relativeTo) {
                 this._offsetCache.set(el, { container: relativeTo, value: top });
+                this._watchRowSize(el);
             }
         }
     }
@@ -746,7 +866,10 @@ class ScrollController {
      * @returns {number}
      */
     getHorizontalScrollDuration() {
-        const pref = storage.getItem('pref:scrollSmoothingDuration') || 'smooth';
+        const pref = resolveScrollSmoothingDuration(
+            storage.getItem('pref:scrollSmoothingDuration'),
+            platformInfo.isAncientChrome
+        );
         const isDesktop = platformInfo.isDesktop || platformInfo.isWeb;
         return getHorizontalDurationMs(pref, isDesktop);
     }
@@ -765,6 +888,413 @@ class ScrollController {
      * @param {'vertical'|'horizontal'} [direction='vertical'] - Scroll axis
      */
     smoothScrollTo(container, targetScroll, duration = null, direction = 'vertical') {
+        // Compositor camera: motion does not wait for the main thread, so it
+        // needs no deferred start (see SCROLL_START_DELAY_FRAMES).
+        if (direction === 'vertical' && this._usesVerticalCamera(container)) {
+            this._cancelPendingScroll('vertical');
+            this._cameraScrollVertical(container, targetScroll, duration);
+            return;
+        }
+        // A call while a start is pending only updates its target (latest wins)
+        const pending = this._pendingStart[direction];
+        if (pending && duration !== 0) {
+            pending.args = [container, targetScroll, duration];
+            return;
+        }
+        this._cancelPendingScroll(direction);
+
+        const isVertical = direction === 'vertical';
+        const isRunning = isVertical
+            ? this._verticalScrollAnimationId !== null || this._nativeScrollActive
+            : this._horizontalScrollAnimationId !== null;
+        const mode = isVertical ? this.getVerticalScrollMode() : this.getHorizontalScrollMode();
+        const isInstant =
+            duration === 0 || mode === 'instant' || storage.getItem('pref:scrollSmoothingDuration') === 'instant';
+        if (platformInfo.isTv && !isRunning && !isInstant && typeof requestAnimationFrame === 'function') {
+            const start = {
+                args: [container, targetScroll, duration],
+                id: null,
+                framesLeft: SCROLL_START_DELAY_FRAMES
+            };
+            const tick = () => {
+                if (this._pendingStart[direction] !== start) return;
+                if (--start.framesLeft > 0) {
+                    start.id = requestAnimationFrame(tick);
+                    return;
+                }
+                this._pendingStart[direction] = null;
+                this._smoothScrollToNow(start.args[0], start.args[1], start.args[2], direction);
+            };
+            start.id = requestAnimationFrame(tick);
+            this._pendingStart[direction] = start;
+            return;
+        }
+        this._smoothScrollToNow(container, targetScroll, duration, direction);
+    }
+
+    /**
+     * True when vertical motion of this container runs on the compositor camera:
+     * page-level scrollers only (modals, sidebars and popovers keep the JS path).
+     * @param {HTMLElement} container
+     * @returns {boolean}
+     * @private
+     */
+    _usesVerticalCamera(container) {
+        return (
+            !!container &&
+            !!container.classList &&
+            container.classList.contains('page-content') &&
+            !container.classList.contains('modal-options') &&
+            this.getVerticalScrollMode() === 'camera'
+        );
+    }
+
+    /**
+     * Visual offset the vertical camera currently adds to a container's content
+     * (0 when idle). Turns rects measured mid-glide back into layout space.
+     * @param {HTMLElement} container
+     * @returns {number}
+     * @private
+     */
+    _cameraOffsetFor(container) {
+        const ch = this._vCamera;
+        return ch.active && ch.container === container ? ch.scrollTarget - ch.stateAt().x : 0;
+    }
+
+    /**
+     * Builds a camera trajectory with the user's scroll engine, one sample per
+     * 60 Hz frame, mirroring the requestAnimationFrame engines exactly:
+     *  - 'easing': _smoothScrollToNow's easeOutQuad (+ arrival blend) or the
+     *    smoothstep S-curve for large hops, including its retarget duration rule;
+     *  - physics engines: _createPhysicsState + _advancePhysics + the terminal
+     *    glide hand-over of _runSpringLoop, with its velocity-keeping re-aim.
+     *
+     * @param {CameraChannel} ch - Channel (its meta holds the previous engine state)
+     * @param {boolean} running - A glide is in flight on this channel
+     * @param {{x: number, v: number}} cur - Position/velocity at takeover
+     * @param {number} target - Destination
+     * @param {number} duration - Settle budget (ms) after long-leap stretching
+     * @param {'vertical'|'horizontal'} axis
+     * @returns {{xs: number[], vs: number[]}}
+     * @private
+     */
+    _cameraTrajectory(ch, running, cur, target, duration, axis) {
+        const physics = this.getScrollPhysics();
+        const frame = NOMINAL_FRAME_MS;
+        const xs = [cur.x];
+        const vs = [cur.v];
+
+        if (physics === 'easing') {
+            let dur = duration;
+            const prev = running && ch.meta && ch.meta.engine === 'easing' ? ch.meta : null;
+            if (prev) {
+                // _smoothScrollToNow retarget: remaining share of the trip, 75% floor
+                const remaining = Math.abs(target - cur.x);
+                const original = Math.abs(target - prev.start) || 1;
+                dur = Math.max(Math.round(duration * 0.75), Math.round(duration * Math.min(remaining / original, 1)));
+            }
+            const isLarge = axis === 'vertical' && Math.abs(target - cur.x) > 320;
+            const EASE_BLEND = 0.85;
+            const easeOutQuad = (t) => t * (2 - t);
+            const blendAt = easeOutQuad(EASE_BLEND);
+            const ease = (p) =>
+                isLarge
+                    ? p * p * (3 - 2 * p)
+                    : p < EASE_BLEND
+                      ? easeOutQuad(p)
+                      : blendAt + (1 - blendAt) * easeOutQuad((p - EASE_BLEND) / (1 - EASE_BLEND));
+            const n = Math.max(1, Math.ceil(dur / frame));
+            for (let i = 1; i <= n; i++) {
+                const p = Math.min((i * frame) / dur, 1);
+                xs.push(cur.x + (target - cur.x) * ease(p));
+                vs.push(0);
+            }
+            xs[xs.length - 1] = target;
+            ch.meta = { engine: 'easing', start: prev ? prev.start : cur.x };
+            return { xs, vs };
+        }
+
+        // Physics engines: fresh state, or the running one re-aimed with its velocity
+        let s;
+        const prev = running && ch.meta && ch.meta.engine !== 'easing' ? ch.meta : null;
+        if (prev) {
+            s = {
+                ...prev,
+                x: cur.x,
+                v: cur.v,
+                target,
+                elapsed: 0,
+                budget: Math.max(duration, SPRING_MIN_DURATION_MS),
+                glide: null,
+                glideZone:
+                    prev.engine === 'rail'
+                        ? 0
+                        : Math.min(GLIDE_ZONE_MAX_PX, Math.abs(target - cur.x) * GLIDE_ZONE_FRACTION)
+            };
+            if (s.engine === 'rail') this._refreshRailState(s, duration);
+            else if (s.engine === 'fling') this._refreshFlingState(s, duration);
+        } else {
+            s = this._createPhysicsState({
+                engine: this._resolvePhysicsEngine(),
+                axis,
+                container: null,
+                track: null,
+                scrollMode: 'camera',
+                current: cur.x,
+                target,
+                duration,
+                _write: null,
+                _finalize: null
+            });
+        }
+        ch.meta = { ...s };
+
+        const maxFrames = Math.ceil(SPRING_MAX_DURATION_MS / frame) + 2;
+        for (let f = 0; f < maxFrames; f++) {
+            s.elapsed += frame;
+            if (s.glide) {
+                const u = Math.min((s.elapsed - s.glide.start) / s.glide.dur, 1);
+                const a = s.glide.alpha;
+                const shape = a * u + (3 - 2 * a) * u * u + (a - 2) * u * u * u;
+                s.x = s.glide.x0 + s.glide.span * shape;
+                if (u >= 1 || s.elapsed >= SPRING_MAX_DURATION_MS) break;
+                xs.push(s.x);
+                vs.push(s.v);
+                continue;
+            }
+            let remainingDt = frame;
+            while (remainingDt > 0) {
+                const h = Math.min(remainingDt, s.engine === 'spring' ? SPRING_SUBSTEP_MS : 16);
+                const [nx, nv] = this._advancePhysics(s, h);
+                s.x = nx;
+                s.v = nv;
+                remainingDt -= h;
+            }
+            if (this._isPhysicsSettled(s) || s.elapsed >= SPRING_MAX_DURATION_MS) break;
+            xs.push(s.x);
+            vs.push(s.v);
+            const remaining = Math.abs(s.target - s.x);
+            if (remaining > 0 && remaining <= s.glideZone && !s.glide) {
+                const vEntry = Math.abs(s.v);
+                const glideDur = Math.max(s.budget - s.elapsed, GLIDE_MIN_DURATION_MS);
+                const alpha = Math.min(Math.max((vEntry * glideDur) / remaining, 0), 3);
+                s.glide = { x0: s.x, dur: glideDur, start: s.elapsed, alpha, span: s.target - s.x };
+            }
+        }
+        xs.push(target);
+        vs.push(0);
+        return { xs, vs };
+    }
+
+    /**
+     * Vertical scroll on the compositor camera.
+     *
+     * scrollTop jumps to the target in this task and the container's children
+     * play a transform trajectory from "where the content visibly is" to 0, so
+     * the viewer sees the usual motion while scrollTop already reports the
+     * destination (virtual grids, lazy loading and focus restore keep working).
+     *
+     * @param {HTMLElement} container - Page scroller (.page-content)
+     * @param {number} targetScroll - Target scrollTop
+     * @param {number|Function|null} duration - ms, a resolver, or null for the preference
+     * @private
+     */
+    _cameraScrollVertical(container, targetScroll, duration) {
+        if (typeof markPerfOperation === 'function') markPerfOperation('ScrollController.cameraScroll');
+        const ch = this._vCamera;
+        let dur =
+            duration !== null && duration !== undefined
+                ? typeof duration === 'function'
+                    ? duration()
+                    : duration
+                : this.getVerticalScrollDuration();
+        if ((storage.getItem('pref:scrollSmoothingDuration') || 'smooth') === 'instant') dur = 0;
+
+        if (ch.container !== container) {
+            ch.cancel();
+            ch.container = container;
+            ch.scrollTarget = container.scrollTop;
+        }
+        const running = ch.active;
+        if (running && dur > 0 && Math.abs(ch.scrollTarget - targetScroll) < SCROLL_SNAP_THRESHOLD) {
+            return; // same destination, let the glide finish
+        }
+
+        // Where the content is on screen (and how fast it moves) when this glide takes over
+        const cur = running ? ch.stateAt(cameraAnimator.takeoverTime()) : { x: container.scrollTop, v: 0 };
+
+        // The browser clamps scrollTop; continue from what it actually accepted
+        container.scrollTop = targetScroll;
+        const target = container.scrollTop;
+        ch.scrollTarget = target;
+        const distance = Math.abs(target - cur.x);
+
+        if (dur <= 0 || distance < SCROLL_SNAP_THRESHOLD) {
+            ch.cancel();
+            this._checkScrollFinished();
+            return;
+        }
+
+        // Long leaps (hero <-> rows, multi-row jumps) are stretched like the JS path
+        if (distance > LARGE_JUMP_THRESHOLD_PX) {
+            const minFloor = Math.round(dur * 1.25);
+            const maxCap = Math.round(dur * 1.75);
+            dur = Math.min(
+                maxCap,
+                Math.max(minFloor, Math.round(dur * (1 + (distance - LARGE_JUMP_THRESHOLD_PX) / 400)))
+            );
+        }
+
+        const { xs, vs } = this._cameraTrajectory(ch, running, cur, target, dur, 'vertical');
+        this._pauseImagePrewarm();
+        const layers = [];
+        const boxless = [];
+        const canWatchBoxless = typeof ResizeObserver === 'function';
+        for (let i = 0; i < container.children.length; i++) {
+            const child = container.children[i];
+            // Hidden children have nothing to move (the page error box is display:none
+            // in CSS until Page.showError sets an inline display)
+            if (child.style.display === 'none') continue;
+            if (child.classList.contains('page-error') && child.style.display !== 'block') continue;
+            // Children without a box (e.g. the empty Details sections) have nothing to move
+            // either, and a transform animation on them cannot run on the compositor: it
+            // ticks on the main thread every frame. They join the glide if they get a box.
+            if (
+                canWatchBoxless &&
+                child.getClientRects().length === 0 &&
+                getComputedStyle(child).display !== 'contents'
+            ) {
+                boxless.push(child);
+                continue;
+            }
+            layers.push(child);
+        }
+        cameraAnimator.glide(
+            ch,
+            layers,
+            xs,
+            vs,
+            (x) => `translate3d(0px, ${target - x}px, 0px)`,
+            () => {
+                this._watchBoxlessLayers(ch, []);
+                this._checkScrollFinished();
+            }
+        );
+        this._watchBoxlessLayers(ch, boxless);
+    }
+
+    /**
+     * Children skipped by a vertical glide because they had no box join it as soon as
+     * they get one (a Details section revealed while the page is gliding), before it
+     * is painted, so they never show at their final position ahead of the rest.
+     *
+     * @param {CameraChannel} ch
+     * @param {HTMLElement[]} boxless
+     * @private
+     */
+    _watchBoxlessLayers(ch, boxless) {
+        if (this._boxlessObserver) {
+            this._boxlessObserver.disconnect();
+            this._boxlessObserver = null;
+        }
+        if (!boxless.length || !ch.active) return;
+        const observer = new ResizeObserver((entries) => {
+            if (!ch.active) {
+                observer.disconnect();
+                if (this._boxlessObserver === observer) this._boxlessObserver = null;
+                return;
+            }
+            for (let i = 0; i < entries.length; i++) {
+                const el = entries[i].target;
+                if (el.getClientRects().length === 0) continue;
+                observer.unobserve(el);
+                ch.adopt(el);
+            }
+        });
+        for (let i = 0; i < boxless.length; i++) observer.observe(boxless[i]);
+        this._boxlessObserver = observer;
+    }
+
+    /**
+     * Horizontal row motion on the compositor camera: the track's static
+     * transform jumps to the target and a glide plays the motion.
+     *
+     * @param {HTMLElement} track - .row-items-track
+     * @param {number} targetX - Target scroll offset (px, positive)
+     * @param {boolean} isRtl
+     * @param {boolean} instant
+     * @private
+     */
+    _cameraScrollTrack(track, targetX, isRtl, instant) {
+        let ch = this._hCameras.get(track);
+        if (!ch) {
+            ch = new CameraChannel();
+            const m = (track.style.transform || track.style.webkitTransform || '').match(/translate3d\(\s*(-?[\d.]+)/);
+            ch.xs = [m ? Math.abs(parseFloat(m[1])) : 0];
+            this._hCameras.set(track, ch);
+        }
+        const running = ch.active;
+        if (running && !instant && Math.abs(ch.end - targetX) < SCROLL_SNAP_THRESHOLD) return;
+
+        const cur = running ? ch.stateAt(cameraAnimator.takeoverTime()) : { x: ch.end, v: 0 };
+        const toTransform = (x) => (isRtl ? `translate3d(${x}px, 0, 0)` : `translate3d(-${x}px, 0, 0)`);
+        track.style.transform = toTransform(targetX);
+
+        const dur = this.getHorizontalScrollDuration();
+        if (instant || dur <= 0 || Math.abs(targetX - cur.x) < SCROLL_SNAP_THRESHOLD) {
+            ch.cancel();
+            ch.xs = [targetX];
+            ch.vs = [0];
+            this._hCamerasActive.delete(ch);
+            this._checkScrollFinished();
+            return;
+        }
+
+        const { xs, vs } = this._cameraTrajectory(ch, running, cur, targetX, dur, 'horizontal');
+        this._pauseImagePrewarm();
+        this._hCamerasActive.add(ch);
+        cameraAnimator.glide(ch, [track], xs, vs, toTransform, () => {
+            this._hCamerasActive.delete(ch);
+            this._checkScrollFinished();
+        });
+    }
+
+    /**
+     * Moves a row track to an offset: a camera glide in camera mode, a direct
+     * transform write otherwise (used by VirtualCardRow's arrow/restore paths).
+     * @param {HTMLElement} track - .row-items-track
+     * @param {number} targetX - Target offset (px, positive)
+     * @param {boolean} [instant=false]
+     */
+    glideTrackTo(track, targetX, instant = false) {
+        const isRtl = document.documentElement.dir === 'rtl';
+        if (this.getHorizontalScrollMode() === 'camera') {
+            this._cameraScrollTrack(track, targetX, isRtl, instant);
+            return;
+        }
+        const transformStr = isRtl ? `translate3d(${targetX}px, 0, 0)` : `translate3d(-${targetX}px, 0, 0)`;
+        track.style.webkitTransform = transformStr;
+        track.style.transform = transformStr;
+    }
+
+    /**
+     * Drops a deferred scroll start on one axis, if any.
+     * @param {'vertical'|'horizontal'} direction
+     * @private
+     */
+    _cancelPendingScroll(direction) {
+        const pending = this._pendingStart[direction];
+        if (pending) {
+            cancelAnimationFrame(pending.id);
+            this._pendingStart[direction] = null;
+        }
+    }
+
+    /**
+     * Starts or retargets the scroll animation immediately (see smoothScrollTo).
+     * @private
+     */
+    _smoothScrollToNow(container, targetScroll, duration = null, direction = 'vertical') {
         if (typeof markPerfOperation === 'function') markPerfOperation('ScrollController.smoothScrollTo');
         const isVertical = direction === 'vertical';
         const stateKey = isVertical ? '_verticalScrollState' : '_horizontalScrollState';
@@ -772,7 +1302,10 @@ class ScrollController {
 
         // Resolve active scroll mode and duration preference from stored user preferences.
         const scrollMode = isVertical ? this.getVerticalScrollMode() : this.getHorizontalScrollMode();
-        const durationPref = storage.getItem('pref:scrollSmoothingDuration') || 'smooth';
+        const durationPref = resolveScrollSmoothingDuration(
+            storage.getItem('pref:scrollSmoothingDuration'),
+            platformInfo.isAncientChrome
+        );
 
         /* ====================================================================
          * 🚀 INSTANT SCROLL NAVIGATION OVERRIDE
@@ -1648,6 +2181,7 @@ class ScrollController {
      * @param {'vertical'|'horizontal'} [direction='vertical'] - Which axis to cancel
      */
     cancelAnimation(direction = 'vertical') {
+        this._cancelPendingScroll(direction === 'vertical' ? 'vertical' : 'horizontal');
         if (direction === 'vertical') {
             if (this._verticalScrollAnimationId) {
                 cancelAnimationFrame(this._verticalScrollAnimationId);
@@ -1662,7 +2196,10 @@ class ScrollController {
             }
             this._nativeScrollActive = false;
             this._nativeTargetScroll = null;
+            this._vCamera.cancel();
         } else {
+            this._hCamerasActive.forEach((ch) => ch.cancel());
+            this._hCamerasActive.clear();
             if (this._horizontalScrollAnimationId) {
                 cancelAnimationFrame(this._horizontalScrollAnimationId);
                 this._horizontalScrollAnimationId = null;
@@ -1781,6 +2318,7 @@ class ScrollController {
             hasPersonGrid: Boolean(row.querySelector('.person-grid'))
         };
         this._rowMetrics.set(row, metrics);
+        this._watchRowSize(row);
         return metrics;
     }
 
@@ -1792,6 +2330,39 @@ class ScrollController {
     invalidateMetrics() {
         this._rowMetrics = new WeakMap();
         this._containerMetrics = new WeakMap();
+    }
+
+    /**
+     * Drop the row caches when a cached row changes height. Rows skipped with
+     * content-visibility: auto (Home, details) measure their placeholder height
+     * (contain-intrinsic-size) until first drawn; when one gets its real height,
+     * every row below it moves, and the cached offsets would scroll focus lower
+     * and lower (Samsung Tizen 9 Home: 63 px per row below the first skipped one).
+     * @param {HTMLElement} row - A `.media-row` whose offset or height was cached
+     * @private
+     */
+    _watchRowSize(row) {
+        if (typeof ResizeObserver !== 'function') return;
+        if (!this._rowSizeObserver) {
+            this._rowHeights = new WeakMap();
+            this._rowSizeObserver = new ResizeObserver((entries) => {
+                let changed = false;
+                for (let i = 0; i < entries.length; i++) {
+                    const height = entries[i].contentRect.height;
+                    const known = this._rowHeights.get(entries[i].target);
+                    if (known !== undefined && known !== height) changed = true;
+                    this._rowHeights.set(entries[i].target, height);
+                }
+                if (changed) {
+                    this._offsetCache = new WeakMap();
+                    this.invalidateMetrics();
+                }
+            });
+        }
+        if (this._rowHeights.has(row)) return;
+        // Placeholder until the observer's first report for this row
+        this._rowHeights.set(row, undefined);
+        this._rowSizeObserver.observe(row);
     }
 
     /**
@@ -1916,6 +2487,7 @@ class ScrollController {
                 // stale scroll targets that throw the focused element off-screen.
                 if (el.classList.contains('media-row')) {
                     this._offsetCache.set(el, { container: relativeTo, value: top });
+                    this._watchRowSize(el);
                 }
             } else {
                 // Fallback: the chain broke early (e.g. CSS transform on an ancestor
@@ -1929,7 +2501,7 @@ class ScrollController {
                 // the scrollTop at the next call site.
                 const elRect = el.getBoundingClientRect();
                 const relRect = relativeTo.getBoundingClientRect();
-                top = elRect.top - relRect.top + this.getVerticalScroll(relativeTo);
+                top = elRect.top - relRect.top + this.getVerticalScroll(relativeTo) - this._cameraOffsetFor(relativeTo);
                 // NOT cached — value is volatile
             }
 
@@ -2065,7 +2637,12 @@ class ScrollController {
             element.classList.contains('details-rich-meta') ||
             Boolean(element.closest('#rich-meta, .details-rich-meta, #rich-meta-container'));
 
-        if (!options.skipVerticalScroll && isRichMeta && pageContent && pageContent.querySelector('.details-main-split')) {
+        if (
+            !options.skipVerticalScroll &&
+            isRichMeta &&
+            pageContent &&
+            pageContent.querySelector('.details-main-split')
+        ) {
             const currentScroll = this.getVerticalScroll(pageContent);
             const viewHeight = this._getContainerMetrics(pageContent).height;
             const scrollDelta = Math.abs(currentScroll);
@@ -2319,11 +2896,22 @@ class ScrollController {
                         // 'instant': Immediate position snapping without transition delay
                         // -------------------------------------------------------------
                         const horizontalMode = this.getHorizontalScrollMode();
-                        const durationPref = storage.getItem('pref:scrollSmoothingDuration') || 'smooth';
+                        const durationPref = resolveScrollSmoothingDuration(
+                            storage.getItem('pref:scrollSmoothingDuration'),
+                            platformInfo.isAncientChrome
+                        );
                         const isInstant =
                             options.instantScroll || horizontalMode === 'instant' || durationPref === 'instant';
 
-                        if (horizontalMode === 'native') {
+                        if (horizontalMode === 'camera') {
+                            // =========================================================
+                            // COMPOSITOR CAMERA (default on TVs)
+                            // =========================================================
+                            if (rowItems.scrollLeft !== 0) {
+                                rowItems.scrollLeft = 0;
+                            }
+                            this._cameraScrollTrack(track, finalScrollLeft, isRtl, isInstant);
+                        } else if (horizontalMode === 'native') {
                             // =========================================================
                             // NATIVE TOUCH / OVERFLOW-X SCROLLER MODE
                             // =========================================================
@@ -2431,7 +3019,10 @@ class ScrollController {
                     const targetScroll = elementLeft - containerWidth / 2 + elementWidth / 2;
                     const finalScrollLeft = Math.max(0, targetScroll);
                     const horizontalMode = this.getHorizontalScrollMode();
-                    const durationPref = storage.getItem('pref:scrollSmoothingDuration') || 'smooth';
+                    const durationPref = resolveScrollSmoothingDuration(
+                        storage.getItem('pref:scrollSmoothingDuration'),
+                        platformInfo.isAncientChrome
+                    );
                     const isInstant =
                         options.instantScroll || horizontalMode === 'instant' || durationPref === 'instant';
 
@@ -2559,9 +3150,20 @@ class ScrollController {
             clearTimeout(this._finishEmitTimer);
             this._finishEmitTimer = null;
         }
+        // A scroll that has not started yet belongs to the old page
+        this._cancelPendingScroll('vertical');
+        this._cancelPendingScroll('horizontal');
+        this._vCamera.cancel();
+        this._vCamera.container = null;
+        this._hCamerasActive.forEach((ch) => ch.cancel());
+        this._hCamerasActive.clear();
         // Clear the offsetTop cache so stale row positions don't persist
         // across page navigations (rows on the new page have different offsets).
         this._offsetCache = new WeakMap();
+        if (this._rowSizeObserver) {
+            this._rowSizeObserver.disconnect();
+            this._rowHeights = new WeakMap();
+        }
         // Row heights and viewport dimensions also belong to the old page.
         this.invalidateMetrics();
     }

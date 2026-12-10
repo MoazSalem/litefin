@@ -487,8 +487,10 @@ export function buildJellyfinProfile(options = {}) {
         maxBitrate = 40000000;
     }
 
-    // Resolve user's maximum audio channels setting (-1 = all/auto hardware capability)
+    // Native webOS can decode E-AC-3 7.1 independently of its speaker layout.
+    // In Auto, keep the fallback channel cap for the other codecs.
     const userMaxChannels = PlayerSettings.get('allowedAudioChannels');
+    const useNativeEac3Channels = !isHtml5 && !(userMaxChannels > 0);
     // When DTS or TrueHD passthrough is enabled, TV/eARC soundbar systems support full 7.1 (8-channel)
     // audio bitstreams. Defaulting to 6 channels causes Jellyfin server's CodecProfiles condition
     // (AudioChannels <= 6) to reject DirectPlay for 7.1 tracks with AudioChannelsNotSupported,
@@ -648,6 +650,22 @@ export function buildJellyfinProfile(options = {}) {
                 AudioCodec: 'vorbis,opus'
             });
         }
+
+        // =====================================================================
+        // HLS Container DirectPlay Profile
+        // =====================================================================
+        // WebOS plays HLS streams client-side via either the native hardware
+        // media pipeline or the hls.js fallback. Declaring Container: 'hls'
+        // lets pre-packaged HLS sources (e.g. addon VOD streams) direct-play
+        // or direct-stream instead of failing with NoCompatibleStream when the
+        // server cannot or does not transcode them.
+        // =====================================================================
+        directPlayProfiles.push({
+            Container: 'hls',
+            Type: 'Video',
+            VideoCodec: generalVideoCodecs.join(','),
+            AudioCodec: audioCodecString
+        });
 
         /*
          * Native WebOS DirectPlay for TS and M2TS containers:
@@ -835,34 +853,49 @@ export function buildJellyfinProfile(options = {}) {
     if (enableTrueHd) directAudioCodecsArr.push('truehd');
     const directAudioCodecs = directAudioCodecsArr.join(',');
 
-    let transVideoCodecs = hevcInHls ? 'h264,hevc' : 'h264';
+    /*
+     * =========================================================================
+     * HLS Transcoding / Remux Video Codec Selection by Container
+     * =========================================================================
+     * MPEG-TS ('ts') only supports H.264 and HEVC on WebOS. Advertising AV1,
+     * VP9, or legacy codecs inside a 'ts' TranscodingProfile causes Jellyfin
+     * to stream-copy AV1 into MPEG-TS segments during remux/DirectStream.
+     * WebOS's native TS demuxer cannot decode AV1 PIDs in MPEG-TS, resulting
+     * in audio-only playback with a black screen (videoWidth/videoHeight = 0).
+     *
+     * fMP4 ('mp4') HLS natively supports AV1 alongside H.264 and HEVC, so AV1
+     * remuxing is scoped strictly to fMP4 profiles.
+     * =========================================================================
+     */
+    let tsVideoCodecs = hevcInHls ? 'h264,hevc' : 'h264';
+    let fmp4VideoCodecs = ['h264', ...(hevcInHls ? ['hevc'] : []), ...(enableAV1 ? ['av1'] : [])].join(',');
 
-    if (playbackMode === 'remux') {
+    if (playbackMode === 'remux' || playbackMode === 'transcodeAudio') {
         // -----------------------------------------------------------------------
-        // Change Container / Remux:
-        //   Video → copy verbatim ('copy' tells Jellyfin to stream video as-is)
-        //   Audio → transcoded to preferred codec via transAudioCodecsArr above
+        // Change Container / Remux & Transcode Audio Only:
+        //   Video -> copy verbatim into container-compatible codecs
+        //   Audio -> transcoded to preferred codec via transAudioCodecsArr above
         // -----------------------------------------------------------------------
-        transVideoCodecs = 'copy';
-    } else if (playbackMode === 'transcodeAudio') {
-        // -----------------------------------------------------------------------
-        // Transcode Audio Only:
-        //   Video → copy verbatim (same as remux — 'copy' passes video through)
-        //   Audio → always re-encoded to the preferred transcode target codec
-        // -----------------------------------------------------------------------
-        transVideoCodecs = 'copy';
+        tsVideoCodecs = enableHEVC ? 'h264,hevc' : 'h264';
+        fmp4VideoCodecs = [
+            'h264',
+            ...(enableHEVC ? ['hevc'] : []),
+            ...(enableAV1 ? ['av1'] : []),
+            ...(enableVP9 ? ['vp9'] : [])
+        ].join(',');
     } else if (playbackMode === 'transcodeVideo') {
         // -----------------------------------------------------------------------
         // Transcode Video Only:
-        //   Video → always re-encoded to H264 (clear VideoCodec to force encode)
-        //   Audio → copy verbatim (all audio codecs declared in AudioCodec so
+        //   Video -> always re-encoded to H264 (clear VideoCodec to force encode)
+        //   Audio -> copy verbatim (all audio codecs declared in AudioCodec so
         //           the server selects whichever the source has and copies it)
         // -----------------------------------------------------------------------
         //
         // NOTE: We intentionally do NOT set 'copy' for transVideoCodecs because
         // that would tell Jellyfin to copy the video. Instead we use a minimal
         // list ('h264') so the server knows it must re-encode everything else.
-        transVideoCodecs = 'h264'; // Force video re-encode to H264
+        tsVideoCodecs = 'h264'; // Force video re-encode to H264
+        fmp4VideoCodecs = 'h264';
     }
 
     const transcodingProfiles = [];
@@ -910,7 +943,7 @@ export function buildJellyfinProfile(options = {}) {
             Container: primaryHlsContainer,
             Type: 'Video',
             AudioCodec: audioCodec,
-            VideoCodec: transVideoCodecs,
+            VideoCodec: primaryHlsContainer === 'mp4' ? fmp4VideoCodecs : tsVideoCodecs,
             Context: 'Streaming',
             Protocol: 'hls',
             // Integer fields — Jellyfin TranscodingProfileDto schema is strict
@@ -989,7 +1022,7 @@ export function buildJellyfinProfile(options = {}) {
                 Container: 'mp4',
                 Type: 'Video',
                 AudioCodec: audioCodec,
-                VideoCodec: transVideoCodecs,
+                VideoCodec: fmp4VideoCodecs,
                 Context: 'Streaming',
                 Protocol: 'hls',
                 MaxAudioChannels: transMaxAudioChannels,
@@ -1102,6 +1135,7 @@ export function buildJellyfinProfile(options = {}) {
         // ---------------------------------------------------------------------
         {
             Type: 'VideoAudio',
+            ...(useNativeEac3Channels && { Codec: audioCodecs.filter((codec) => codec !== 'eac3').join(',') }),
             Conditions: [
                 {
                     Condition: 'LessThanEqual',
@@ -1117,6 +1151,9 @@ export function buildJellyfinProfile(options = {}) {
         // ---------------------------------------------------------------------
         {
             Type: 'Audio',
+            ...(useNativeEac3Channels && {
+                Codec: directAudioCodecsArr.filter((codec) => codec !== 'eac3').join(',')
+            }),
             Conditions: [
                 {
                     Condition: 'LessThanEqual',

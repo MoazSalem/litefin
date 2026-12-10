@@ -94,8 +94,13 @@ class CardRenderer {
                 }
                 const itemId = btn.getAttribute('data-item-id');
                 if (itemId) {
-                    const cachedItem = CardRenderer._itemCache.get(animeMarkerService.normalizeId(itemId)) || CardRenderer._itemCache.get(itemId);
-                    if (cachedItem?.SeriesId && animeMarkerService.normalizeId(cachedItem.SeriesId) === targetSeriesId) {
+                    const cachedItem =
+                        CardRenderer._itemCache.get(animeMarkerService.normalizeId(itemId)) ||
+                        CardRenderer._itemCache.get(itemId);
+                    if (
+                        cachedItem?.SeriesId &&
+                        animeMarkerService.normalizeId(cachedItem.SeriesId) === targetSeriesId
+                    ) {
                         matched.push(btn);
                     }
                 }
@@ -110,9 +115,12 @@ class CardRenderer {
         // --------------------------------------------------------------------
         // Features are disabled by default; check if either content or audio badges are enabled.
         // --------------------------------------------------------------------
-        const showContent = storage.getItem('pref:showAnimeContentBadges') === 'true' ||
-            (storage.getItem('pref:showAnimeContentBadges') === null && storage.getItem('pref:showAnimeMarkers') === 'true');
-        const showAudio = storage.getItem('pref:showAudioBadges') === 'true' ||
+        const showContent =
+            storage.getItem('pref:showAnimeContentBadges') === 'true' ||
+            (storage.getItem('pref:showAnimeContentBadges') === null &&
+                storage.getItem('pref:showAnimeMarkers') === 'true');
+        const showAudio =
+            storage.getItem('pref:showAudioBadges') === 'true' ||
             (storage.getItem('pref:showAudioBadges') === null && storage.getItem('pref:showAnimeMarkers') === 'true');
 
         if (!showContent && !showAudio) return;
@@ -207,10 +215,12 @@ class CardRenderer {
 
     static _getPrefs() {
         if (CardRenderer._prefs) return CardRenderer._prefs;
+        // Global BlurHash defaults to disabled on c26 / ancient Chrome when unset
+        const blurhashPref = storage.getItem('litefin:disableBlurhash');
         const prefs = {
             libraryThumbMode: storage.getItem('pref:libraryThumbMode') || 'off',
             preferBackdrops: storage.getItem('pref:preferBackdropsOverThumbs') === 'true',
-            globalBlurHashDisabled: storage.getItem('litefin:disableBlurhash') === 'true',
+            globalBlurHashDisabled: blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome,
             libraryBlurHashDisabled: storage.getItem('pref:disableLibraryBlurhash') !== 'false',
             // Raw values: part of the HTML cache key as stored
             hideLibraryLabels: storage.getItem('pref:hideLibraryLabels'),
@@ -229,11 +239,15 @@ class CardRenderer {
             cardRatingSource: storage.getItem('pref:cardRatingSource') || 'community',
             cardRatingIcon: storage.getItem('pref:cardRatingIcon') || 'star',
             // Anime content badges (Filler/Mixed/Recap) - disabled by default
-            showAnimeContentBadges: storage.getItem('pref:showAnimeContentBadges') === 'true' ||
-                (storage.getItem('pref:showAnimeContentBadges') === null && storage.getItem('pref:showAnimeMarkers') === 'true'),
+            showAnimeContentBadges:
+                storage.getItem('pref:showAnimeContentBadges') === 'true' ||
+                (storage.getItem('pref:showAnimeContentBadges') === null &&
+                    storage.getItem('pref:showAnimeMarkers') === 'true'),
             // Audio classification badges (Subbed/Dubbed) - disabled by default
-            showAudioBadges: storage.getItem('pref:showAudioBadges') === 'true' ||
-                (storage.getItem('pref:showAudioBadges') === null && storage.getItem('pref:showAnimeMarkers') === 'true')
+            showAudioBadges:
+                storage.getItem('pref:showAudioBadges') === 'true' ||
+                (storage.getItem('pref:showAudioBadges') === null &&
+                    storage.getItem('pref:showAnimeMarkers') === 'true')
         };
         // Each of these shapes the markup the HTML cache keeps, so all of them are
         // part of its key: a changed setting rebuilds the cards once
@@ -653,9 +667,12 @@ class CardRenderer {
         // --------------------------------------------------------------------
         // Both settings default to disabled; check explicit user preferences.
         // --------------------------------------------------------------------
-        const showContent = storage.getItem('pref:showAnimeContentBadges') === 'true' ||
-            (storage.getItem('pref:showAnimeContentBadges') === null && storage.getItem('pref:showAnimeMarkers') === 'true');
-        const showAudio = storage.getItem('pref:showAudioBadges') === 'true' ||
+        const showContent =
+            storage.getItem('pref:showAnimeContentBadges') === 'true' ||
+            (storage.getItem('pref:showAnimeContentBadges') === null &&
+                storage.getItem('pref:showAnimeMarkers') === 'true');
+        const showAudio =
+            storage.getItem('pref:showAudioBadges') === 'true' ||
             (storage.getItem('pref:showAudioBadges') === null && storage.getItem('pref:showAnimeMarkers') === 'true');
 
         if (!showContent && !showAudio) return '';
@@ -757,7 +774,8 @@ class CardRenderer {
 
         // Incorporate marker state into the item cache key to prevent stale renders
         // when series markers finish resolving asynchronously in the background
-        const seriesMarkers = options.seriesMarkers || (item.SeriesId ? animeMarkerService.getCachedSeriesMarkers(item.SeriesId) : null);
+        const seriesMarkers =
+            options.seriesMarkers || (item.SeriesId ? animeMarkerService.getCachedSeriesMarkers(item.SeriesId) : null);
         const markerCount = seriesMarkers?.episodes ? Object.keys(seriesMarkers.episodes).length : '0';
         const isAnimeFlag = seriesMarkers ? (seriesMarkers.matched || seriesMarkers.isAnime ? '1' : '0') : '0';
         const itemCacheKey = `${itemId}:${markerCount}:${isAnimeFlag}`;
@@ -1002,9 +1020,7 @@ class CardRenderer {
                     item.ParentBackdropImageTags.length > 0
                 );
                 const hasSeriesBackdrop = Boolean(
-                    item.SeriesId &&
-                    item.SeriesBackdropImageTags &&
-                    item.SeriesBackdropImageTags.length > 0
+                    item.SeriesId && item.SeriesBackdropImageTags && item.SeriesBackdropImageTags.length > 0
                 );
 
                 // Check for available series-level primary poster

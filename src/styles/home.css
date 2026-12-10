@@ -263,6 +263,49 @@ html[data-layout-media-rows="modern-posters"] .media-row--skeleton .media-card.s
     /* border-color handled on .card-image */
 }
 
+/* TV Home rows: keep every card on one stable layer (set once, never toggled) so
+   the focus scale runs on the compositor without promoting and re-rastering the
+   card on every D-pad move, and switch the card-image background instantly: its
+   fade repainted both cards on the CPU each frame. On Tizen 9 (60 Hz) this cut
+   the dropped display frames per row hop about 10x. Only the row cards near the
+   viewport get tiles, so memory stays small. */
+html[data-device-type="tv"] .row-items-track .media-card .card-image {
+    transition: none !important;
+}
+
+/* Also with card scaling off: without its own layer a focus change re-rasters the
+   whole row (and re-decodes its card images).
+   Only on engines from ~2021 on (content-visibility = Chromium 85+: Tizen 6.5+,
+   webOS 22+): one layer per card costs GPU memory that older TVs (64-128 MB)
+   do not have, so they keep the upstream behaviour. Low VRAM mode removes the
+   layers everywhere. */
+@supports (content-visibility: hidden) {
+    html[data-device-type="tv"] .row-items-track .media-card {
+        will-change: transform;
+    }
+}
+
+/* Home rows that are far off screen are skipped by the browser (no paint, no layers),
+   so every main-thread frame has fewer cards to process: on a Samsung Tizen 9 TV the
+   key frame's layer update went from ~7.6 to ~6.1 ms and repeated frames from 6-8% to
+   3-5% (Home hops and sideways moves). A skipped row keeps its last real height; one
+   never drawn uses the poster row height until it comes near the screen. The size
+   needs the "auto" keyword (Chromium 95+); without it a skipped row would collapse,
+   so older engines keep every row drawn. */
+@supports (contain-intrinsic-size: auto 1px) {
+    html[data-device-type="tv"] .home-rows > .media-row {
+        content-visibility: auto;
+        contain-intrinsic-size: auto 511px;
+    }
+}
+
+/* An unscaled focused card never overlaps its neighbours, so it needs no z-index;
+   raising it restacked the row on every D-pad move. */
+html[data-device-type="tv"][data-disable-card-scaling="true"] .row-items-track .media-card.focused,
+html[data-device-type="tv"][data-disable-card-scaling="true"] .row-items-track .media-card:focus {
+    z-index: auto !important;
+}
+
 .media-card .card-image {
     position: relative;
     width: 100%;

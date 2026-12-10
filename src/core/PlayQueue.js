@@ -35,7 +35,8 @@ const BUILT_QUEUE_FIELDS = [
     '_episodeSeriesId',
     '_seriesAllEpisodes',
     '_seriesWindowStartIndex',
-    '_seriesWindowEndIndex'
+    '_seriesWindowEndIndex',
+    '_useIdBatchFetch'
 ];
 
 // ============================================================================
@@ -83,6 +84,7 @@ class PlayQueue {
         this._episodeSeriesId = null;
         this._seriesAllEpisodes = null;
         this._seriesWindowStartIndex = 0;
+        this._useIdBatchFetch = false;
         // Series index after the last episode loaded. Not derived from the
         // queue length: items inserted later (a Local Intros pre-roll, "play
         // next") would move the next window one episode on for each of them.
@@ -756,17 +758,24 @@ class PlayQueue {
 
         // Retrieve configured episode window limit (default: 50 before, 50 after)
         const windowLimit = Math.max(10, PlayerSettings.get('playQueueEpisodeLimit') || 50);
+        const enableRewatching = Boolean(PlayerSettings.get('enableRewatchingInNextUp'));
 
         try {
             // Step 1: Fetch lightweight manifest of all episodes across all seasons
-            // Request minimal fields to ensure ultra-low network payload (~30KB for 1,000 episodes)
+            // Request minimal fields (plus UserData so watched episodes can be skipped when rewatching is off)
             const manifestResponse = await api.getEpisodes(currentItem.SeriesId, {
                 Limit: 10000,
-                Fields: 'Id,SeriesId,SeasonId,IndexNumber,ParentIndexNumber'
+                Fields: 'Id,SeriesId,SeasonId,IndexNumber,ParentIndexNumber,UserData'
             });
 
-            const allSeriesEpisodes = manifestResponse?.Items || [];
-            log.info(`[PlayQueue] Series manifest retrieved: Total=${allSeriesEpisodes.length} episodes`);
+            const rawSeriesEpisodes = manifestResponse?.Items || [];
+            // Exclude already-watched episodes (except the currently playing episode) unless rewatching is enabled
+            const allSeriesEpisodes = enableRewatching
+                ? rawSeriesEpisodes
+                : rawSeriesEpisodes.filter((e) => e.Id === currentItem.Id || !e.UserData?.Played);
+            log.info(
+                `[PlayQueue] Series manifest retrieved: Total=${rawSeriesEpisodes.length}, Queued=${allSeriesEpisodes.length}, enableRewatching=${enableRewatching}`
+            );
 
             // Step 2: Locate the active episode within the series sequence
             let currentIdx = allSeriesEpisodes.findIndex((e) => e.Id === currentItem.Id);
@@ -813,13 +822,16 @@ class PlayQueue {
             );
 
             // Step 5: Fetch full rich metadata ONLY for the windowed slice
+            // Use ID batch fetch whenever the manifest is shuffled or filtered (rewatching disabled),
+            // since StartIndex/Limit on the server would not align with a filtered manifest.
+            this._useIdBatchFetch = this._shuffleMode || !enableRewatching;
             let windowItems = [];
-            if (this._shuffleMode) {
-                // For shuffled order, fetch by IDs or batch
+            if (this._useIdBatchFetch) {
+                // Fetch exact window items by IDs to preserve filtered/shuffled manifest order
                 const windowIds = this._seriesAllEpisodes.slice(startIndex, startIndex + countToFetch).map((e) => e.Id);
                 const itemsResponse = await api.getItems({
                     Ids: windowIds.join(','),
-                    Fields: 'Overview,RunTimeTicks,Chapters,MediaSources,Trickplay'
+                    Fields: 'Overview,RunTimeTicks,Chapters,MediaSources,Trickplay,UserData'
                 });
                 const fetchedMap = new Map((itemsResponse?.Items || []).map((i) => [i.Id, i]));
                 windowItems = windowIds.map((id) => fetchedMap.get(id)).filter(Boolean);
@@ -887,13 +899,13 @@ class PlayQueue {
                     log.info(`[PlayQueue] Preloading next ${fetchCount} episodes...`);
 
                     let newItems = [];
-                    if (this._shuffleMode) {
+                    if (this._useIdBatchFetch) {
                         const nextIds = this._seriesAllEpisodes
                             .slice(currentWindowEnd, currentWindowEnd + fetchCount)
                             .map((e) => e.Id);
                         const res = await api.getItems({
                             Ids: nextIds.join(','),
-                            Fields: 'Overview,RunTimeTicks,Chapters,MediaSources,Trickplay'
+                            Fields: 'Overview,RunTimeTicks,Chapters,MediaSources,Trickplay,UserData'
                         });
                         const map = new Map((res?.Items || []).map((i) => [i.Id, i]));
                         newItems = nextIds.map((id) => map.get(id)).filter(Boolean);
@@ -938,13 +950,13 @@ class PlayQueue {
                     log.info(`[PlayQueue] Preloading previous ${fetchCount} episodes...`);
 
                     let prevItems = [];
-                    if (this._shuffleMode) {
+                    if (this._useIdBatchFetch) {
                         const prevIds = this._seriesAllEpisodes
                             .slice(prevStartIndex, prevStartIndex + fetchCount)
                             .map((e) => e.Id);
                         const res = await api.getItems({
                             Ids: prevIds.join(','),
-                            Fields: 'Overview,RunTimeTicks,Chapters,MediaSources,Trickplay'
+                            Fields: 'Overview,RunTimeTicks,Chapters,MediaSources,Trickplay,UserData'
                         });
                         const map = new Map((res?.Items || []).map((i) => [i.Id, i]));
                         prevItems = prevIds.map((id) => map.get(id)).filter(Boolean);

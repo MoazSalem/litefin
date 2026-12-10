@@ -84,9 +84,10 @@ export function scheduleDeferredPerformanceOverlay() {
     if (!isPerformanceOverlayEnabled()) return;
 
     // Utilize requestIdleCallback when supported or defer via non-blocking timeout
-    const schedule = typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function'
-        ? window.requestIdleCallback
-        : (cb) => setTimeout(cb, 1200);
+    const schedule =
+        typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function'
+            ? window.requestIdleCallback
+            : (cb) => setTimeout(cb, 1200);
 
     schedule(() => {
         if (isPerformanceOverlayEnabled()) {
@@ -170,9 +171,10 @@ export function scheduleDeferredPerformanceCollector() {
     if (!isPerformanceCollectorEnabled()) return;
 
     // Defer until browser finishes initial layout and hydration
-    const schedule = typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function'
-        ? window.requestIdleCallback
-        : (cb) => setTimeout(cb, 1800);
+    const schedule =
+        typeof window !== 'undefined' && typeof window.requestIdleCallback === 'function'
+            ? window.requestIdleCallback
+            : (cb) => setTimeout(cb, 1800);
 
     schedule(() => {
         if (isPerformanceCollectorEnabled()) {
