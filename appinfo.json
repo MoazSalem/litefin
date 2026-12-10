@@ -1,6 +1,6 @@
 {
     "id": "org.litefin.app",
-    "version": "2.10.200",
+    "version": "2.12.0",
     "vendor": "Litefin",
     "type": "web",
     "main": "index.html",

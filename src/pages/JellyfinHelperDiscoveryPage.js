@@ -208,11 +208,11 @@ class JellyfinHelperDiscoveryPage extends Page {
                 this._tabState.set(tabId, state);
             }
 
-            if (this._isDestroyed || !bodyEl) return;
+            if (this._isDestroyed || this._activeTab !== tabId || !bodyEl) return;
             this._renderTabContent(tabId, state, bodyEl);
         } catch (err) {
             log.warn(`Failed to load JellyfinHelper tab '${tabId}'`, err);
-            if (!this._isDestroyed && bodyEl) {
+            if (!this._isDestroyed && this._activeTab === tabId && bodyEl) {
                 const isForbidden = err?.status === 403;
                 if (isForbidden) {
                     // Hide tab bar when Discovery access is disabled so user cannot trigger repeated 403s
@@ -232,7 +232,9 @@ class JellyfinHelperDiscoveryPage extends Page {
                 );
             }
         } finally {
-            this.setLoading(false);
+            if (this._activeTab === tabId) {
+                this.setLoading(false);
+            }
         }
     }
 
@@ -251,8 +253,16 @@ class JellyfinHelperDiscoveryPage extends Page {
                 this._traktDisabled = true;
                 this._hideTraktTabs();
             } else {
-                // Cache the preloaded Trakt payload so switching to the Trakt tab is instant
+                // Cache the preloaded Trakt payload and warm Trakt Trending in the background
                 this._tabState.set('trakt', { linked: res.linked, result: res.result });
+                jellyfinHelper
+                    .getTraktTrending()
+                    .then((trendingRes) => {
+                        if (!this._isDestroyed && !trendingRes.disabled) {
+                            this._tabState.set('trakt-trending', { result: trendingRes.result });
+                        }
+                    })
+                    .catch(() => {});
             }
         } catch (err) {
             // 403 global Discovery disabled is already handled by _loadTab('for-you');

@@ -107,6 +107,11 @@ class JellyfinHelperClient {
         // Track deliveries whose impressions were already reported to avoid duplicate POSTs
         this._reportedDeliveries = new Set();
 
+        // Short-lived feed cache & in-flight promise deduplication for For You / Trakt tabs
+        this._feedCache = new Map();
+        this._feedInFlight = new Map();
+        this._feedCacheTtlMs = 5 * 60 * 1000;
+
         // Clear cached state whenever authentication session changes
         eventBus.on('auth:logout', () => this.reset());
         eventBus.on('auth:login', () => this.reset());
@@ -121,6 +126,15 @@ class JellyfinHelperClient {
         this._translations = null;
         this._translationsPromise = null;
         this._reportedDeliveries.clear();
+        this._feedCache.clear();
+        this._feedInFlight.clear();
+    }
+
+    /**
+     * Invalidate cached discovery feeds (e.g. after Request or Dismiss mutates the pool).
+     */
+    invalidateFeedCache() {
+        this._feedCache.clear();
     }
 
     /**
@@ -213,12 +227,45 @@ class JellyfinHelperClient {
     }
 
     /**
+     * Execute a feed fetcher with in-flight deduplication and 5-minute response caching.
+     * @param {string} key
+     * @param {() => Promise<any>} fetcher
+     * @returns {Promise<any>}
+     * @private
+     */
+    async _fetchFeedCached(key, fetcher) {
+        const cached = this._feedCache.get(key);
+        if (cached && Date.now() - cached.cachedAt < this._feedCacheTtlMs) {
+            return cached.data;
+        }
+
+        if (this._feedInFlight.has(key)) {
+            return this._feedInFlight.get(key);
+        }
+
+        const promise = (async () => {
+            try {
+                const data = await fetcher();
+                this._feedCache.set(key, { data, cachedAt: Date.now() });
+                return data;
+            } finally {
+                this._feedInFlight.delete(key);
+            }
+        })();
+
+        this._feedInFlight.set(key, promise);
+        return promise;
+    }
+
+    /**
      * Fetch personalized "For You" Seerr Discovery recommendations.
      * @returns {Promise<Object|null>}
      */
     async getForYou() {
-        const raw = await api.get(DISCOVERY_BASE);
-        return normalizeDiscoveryResult(raw);
+        return this._fetchFeedCached('for-you', async () => {
+            const raw = await api.get(DISCOVERY_BASE);
+            return normalizeDiscoveryResult(raw);
+        });
     }
 
     /**
@@ -227,25 +274,27 @@ class JellyfinHelperClient {
      * @returns {Promise<{ linked: boolean, result: Object|null, disabled?: boolean }>}
      */
     async getTraktPersonal() {
-        try {
-            const raw = await api.get(`${DISCOVERY_BASE}/Trakt`);
-            return {
-                linked: Boolean(raw?.Linked ?? raw?.linked),
-                result: normalizeDiscoveryResult(raw?.Result ?? raw?.result ?? null),
-                disabled: false
-            };
-        } catch (err) {
-            if (err?.status === 403) {
-                const msg = String(err?.message || '').toLowerCase();
-                // Only treat 403 as "Trakt disabled" when Discovery itself is enabled;
-                // if Discovery user access is disabled globally, propagate the 403.
-                if (msg.includes('user access is disabled')) {
-                    throw err;
+        return this._fetchFeedCached('trakt', async () => {
+            try {
+                const raw = await api.get(`${DISCOVERY_BASE}/Trakt`);
+                return {
+                    linked: Boolean(raw?.Linked ?? raw?.linked),
+                    result: normalizeDiscoveryResult(raw?.Result ?? raw?.result ?? null),
+                    disabled: false
+                };
+            } catch (err) {
+                if (err?.status === 403) {
+                    const msg = String(err?.message || '').toLowerCase();
+                    // Only treat 403 as "Trakt disabled" when Discovery itself is enabled;
+                    // if Discovery user access is disabled globally, propagate the 403.
+                    if (msg.includes('user access is disabled')) {
+                        throw err;
+                    }
+                    return { linked: false, result: null, disabled: true };
                 }
-                return { linked: false, result: null, disabled: true };
+                throw err;
             }
-            throw err;
-        }
+        });
     }
 
     /**
@@ -254,22 +303,24 @@ class JellyfinHelperClient {
      * @returns {Promise<{ result: Object|null, disabled?: boolean }>}
      */
     async getTraktTrending() {
-        try {
-            const raw = await api.get(`${DISCOVERY_BASE}/Trakt/Trending`);
-            return {
-                result: normalizeDiscoveryResult(raw),
-                disabled: false
-            };
-        } catch (err) {
-            if (err?.status === 403) {
-                const msg = String(err?.message || '').toLowerCase();
-                if (msg.includes('user access is disabled')) {
-                    throw err;
+        return this._fetchFeedCached('trakt-trending', async () => {
+            try {
+                const raw = await api.get(`${DISCOVERY_BASE}/Trakt/Trending`);
+                return {
+                    result: normalizeDiscoveryResult(raw),
+                    disabled: false
+                };
+            } catch (err) {
+                if (err?.status === 403) {
+                    const msg = String(err?.message || '').toLowerCase();
+                    if (msg.includes('user access is disabled')) {
+                        throw err;
+                    }
+                    return { result: null, disabled: true };
                 }
-                return { result: null, disabled: true };
+                throw err;
             }
-            throw err;
-        }
+        });
     }
 
     /**
@@ -367,6 +418,7 @@ class JellyfinHelperClient {
         if (rootFolder) body.RootFolder = rootFolder;
 
         const raw = await api.post(`${DISCOVERY_BASE}/Request`, body);
+        this.invalidateFeedCache();
         return {
             success: Boolean(raw?.Success ?? raw?.success),
             alreadyRequested: Boolean(raw?.AlreadyRequested ?? raw?.alreadyRequested),
@@ -390,6 +442,7 @@ class JellyfinHelperClient {
         if (deliveryId) body.DeliveryId = deliveryId;
 
         const raw = await api.post(`${DISCOVERY_BASE}/Dismiss`, body);
+        this.invalidateFeedCache();
         return {
             success: Boolean(raw?.Success ?? raw?.success),
             message: raw?.Message ?? raw?.message ?? ''
