@@ -59,6 +59,41 @@ export class BaseProfile {
     }
 
     /**
+     * Codec profile that limits the video size to caps.maxVideoWidth x caps.maxVideoHeight.
+     *
+     * The server only scales a transcode down when it has to cut the bitrate. A 4K
+     * file whose bitrate is already under MaxStreamingBitrate is otherwise
+     * transcoded at full size, which a 1080p panel can't decode (playback error).
+     * A Video codec profile with no Codec applies to every codec: the server uses
+     * Width / Height as MaxWidth / MaxHeight for transcodes, and transcodes larger
+     * sources instead of direct-playing them.
+     * @param {Object} caps - Result of getDeviceCapabilities()
+     * @returns {Array} One codec profile, or none when there is no known limit
+     */
+    static buildVideoSizeLimitProfiles(caps) {
+        if (!caps.maxVideoWidth || !caps.maxVideoHeight) return [];
+        return [
+            {
+                Type: 'Video',
+                Conditions: [
+                    {
+                        Condition: 'LessThanEqual',
+                        Property: 'Width',
+                        Value: String(caps.maxVideoWidth),
+                        IsRequired: false
+                    },
+                    {
+                        Condition: 'LessThanEqual',
+                        Property: 'Height',
+                        Value: String(caps.maxVideoHeight),
+                        IsRequired: false
+                    }
+                ]
+            }
+        ];
+    }
+
+    /**
      * Strip Matroska ('mkv' / 'matroska') from both DirectPlayProfiles and
      * DirectStreamProfiles on a Jellyfin DeviceProfile.
      *
