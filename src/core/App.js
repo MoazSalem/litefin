@@ -17,6 +17,7 @@ import { auth } from '../api/index.js';
 import { webSocketHandler } from '../api/WebSocketHandler.js';
 import { tizenAdapter } from '../tizen/TizenAdapter.js';
 import { webosAdapter } from '../webos/WebOSAdapter.js';
+import { markStarfishBackgrounded, consumeStarfishReturn } from '../webos/StarfishLauncher.js';
 // NOTE: AndroidAdapter is NOT statically imported in the boot graph - it is
 // Android-only code (Media3 bridge, back-button key handling, MediaSession),
 // so it is loaded on demand inside the platform dispatch below. TV tiers
@@ -1898,6 +1899,7 @@ class App {
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
                 wasBackgrounded = true;
+                if (platformInfo.isWebOS) markStarfishBackgrounded();
                 // App going to background — pause playback and save state,
                 // but do NOT stop the session or report stopped. The player
                 // stays alive and the server-side session remains active so
@@ -1916,6 +1918,7 @@ class App {
                     return;
                 }
                 wasBackgrounded = false;
+                const returningFromStarfish = platformInfo.isWebOS && consumeStarfishReturn();
 
                 // Reopen WebSocket when app becomes visible again
                 // This makes user appear online again without re-login
@@ -1961,7 +1964,10 @@ class App {
                     const savedReload = storage.getItem('pref:reloadOnResume');
                     const reloadOnResume = savedReload !== null ? savedReload === 'true' : isTv;
 
-                    if (reloadOnResume && !currentPath.startsWith('/player')) {
+                    // Companion playback refreshes its UserData in DetailsPage without rebuilding the route.
+                    if (returningFromStarfish) {
+                        log.debug('Starfish return: keeping the active route');
+                    } else if (reloadOnResume && !currentPath.startsWith('/player')) {
                         log.info(`Reloading active route on resume per performance preference (platform TV: ${isTv})`);
                         router.reload();
                     }

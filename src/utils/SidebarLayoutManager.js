@@ -15,6 +15,9 @@
 import { storage } from './StorageService.js';
 import { logger } from './Logger.js';
 import { layoutManager } from '../ui/LayoutManager.js';
+import { platformInfo } from './PlatformInfo.js';
+import { PlayerSettings } from './PlayerSettings.js';
+import { isStarfishEnabled } from '../webos/StarfishLauncher.js';
 
 const log = logger.create('SidebarLayoutManager');
 
@@ -136,7 +139,9 @@ class SidebarLayoutManager {
      */
     getDefaultFocus() {
         const config = this.getSavedConfig();
-        return config && config.defaultFocus ? config.defaultFocus : 'home';
+        const defaultFocus = config?.defaultFocus || 'home';
+        if (defaultFocus === 'usb' && (!platformInfo.isWebOS || !isStarfishEnabled(PlayerSettings.get('starfishLaunchMode')))) return 'home';
+        return defaultFocus;
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -335,7 +340,11 @@ class SidebarLayoutManager {
      */
     getStaticItems() {
         const isModern = !layoutManager.isClassicSidebarLayout();
-        return isModern ? MODERN_STATIC_ITEMS : CLASSIC_STATIC_ITEMS;
+        const items = isModern ? MODERN_STATIC_ITEMS : CLASSIC_STATIC_ITEMS;
+        if (!platformInfo.isWebOS || !isStarfishEnabled(PlayerSettings.get('starfishLaunchMode'))) return items;
+        const result = [...items];
+        result.splice(result.findIndex(item => item.id === 'settings'), 0, { id: 'usb', label: 'USB' });
+        return result;
     }
 }
 

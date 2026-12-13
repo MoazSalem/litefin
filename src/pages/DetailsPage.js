@@ -19,6 +19,7 @@ import { state } from '../core/StateManager.js';
 import { focusManager } from '../ui/FocusManager.js';
 import { imageService } from '../utils/ImageService.js';
 import { platformInfo } from '../utils/PlatformInfo.js';
+import { buildStarfishRequest, isStarfishEnabled, launchStarfish, shouldLaunchStarfish } from '../webos/StarfishLauncher.js';
 
 import FavoriteButton from '../components/FavoriteButton.js';
 import { seerr } from '../api/seerrClient.js';
@@ -5680,7 +5681,82 @@ class DetailsPage extends Page {
         });
     }
 
+    async _playStarfish(resume = false) {
+        if (!platformInfo.isWebOS || window.__syncPlayManager?.isEnabled || this._starfishLaunching) return false;
+        this._starfishLaunching = true;
+        try {
+            const params = buildStarfishRequest(api, this._item, { resume, audioStreamIndex: this._selectedAudioIndex, subtitleStreamIndex: this._selectedSubtitleIndex });
+            themeSongPlayer.stopInstant();
+            // Refresh user data when webOS foregrounds Litefin again. The server is authoritative.
+            if (this._starfishReturnListener) document.removeEventListener('visibilitychange', this._starfishReturnListener);
+            let hidden = document.hidden;
+            const launchItemId = this._item?.Id;
+            const launchUser = api.userId;
+            const launchServer = api.serverUrl;
+            const refreshOnReturn = async () => {
+                if (document.hidden) { hidden = true; return; }
+                if (!hidden) return;
+                document.removeEventListener('visibilitychange', refreshOnReturn);
+                this._starfishReturnListener = null;
+                const id = launchItemId;
+                const stillCurrent = () => !this._isDestroyed && this._item?.Id === id &&
+                    api.userId === launchUser && api.serverUrl === launchServer && !document.hidden;
+                if (!id || !stillCurrent()) return;
+                try {
+                    const fresh = await api.getItem(id);
+                    if (stillCurrent() && fresh?.UserData) {
+                        this._item.UserData = fresh.UserData;
+                        // Replace earlier local stop snapshots, otherwise another page may
+                        // reconcile the fresh server resume point with stale playback state.
+                        const positionTicks = Number(fresh.UserData.PlaybackPositionTicks) || 0;
+                        const snapshot = {
+                            itemId: id, seriesId: this._item.SeriesId || null,
+                            seasonId: this._item.SeasonId || null,
+                            positionTicks, durationTicks: this._item.RunTimeTicks || 0,
+                            isNearComplete: Boolean(fresh.UserData.Played) && positionTicks === 0,
+                            timestamp: Date.now()
+                        };
+                        state.set(`playback:lastStopped:${id}`, snapshot);
+                        state.set('playback:lastStopped', snapshot);
+                        const stoppedMap = state.get('playback:lastStoppedMap') || {};
+                        stoppedMap[id] = snapshot;
+                        state.set('playback:lastStoppedMap', stoppedMap);
+                        this._updateButtons();
+                        this._updateCachedPlayedStatus();
+                        focusManager.invalidateCache('details-actions');
+                    }
+                } catch (error) { log.debug('Could not refresh Starfish progress on return', error?.message || error); }
+            };
+            this._starfishReturnListener = refreshOnReturn;
+            document.addEventListener('visibilitychange', refreshOnReturn);
+            await launchStarfish(params);
+            return true;
+        } catch (error) {
+            if (!error?.uncertain && this._starfishReturnListener) {
+                document.removeEventListener('visibilitychange', this._starfishReturnListener);
+                this._starfishReturnListener = null;
+            }
+            toast.show(i18n.t('StarfishLaunchFailed'));
+            // Timeout does not establish that the app failed to launch. Do not start a second player.
+            return error?.uncertain === true;
+        } finally {
+            this._starfishLaunching = false;
+        }
+    }
+
     async _play({ resume = false, isShufflePlay = false, ghostMode = false, targetItem = null } = {}) {
+        if (this._starfishLaunching) return;
+        const starfishMode = platformInfo.isWebOS ? PlayerSettings.get('starfishLaunchMode') : 'native';
+        if (isStarfishEnabled(starfishMode) && !this._isGame(this._item) && !api.isEmby?.() && shouldLaunchStarfish({
+            item: this._item, mode: starfishMode, resume, ghostMode,
+            isShufflePlay, targetItem, syncPlay: window.__syncPlayManager?.isEnabled,
+            forceTranscode: PlayerSettings.get('forceTranscode'),
+            customHeaders: Object.keys(customHeaders.getNormalizedHeaders(api.serverUrl)).length > 0
+        })) {
+            if (await this._playStarfish(resume)) return;
+            // The stock player remains a fallback if the launch service rejects the request.
+        }
+
         /*
          * Allow initiating playback directly from a specific target item (e.g. Part 2 or Part 3
          * selected from the Additional Parts section on the details page).
@@ -7821,6 +7897,8 @@ class DetailsPage extends Page {
         // race conditions from launching theme playback in the background.
         // --------------------------------------------------------------------
         this._isDestroyed = true;
+        if (this._starfishReturnListener) document.removeEventListener('visibilitychange', this._starfishReturnListener);
+        this._starfishReturnListener = null;
         if (this._cancelRowWarm) this._cancelRowWarm();
         this._cancelRowWarm = null;
         this._rowWarmQueue = null;

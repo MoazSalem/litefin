@@ -498,6 +498,7 @@ const DEFAULTS = {
     //  - Web / Desktop     → 'movi' (WebCodecs) or 'html5' (standard browser)
     // Evaluated via getter so platform state is queried accurately at runtime
     // -------------------------------------------------------------------------
+    starfishLaunchMode: 'native', // Opt-in external companion routing, not an in-process backend.
     get playerBackend() {
         return getRecommendedPlayerBackend();
     },

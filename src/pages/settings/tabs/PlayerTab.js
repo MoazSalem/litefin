@@ -248,6 +248,15 @@ export class PlayerTab {
                     <div class="setting-control">${this._renderBackendDropdown(currentBackend)}</div>
                 </div>
 
+                ${platformInfo.isWebOS ? `<div class="setting-item">
+                    <div class="setting-label"><span class="setting-name">${i18n.t('StarfishLaunchMode')}</span><span class="setting-description">${i18n.t('StarfishPlaybackDesc')}</span></div>
+                    <div class="setting-control">${this._drop('starfish-launch-mode-select', [
+                        {value:'native', label:i18n.t('StarfishModeNative')},
+                        {value:'auto', label:i18n.t('StarfishModeAuto')},
+                        {value:'starfish', label:i18n.t('StarfishModeAlways')}
+                    ], PlayerSettings.get('starfishLaunchMode'))}</div>
+                </div>` : ''}
+
                 <div class="setting-item">
                     <div class="setting-label"><span class="setting-name" data-i18n="LabelInstantPlayback">${i18n.t('LabelInstantPlayback')}</span><span class="setting-description" data-i18n="LabelInstantPlaybackDescription">${i18n.t('LabelInstantPlaybackDescription')}</span></div>
                     <div class="setting-control"><button class="toggle-switch ${PlayerSettings.get('enablePrewarm') !== false ? 'active' : ''}" id="toggle-instant-playback" data-setting="enablePrewarm" tabindex="0"></button></div>

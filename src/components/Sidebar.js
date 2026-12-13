@@ -21,6 +21,9 @@ import { sidebarLayoutManager } from '../utils/SidebarLayoutManager.js';
 import { sidebarIcons, getLibraryIcon } from '../utils/Icons.js';
 import { layoutManager } from '../ui/LayoutManager.js';
 import { platformInfo } from '../utils/PlatformInfo.js';
+import { PlayerSettings } from '../utils/PlayerSettings.js';
+import { isStarfishEnabled, launchStarfish } from '../webos/StarfishLauncher.js';
+import { toast } from '../ui/Toast.js';
 
 const log = logger.create('Sidebar');
 
@@ -161,6 +164,10 @@ class Sidebar extends Component {
                     <!-- Modern Sub-Libraries Container (Hidden by default) -->
                     <div class="sidebar-sub-libraries hidden" id="sidebar-sub-libraries" style="display: none;" hidden></div>
 
+                    ${platformInfo.isWebOS ? `<button class="sidebar-item" id="sidebar-usb" tabindex="-1" style="display: none;">
+                        <div class="item-icon"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V3m-3 3 3-3 3 3M12 14l-5-5V7m5 10 5-5v-2"/><circle cx="12" cy="20" r="2"/><circle cx="7" cy="6" r="1.5"/><path d="M15.5 7h3v3h-3z"/></svg></div>
+                        <span class="item-text">USB</span>
+                    </button>` : ''}
                     <button class="sidebar-item" id="sidebar-settings" tabindex="0" data-path="/settings">
                         <div class="item-icon">
                             ${sidebarIcons.settings}
@@ -222,6 +229,10 @@ class Sidebar extends Component {
         this._updateSidebarItemsAlign();
         this._onSidebarItemsAlignChanged = () => this._updateSidebarItemsAlign();
         eventBus.on('pref:sidebarItemsAlign', this._onSidebarItemsAlignChanged);
+        if (platformInfo.isWebOS) {
+            this._onStarfishModeChanged = () => this._applySidebarLayout();
+            eventBus.on('pref:starfishLaunchMode', this._onStarfishModeChanged);
+        }
 
         // ---------------------------------------------------------------------
         // SIDEBAR BACK BUTTON PREFERENCE LISTENER
@@ -528,6 +539,8 @@ class Sidebar extends Component {
         eventBus.off('auth:login', this._onAuthChange.bind(this));
         eventBus.off('auth:logout', this._onAuthChange.bind(this));
         eventBus.off('auth:restored', this._onAuthChange.bind(this));
+
+        if (this._onStarfishModeChanged) eventBus.off('pref:starfishLaunchMode', this._onStarfishModeChanged);
 
         // Remove SyncPlay listeners
         if (this._onSyncPlayEnabled) eventBus.off('syncplay:enabled', this._onSyncPlayEnabled);
@@ -922,6 +935,9 @@ class Sidebar extends Component {
                     } else {
                         router.navigate(path);
                     }
+                } else if (item.id === 'sidebar-usb') {
+                    if (!platformInfo.isWebOS || !isStarfishEnabled(PlayerSettings.get('starfishLaunchMode'))) return;
+                    launchStarfish({ browse: '', returnToLitefin: true }).catch(() => toast.show(i18n.t('StarfishLaunchFailed')));
                 } else if (item.id === 'sidebar-user') {
                     // Clicking the user profile tile opens the "Who's Watching" profiles screen.
                     // From there the user can switch profiles, add a user, or switch servers.
@@ -1966,7 +1982,9 @@ class Sidebar extends Component {
                 const jellyfinHelperHidden =
                     isJellyfinHelper &&
                     (!this._jellyfinHelperAvailable || !pluginManager.isEnabled('jellyfin-helper'));
-                const shouldHide = hidden || pluginHidden || seerrHidden || jellyfinHelperHidden;
+                const usbDisabled = id === 'usb' && !isStarfishEnabled(PlayerSettings.get('starfishLaunchMode'));
+                const shouldHide = hidden || pluginHidden || seerrHidden || jellyfinHelperHidden || usbDisabled;
+                if (id === 'usb') el.tabIndex = shouldHide ? -1 : 0;
 
                 el.style.display = shouldHide ? 'none' : '';
                 sidebarContent.appendChild(el);
@@ -2017,7 +2035,9 @@ class Sidebar extends Component {
                 // Same seerr-awareness as Modern mode — discover stays hidden until probed
                 const isDiscover = id === 'discover';
                 const seerrHidden = isDiscover && !this._seerrAvailable;
-                const shouldHide = hidden || pluginHidden || seerrHidden;
+                const usbDisabled = id === 'usb' && !isStarfishEnabled(PlayerSettings.get('starfishLaunchMode'));
+                const shouldHide = hidden || pluginHidden || seerrHidden || usbDisabled;
+                if (id === 'usb') el.tabIndex = shouldHide ? -1 : 0;
 
                 el.style.display = shouldHide ? 'none' : '';
                 sidebarContent.appendChild(el);
