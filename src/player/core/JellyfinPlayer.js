@@ -19,6 +19,7 @@ import { MoviVideoPlayer } from './MoviVideoPlayer.js';
 import { ExoVideoPlayer } from './ExoVideoPlayer.js';
 import { platformInfo } from '../../utils/PlatformInfo.js';
 import { MediaHelper } from './MediaHelper.js';
+import { shouldAutoRemuxDolbyVision, isRawPlayback } from './DolbyVisionRemuxPolicy.js';
 import { buildJellyfinProfile } from '../../api/DeviceProfile.js';
 import { BaseProfile } from '../../api/profiles/BaseProfile.js';
 import SubtitleManager, { DeliveryMethod } from './SubtitleManager.js';
@@ -4742,7 +4743,7 @@ export class JellyfinPlayer extends EventEmitter {
         // ---------------------------------------------------------------------
         // The prewarm is only reused when it was requested with the same
         // bitrate limit (a quality change in the OSD lowers it)
-        const prewarmedPromise = prewarmManager.consumePlaybackInfo(options.itemId, {
+        const prewarmedPromise = !options.autoDvRemuxRetry && prewarmManager.consumePlaybackInfo(options.itemId, {
             ...options,
             maxStreamingBitrate: maxBitrate
         });
@@ -4811,7 +4812,21 @@ export class JellyfinPlayer extends EventEmitter {
                     const isAudioDirectPlayForced = activeForceDirectPlay === 'audio';
                     const isPrewarmedTranscoding = firstSource.SupportsDirectPlay === false || Boolean(firstSource.TranscodingUrl);
 
-                    if (activeForceTranscode && (firstSource.SupportsDirectPlay || firstSource.SupportsDirectStream)) {
+                    const autoDvRemuxCached = PlayerSettings.get('autoDolbyVisionRemux') === true &&
+                        !activeForceTranscode && (!activeForceDirectPlay || activeForceDirectPlay === 'off') &&
+                        !(manualBitrate > 0 && manualBitrate < 120000000) &&
+                        (!options.playbackMode || options.playbackMode === 'auto') &&
+                        (!this._playbackMode || this._playbackMode === 'auto') &&
+                        (!options.mediaSourceId || firstSource.Id === options.mediaSourceId) &&
+                        shouldAutoRemuxDolbyVision({
+                            backend: this._backendType, webosVersion: platformInfo.webosVersion,
+                            source: firstSource, item: options.item
+                        });
+
+                    if (autoDvRemuxCached && isRawPlayback(firstSource)) {
+                        options = { ...options, mediaSource: firstSource, mediaSourceId: options.mediaSourceId || firstSource.Id };
+                        log.info('[AutoDvRemux] Discarding raw prewarmed MKV for Dolby Vision.');
+                    } else if (activeForceTranscode && (firstSource.SupportsDirectPlay || firstSource.SupportsDirectStream)) {
                         log.info(
                             '[Prewarm] Prewarmed PlaybackInfo cached direct stream/play, but Force Transcode is active. ' +
                             'Discarding in favor of fresh transcode request.'
@@ -5143,7 +5158,16 @@ export class JellyfinPlayer extends EventEmitter {
             itemContainer === 'matroska' ||
             itemContainer.includes('mkv') ||
             itemPath.endsWith('.mkv');
-        if (remuxMkvToMp4Setting && !modeLockedProfiles && isMkvItem) {
+        const selectedDvSource = options.mediaSourceId
+            ? [options.mediaSource, ...(options.item?.MediaSources || [])].find((ms) => ms?.Id === options.mediaSourceId)
+            : matchedSource;
+        const autoDvRemuxEnabled = PlayerSettings.get('autoDolbyVisionRemux') === true;
+        const autoDvRemux = autoDvRemuxEnabled && (!options.mediaSourceId || selectedDvSource) &&
+            shouldAutoRemuxDolbyVision({
+                backend: this._backendType, webosVersion: platformInfo.webosVersion,
+                source: selectedDvSource, item: options.item, mode: currentMode
+            });
+        if (autoDvRemux || (remuxMkvToMp4Setting && !modeLockedProfiles && isMkvItem)) {
             // Strip 'mkv' / 'matroska' from both DirectPlayProfiles and DirectStreamProfiles
             BaseProfile.stripMkvContainerFromProfiles(requestBody.DeviceProfile);
             log.info('[RemuxMkvToMp4] Item container is MKV — stripping from DirectPlayProfiles and DirectStreamProfiles so server remuxes.');
@@ -5241,6 +5265,23 @@ export class JellyfinPlayer extends EventEmitter {
 
         if (!result.response.ok) {
             throw new Error(`Failed to get playback info: ${result.response.status} - ${result.errorText}`);
+        }
+
+        // Some library items only expose stream metadata in PlaybackInfo. Retry once
+        // using the selected source rather than guessing from another media version.
+        const resolvedSource = options.mediaSourceId
+            ? result.body?.MediaSources?.find((ms) => ms.Id === options.mediaSourceId)
+            : result.body?.MediaSources?.[0];
+        if (autoDvRemuxEnabled && !options.autoDvRemuxRetry && !autoDvRemux &&
+            isRawPlayback(resolvedSource) && shouldAutoRemuxDolbyVision({
+                backend: this._backendType, webosVersion: platformInfo.webosVersion,
+                source: resolvedSource, item: options.item, mode: currentMode
+            })) {
+            log.info('[AutoDvRemux] Retrying negotiation with Dolby Vision source metadata.');
+            return this._getPlaybackInfo({
+                ...options, mediaSource: resolvedSource, mediaSourceId: options.mediaSourceId || resolvedSource.Id,
+                autoDvRemuxRetry: true
+            }, deviceProfile, manualBitrate);
         }
 
         return result.body;

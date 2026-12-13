@@ -1330,6 +1330,8 @@
     "RemoteRedActionDescription": "Действие при нажатии Красной кнопки на пульте.",
     "RemoteYellowActionDescription": "Действие при нажатии Желтой кнопки на пульте.",
     "Remuxing": "Ремуксинг",
+    "AutoDolbyVisionRemux": "Автоматический ремукс Dolby Vision 8.1 (экспериментальный)",
+    "AutoDolbyVisionRemuxDescription": "Запрашивать ремукс совместимых MKV с Dolby Vision 8.1 вместо прямого воспроизведения MKV в нативном плеере webOS. По умолчанию отключено. Результат зависит от возможностей сервера и телевизора.",
     "RemuxMkvToMp4": "Ремукс MKV в MP4",
     "RemuxMkvToMp4Description": "Всегда перепаковывать контейнеры MKV в MP4. Потоки копируются без потерь — без перекодирования. По умолчанию отключено.",
     "RepeatAll": "Повторить все",

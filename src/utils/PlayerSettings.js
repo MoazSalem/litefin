@@ -562,6 +562,9 @@ const DEFAULTS = {
     // Default: false (DirectPlay MKV as-is, server decides the container)
     remuxMkvToMp4: false,
 
+    // Experimental, selective native webOS Dolby Vision 8.1 MKV workaround.
+    autoDolbyVisionRemux: false,
+
     // -------------------------------------------------------------------------
     // fMP4 HLS CONTAINER PREFERENCES
     // -------------------------------------------------------------------------
