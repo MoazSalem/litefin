@@ -1330,6 +1330,8 @@
     "RemoteRedActionDescription": "Action to perform when the Red button on the remote is pressed.",
     "RemoteYellowActionDescription": "Action to perform when the Yellow button on the remote is pressed.",
     "Remuxing": "Remuxing",
+    "AutoDolbyVisionRemux": "Automatic Dolby Vision 8.1 Remux (Experimental)",
+    "AutoDolbyVisionRemuxDescription": "Request remuxing for compatible Dolby Vision 8.1 MKV files on the native webOS player instead of raw MKV playback. Off by default. Server and device capabilities determine the result.",
     "RemuxMkvToMp4": "Remux MKV to MP4",
     "RemuxMkvToMp4Description": "Always remux MKV containers to MP4. Streams are copied losslessly — no re-encoding. Off by default.",
     "RepeatAll": "Repeat all",
