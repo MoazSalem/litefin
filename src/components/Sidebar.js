@@ -202,6 +202,9 @@ class Sidebar extends Component {
         eventBus.on('auth:logout', this._onAuthChange.bind(this));
         eventBus.on('auth:restored', this._onAuthChange.bind(this));
 
+        // Reload libraries if the server was still booting (HTTP 503) on initial mount
+        eventBus.on('server:ready', () => this._loadLibraries());
+
         // Listen for SyncPlay state changes to update the sidebar button
         this._onSyncPlayEnabled = () => this._updateSyncPlayBtn(true);
         this._onSyncPlayDisabled = () => this._updateSyncPlayBtn(false);

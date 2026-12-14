@@ -861,8 +861,9 @@ class AuthManager {
         if (!url) return false;
 
         try {
-            // Very short timeout for background polling
-            await api.getPublicInfo({ timeout: 3000 });
+            // Very short timeout for background polling; suppress error logs and
+            // global offline redirects since 503/timeouts are expected while booting
+            await api.getPublicInfo({ timeout: 3000, silent: true, suppressOfflineEvent: true });
             return true;
         } catch (e) {
             return false;

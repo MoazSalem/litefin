@@ -365,6 +365,26 @@ class HomePage extends Page {
         this._isAsyncPage = true;
 
         /**
+         * Tracks whether the home pipeline is waiting for a booting server (HTTP 503)
+         * to finish initializing before reloading the home screen.
+         * @type {boolean}
+         */
+        this._waitingForServerReady = false;
+
+        /**
+         * Interval handle for the 5-second server readiness probe loop.
+         * @type {number|null}
+         */
+        this._serverReadyPollInterval = null;
+
+        /**
+         * Re-entrancy guard preventing overlapping server-ready probes if a
+         * check takes longer than the 5-second interval.
+         * @type {boolean}
+         */
+        this._isProbingServerReady = false;
+
+        /**
          * Listen for modal focus trap dismissals (e.g. ExitDialog closed).
          * If homepage focus restoration was deferred because ExitDialog was visible,
          * run the deferred restoration once the modal is dismissed.
@@ -485,6 +505,15 @@ class HomePage extends Page {
 
     onResume() {
         this._stopWatchingWhileHidden();
+
+        // If the server was still starting up (HTTP 503) when we navigated away,
+        // resume the 5s readiness poll and probe immediately in case it is ready now.
+        if (this._waitingForServerReady) {
+            this._startServerReadyPolling();
+            this._probeServerReadyOnce();
+            return;
+        }
+
         if (this._staleWhileHidden) {
             this._staleWhileHidden = false;
             // Show the page at once, then bring changed rows up to date in place
@@ -620,6 +649,76 @@ class HomePage extends Page {
                 clearTimeout(this._networkPrefetchStaggerTimers[i]);
             }
             this._networkPrefetchStaggerTimers = [];
+        }
+        this._stopServerReadyPolling();
+    }
+
+    /**
+     * Start polling the server every 5 seconds until it finishes starting up
+     * (HTTP 503 -> 200 OK), then reload the home screen.
+     * @private
+     */
+    _startServerReadyPolling() {
+        // Ensure only one polling interval is active at a time
+        this._stopServerReadyPolling();
+
+        log.info('Starting 5s server readiness probe loop...');
+        this._serverReadyPollInterval = setInterval(() => {
+            this._probeServerReadyOnce();
+        }, 5000);
+    }
+
+    /**
+     * Stop the 5-second server readiness polling timer if active.
+     * @private
+     */
+    _stopServerReadyPolling() {
+        if (this._serverReadyPollInterval) {
+            clearInterval(this._serverReadyPollInterval);
+            this._serverReadyPollInterval = null;
+        }
+    }
+
+    /**
+     * Execute a single readiness probe against /System/Info/Public.
+     * When the server responds OK, clears the error banner, notifies the
+     * sidebar to reload libraries, and restarts the home render pipeline.
+     * @private
+     */
+    async _probeServerReadyOnce() {
+        // Skip if unmounted, suspended in background, or a previous probe is still in flight
+        if (!this._isMounted || this._suspended || this._isProbingServerReady) {
+            return;
+        }
+
+        this._isProbingServerReady = true;
+        try {
+            log.debug('Probing server readiness...');
+            const isReady = await auth.checkServerStatus();
+
+            // Bail out if the user navigated away while the probe was in flight
+            if (!this._isMounted || this._suspended) {
+                return;
+            }
+
+            if (isReady) {
+                log.info('Server is ready! Reloading home screen...');
+                this._waitingForServerReady = false;
+                this._stopServerReadyPolling();
+                this.hideError();
+
+                // Notify other shell components (e.g. Sidebar) that the server is up
+                eventBus.emit('server:ready');
+
+                // Reset focus/row counters so the fresh pipeline initializes focus cleanly
+                this._focusInitialized = false;
+                this._renderedRowCount = 0;
+                this._startRenderPipeline();
+            }
+        } catch (probeErr) {
+            log.debug('Server readiness probe failed:', probeErr);
+        } finally {
+            this._isProbingServerReady = false;
         }
     }
 
@@ -1797,6 +1896,10 @@ class HomePage extends Page {
      * trickle in one by one as their API calls resolve.
      */
     async _startRenderPipeline() {
+        // Clear any pending server-ready poll before starting a fresh pipeline run
+        this._waitingForServerReady = false;
+        this._stopServerReadyPolling();
+
         this.setLoading(true);
         this.hideError();
 
@@ -2093,6 +2196,20 @@ class HomePage extends Page {
                 state.set('server:connected', false);
                 state.set('offline:returnPath', '/home');
                 router.navigate('/offline?returnUrl=%2Fhome', { replace: true });
+                return;
+            }
+
+            // Handle HTTP 503 when Jellyfin is still starting up (e.g. after Wake-on-LAN
+            // or launching the app concurrently with the server). Reveal the UI so navigation
+            // and exit remain responsive, and probe every 5s until the server is ready.
+            if (error && error.status === 503) {
+                log.warn('Server is still loading (HTTP 503). Starting 5s readiness probe...');
+                this._waitingForServerReady = true;
+                this.showError(
+                    `${error.message || 'Jellyfin Server is loading.'} (Waiting for server...)`
+                );
+                this._hideSplash();
+                this._startServerReadyPolling();
                 return;
             }
 
