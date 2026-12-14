@@ -5638,6 +5638,24 @@ class DetailsPage extends Page {
     }
 
     async _loadItemCollections() {
+        // =========================================================================
+        // Visibility & Network Request Short-Circuit
+        // =========================================================================
+        // Check if the user enabled "Hide Collections" in Settings -> Details Page.
+        // Returning early here keeps #item-collections-section hidden and skips
+        // the getItemCollections API call entirely (and any session cache lookup).
+        const hideCollections = storage.getItem('pref:hideCollectionsSection') === 'true';
+
+        if (hideCollections) {
+            // Ensure the collections row stays hidden so focus navigation skips it
+            // and no empty section gap appears between overview/cast and More Like This.
+            const section = this.$('#item-collections-section');
+            if (section) {
+                section.classList.add('hidden');
+            }
+            return;
+        }
+
         try {
             const cacheKey = `details:collections:${this._itemId}`;
             let collections = state.get(cacheKey);
