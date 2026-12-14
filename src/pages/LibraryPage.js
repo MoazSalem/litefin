@@ -24,6 +24,7 @@ import { VirtualCardRow } from '../components/VirtualCardRow.js';
 import { lazyLoader } from '../utils/LazyLoader.js';
 import { logger } from '../utils/Logger.js';
 import { i18n } from '../utils/i18n.js';
+import { sortByLabel } from '../utils/TextCollation.js';
 import { state } from '../core/StateManager.js';
 import { storage } from '../utils/StorageService.js';
 import { eventBus } from '../core/EventBus.js';
@@ -7109,7 +7110,7 @@ class LibraryPage extends Page {
                       id: 'sec-genres',
                       itemKey: 'genre', // Key in state.filters for Seerr
                       separator: ',',
-                      items: genreItems
+                      items: sortByLabel(genreItems)
                   },
                   {
                       title: 'OriginalLanguage',
@@ -7154,7 +7155,7 @@ class LibraryPage extends Page {
                       id: 'sec-genres',
                       itemKey: 'Genres', // Key in state
                       separator: '|', // Pipe-delimited collection required by Jellyfin backend
-                      items: genreItems
+                      items: sortByLabel(genreItems)
                   },
                   {
                       title: 'HeaderParentalRatings',
@@ -7168,7 +7169,7 @@ class LibraryPage extends Page {
                       id: 'sec-tags',
                       itemKey: 'Tags',
                       separator: '|', // Pipe-delimited collection required by Jellyfin backend
-                      items: (data?.Tags || []).map((t) => ({ label: t, value: t, type: 'multi' }))
+                      items: sortByLabel((data?.Tags || []).map((t) => ({ label: t, value: t, type: 'multi' })))
                   },
                   {
                       title: 'HeaderVideoTypes',

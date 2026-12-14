@@ -8,6 +8,7 @@ import { VirtualCardRow } from '../components/VirtualCardRow.js';
 import { lazyLoader } from '../utils/LazyLoader.js';
 import { logger } from '../utils/Logger.js';
 import { i18n } from '../utils/i18n.js';
+import { compareText } from '../utils/TextCollation.js';
 import { storage } from '../utils/StorageService.js';
 
 const log = logger.create('FavoritesPage');
@@ -219,8 +220,17 @@ class FavoritesPage extends Page {
                     items: channels.Items,
                     type: 'square'
                 });
-            if (people.TotalRecordCount > 0)
-                sectionsData.push({ id: 'fav-person', title: i18n.t('People'), items: people.Items, type: 'person' });
+            if (people.TotalRecordCount > 0) {
+                /*
+                 * /Persons ignores SortBy and orders raw names by code point. Re-sort in the UI language
+                 * only when the full list arrived; a truncated page must keep the server's selection order.
+                 */
+                const peopleItems =
+                    people.Items.length >= people.TotalRecordCount
+                        ? people.Items.slice().sort((a, b) => compareText(a.Name, b.Name))
+                        : people.Items;
+                sectionsData.push({ id: 'fav-person', title: i18n.t('People'), items: peopleItems, type: 'person' });
+            }
             // --- Music sections --- (type: 'artist' routes to PersonPage, 'square' for card shape)
             if (artists.TotalRecordCount > 0)
                 sectionsData.push({ id: 'fav-artist', title: i18n.t('Artists'), items: artists.Items, type: 'artist' });

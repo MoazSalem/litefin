@@ -11,6 +11,7 @@
 
 import { storage } from '../../../utils/StorageService.js';
 import { i18n } from '../../../utils/i18n.js';
+import { compareText } from '../../../utils/TextCollation.js';
 import { api } from '../../../api/index.js';
 import { focusManager } from '../../../ui/FocusManager.js';
 import { escapeHtml } from '../../../utils/Utils.js';
@@ -118,7 +119,7 @@ export class CustomCollectionsModal {
             });
             this._collections = res?.Items || [];
             // Sort collections alphabetically for intuitive browsing
-            this._collections.sort((a, b) => (a.Name || '').localeCompare(b.Name || ''));
+            this._collections.sort((a, b) => compareText(a.Name, b.Name));
         } catch (err) {
             log.error('Failed to fetch collections for custom rows modal', err);
         }
