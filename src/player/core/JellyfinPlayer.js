@@ -5167,10 +5167,16 @@ export class JellyfinPlayer extends EventEmitter {
                 backend: this._backendType, webosVersion: platformInfo.webosVersion,
                 source: selectedDvSource, item: options.item, mode: currentMode
             });
-        if (autoDvRemux || (remuxMkvToMp4Setting && !modeLockedProfiles && isMkvItem)) {
+        const shouldRemuxMkvToMp4 = remuxMkvToMp4Setting && !modeLockedProfiles && isMkvItem;
+        if (autoDvRemux || shouldRemuxMkvToMp4) {
             // Strip 'mkv' / 'matroska' from both DirectPlayProfiles and DirectStreamProfiles
             BaseProfile.stripMkvContainerFromProfiles(requestBody.DeviceProfile);
-            log.info('[RemuxMkvToMp4] Item container is MKV — stripping from DirectPlayProfiles and DirectStreamProfiles so server remuxes.');
+            // Attribute the MKV strip to the policy (or policies) that triggered it for clearer diagnostics
+            const stripReason = [
+                autoDvRemux ? '[AutoDvRemux]' : null,
+                shouldRemuxMkvToMp4 ? '[RemuxMkvToMp4]' : null
+            ].filter(Boolean).join(' ');
+            log.info(`${stripReason} Item container is MKV — stripping from DirectPlayProfiles and DirectStreamProfiles so server remuxes.`);
         } else if (remuxMkvToMp4Setting && !isMkvItem) {
             // Item is not MKV — leave the profile untouched, let the server DirectPlay normally
             log.debug(`[RemuxMkvToMp4] Setting enabled but item container "${itemContainer}" is not MKV — skipping.`);
