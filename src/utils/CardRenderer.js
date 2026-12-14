@@ -44,6 +44,17 @@ class CardRenderer {
     static _MAX_ITEM_CACHE_CAPACITY = 500;
 
     /**
+     * Capacity bound for the HTML output cache above. Without a cap, every
+     * distinct card rendered in a prefs epoch retains its full HTML string
+     * for the lifetime of the page (a 10k-item library scroll-through pins
+     * megabytes of markup strings on low-RAM TVs). Mirrors the item cache.
+     *
+     * @type {number}
+     * @private
+     */
+    static _MAX_HTML_CACHE_CAPACITY = 500;
+
+    /**
      * Lazily binds anime marker cache invalidation and live DOM badge patching
      * to prevent TDZ circular evaluation issues.
      */
@@ -2096,7 +2107,11 @@ class CardRenderer {
             </button>
         `;
 
-        // Cache the output for reuse during this render context
+        // Cache the output for reuse during this render context (bounded FIFO,
+        // mirroring _itemCache eviction above)
+        if (!hasSeerrDownloads && CardRenderer._htmlCache.size >= CardRenderer._MAX_HTML_CACHE_CAPACITY) {
+            CardRenderer._htmlCache.delete(CardRenderer._htmlCache.keys().next().value);
+        }
         if (!hasSeerrDownloads) CardRenderer._htmlCache.set(itemCacheKey, html);
         return html;
     }

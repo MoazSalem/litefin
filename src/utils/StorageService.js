@@ -51,6 +51,12 @@ class StorageService {
         // Timer handle for the debounced flush
         this._flushTimer = null;
 
+        // Parsed per-user settings objects, keyed by userSettingsKey and
+        // validated against the raw blob string in _cache (see
+        // _getUserSettingsObj). Without this, every per-user getItem/setItem
+        // re-parses the entire settings JSON on the UI thread.
+        this._userSettingsParsed = new Map();
+
         // Whether init() has been called
         this._initialized = false;
     }
@@ -144,9 +150,41 @@ class StorageService {
             }
         }
 
-        this._cache.set(userSettingsKey, JSON.stringify(userSettingsObj));
+        this._setUserSettingsObj(userSettingsKey, userSettingsObj);
         this._dirtyKeys.add(userSettingsKey);
         this._scheduleSave();
+    }
+
+    /**
+     * Return the parsed per-user settings object for a blob key, reusing the
+     * cached parse while the raw blob string in _cache is unchanged. Any
+     * external replacement of the blob (global setItem from BackupTab
+     * restore, _initializeUserSettings seeding, cache clears in tests)
+     * changes the raw string and forces exactly one re-parse.
+     * @param {string} userSettingsKey - e.g. litefin:user_settings_<userId>
+     * @returns {Object} The parsed (mutable) settings object
+     * @private
+     */
+    _getUserSettingsObj(userSettingsKey) {
+        const raw = this._cache.get(userSettingsKey) || '{}';
+        const hit = this._userSettingsParsed.get(userSettingsKey);
+        if (hit && hit.raw === raw) return hit.obj;
+        const obj = JSON.parse(raw);
+        this._userSettingsParsed.set(userSettingsKey, { raw, obj });
+        return obj;
+    }
+
+    /**
+     * Serialize a per-user settings object back into _cache and refresh the
+     * cached parse so subsequent reads stay consistent.
+     * @param {string} userSettingsKey
+     * @param {Object} obj
+     * @private
+     */
+    _setUserSettingsObj(userSettingsKey, obj) {
+        const raw = JSON.stringify(obj);
+        this._cache.set(userSettingsKey, raw);
+        this._userSettingsParsed.set(userSettingsKey, { raw, obj });
     }
 
     /**
@@ -166,7 +204,7 @@ class StorageService {
                 const userSettingsKey = `litefin:user_settings_${activeUserId}`;
                 this._initializeUserSettings(activeUserId);
 
-                const userSettingsObj = JSON.parse(this._cache.get(userSettingsKey) || '{}');
+                const userSettingsObj = this._getUserSettingsObj(userSettingsKey);
                 return key in userSettingsObj ? userSettingsObj[key] : null;
             }
         }
@@ -207,11 +245,11 @@ class StorageService {
                 const userSettingsKey = `litefin:user_settings_${activeUserId}`;
                 this._initializeUserSettings(activeUserId);
 
-                const userSettingsObj = JSON.parse(this._cache.get(userSettingsKey) || '{}');
+                const userSettingsObj = this._getUserSettingsObj(userSettingsKey);
                 if (userSettingsObj[key] === strValue) return;
 
                 userSettingsObj[key] = strValue;
-                this._cache.set(userSettingsKey, JSON.stringify(userSettingsObj));
+                this._setUserSettingsObj(userSettingsKey, userSettingsObj);
                 this._dirtyKeys.add(userSettingsKey);
                 this._scheduleSave();
                 return;
@@ -246,11 +284,11 @@ class StorageService {
                 const userSettingsKey = `litefin:user_settings_${activeUserId}`;
                 this._initializeUserSettings(activeUserId);
 
-                const userSettingsObj = JSON.parse(this._cache.get(userSettingsKey) || '{}');
+                const userSettingsObj = this._getUserSettingsObj(userSettingsKey);
                 if (!(key in userSettingsObj)) return;
 
                 delete userSettingsObj[key];
-                this._cache.set(userSettingsKey, JSON.stringify(userSettingsObj));
+                this._setUserSettingsObj(userSettingsKey, userSettingsObj);
                 this._dirtyKeys.add(userSettingsKey);
                 this._scheduleSave();
                 return;
@@ -306,7 +344,7 @@ class StorageService {
             if (activeUserId) {
                 const userSettingsKey = `litefin:user_settings_${activeUserId}`;
                 this._initializeUserSettings(activeUserId);
-                const userSettingsObj = JSON.parse(this._cache.get(userSettingsKey) || '{}');
+                const userSettingsObj = this._getUserSettingsObj(userSettingsKey);
                 for (const k in userSettingsObj) {
                     list.push(k);
                 }
@@ -360,7 +398,7 @@ class StorageService {
                 const userSettingsKey = `litefin:user_settings_${activeUserId}`;
                 this._initializeUserSettings(activeUserId);
 
-                const userSettingsObj = JSON.parse(this._cache.get(userSettingsKey) || '{}');
+                const userSettingsObj = this._getUserSettingsObj(userSettingsKey);
                 let count = 0;
                 for (const k in userSettingsObj) {
                     if (k.startsWith(prefix)) {
@@ -369,7 +407,7 @@ class StorageService {
                     }
                 }
                 if (count > 0) {
-                    this._cache.set(userSettingsKey, JSON.stringify(userSettingsObj));
+                    this._setUserSettingsObj(userSettingsKey, userSettingsObj);
                     this._dirtyKeys.add(userSettingsKey);
                     log.info(`clearByPrefix('${prefix}'): removed ${count} key(s) from user settings`);
                     this.flush();
