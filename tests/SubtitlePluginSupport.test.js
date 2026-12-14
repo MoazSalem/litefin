@@ -15,6 +15,7 @@ globalThis.document = {
 };
 
 const { parseSubtitleMetadata, formatProviderName } = await import('../src/utils/Utils.js');
+const { i18n } = await import('../src/utils/i18n.js');
 
 /**
  * ============================================================================
@@ -127,4 +128,32 @@ test('parseSubtitleMetadata extracts SubBuzz sub-providers, AI/MT tags, and clea
     assert.equal(parsedMt.name, 'Episode.Release.Title.srt');
     assert.equal(parsedMt.isAiTranslated, true);
     assert.equal(parsedMt.isMachineTranslated, true);
+});
+
+test('parseSubtitleMetadata does not throw on invalid stored language tags', () => {
+    const entry = { Id: 'x', Name: 'Movie.2025.srt', ProviderName: 'Bazarr', Format: 'srt', DownloadCount: 30983 };
+    const prevLang = i18n.currentLang;
+    try {
+        // Legacy/corrupt app_language values (e.g. restored from a backup)
+        // must never make subtitle search throw RangeError.
+        for (const badLang of ['ur_pk', 'en_US']) {
+            i18n.currentLang = badLang;
+            assert.equal(parseSubtitleMetadata(entry).downloads, '↓ 30,983', `invalid tag ${badLang} falls back deterministically`);
+        }
+    } finally {
+        i18n.currentLang = prevLang;
+    }
+});
+
+test('parseSubtitleMetadata formats download counts in the app language, not the engine default', () => {
+    const entry = { Id: 'x', Name: 'Movie.2025.srt', ProviderName: 'Bazarr', Format: 'srt', DownloadCount: 30983 };
+    const prevLang = i18n.currentLang;
+    try {
+        i18n.currentLang = 'en-us';
+        assert.equal(parseSubtitleMetadata(entry).downloads, '↓ 30,983');
+        i18n.currentLang = 'de-DE';
+        assert.equal(parseSubtitleMetadata(entry).downloads, '↓ 30.983');
+    } finally {
+        i18n.currentLang = prevLang;
+    }
 });
