@@ -225,10 +225,11 @@ class FavoritesPage extends Page {
                  * /Persons ignores SortBy and orders raw names by code point. Re-sort in the UI language
                  * only when the full list arrived; a truncated page must keep the server's selection order.
                  */
+                const items = Array.isArray(people.Items) ? people.Items : [];
                 const peopleItems =
-                    people.Items.length >= people.TotalRecordCount
-                        ? people.Items.slice().sort((a, b) => compareText(a.Name, b.Name))
-                        : people.Items;
+                    items.length >= people.TotalRecordCount
+                        ? items.slice().sort((a, b) => compareText(a.Name, b.Name))
+                        : items;
                 sectionsData.push({ id: 'fav-person', title: i18n.t('People'), items: peopleItems, type: 'person' });
             }
             // --- Music sections --- (type: 'artist' routes to PersonPage, 'square' for card shape)

@@ -82,6 +82,16 @@ test('compareText: Spanish sorts ñ after n', () => {
     ]);
 });
 
+test('compareText: Arabic names follow the Arabic alphabet', () => {
+    assert.deepEqual(sortedIn('ar', ['يد', 'شمس', 'باب', 'أسد', 'كتاب']), [
+        'أسد',
+        'باب',
+        'شمس',
+        'كتاب',
+        'يد'
+    ]);
+});
+
 test('compareText: numbers compare naturally and case is ignored', () => {
     assert.deepEqual(sortedIn('en-us', ['episode 10', 'Episode 2', 'Episode 1']), [
         'Episode 1',
@@ -135,5 +145,7 @@ test('sortByLabel: filter options are sorted by label without mutating the input
         ['动作', '剧情', '喜剧', 'Anime']
     );
     assert.equal(genres[0].label, '喜剧', 'input order is preserved');
+    assert.deepEqual(sortByLabel(null), []);
+    assert.deepEqual(sortByLabel(undefined), []);
     i18n.currentLang = 'en-us';
 });

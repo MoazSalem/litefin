@@ -34,6 +34,15 @@ function buildCompare(lang) {
         // Invalid language tag or unusable Intl: fall through
     }
     try {
+        // Try localeCompare with the UI language and natural-sort options before bare localeCompare
+        const tag = lang || undefined;
+        const opts = { numeric: true, sensitivity: 'base' };
+        'a'.localeCompare('b', tag, opts);
+        return (a, b) => a.localeCompare(b, tag, opts);
+    } catch (err) {
+        // Locale tag or options unsupported by localeCompare: fall through
+    }
+    try {
         'a'.localeCompare('b');
         return (a, b) => a.localeCompare(b);
     } catch (err) {
@@ -63,5 +72,6 @@ export function compareText(a, b) {
  * @returns {Array<{label: string}>} A new, sorted array
  */
 export function sortByLabel(items) {
+    if (!Array.isArray(items)) return [];
     return items.slice().sort((a, b) => compareText(a.label, b.label));
 }
