@@ -181,6 +181,15 @@ If Litefin is useful to you, please consider supporting the development:
           <b>Martin Ericson</b>
         </a>
       </td>
+      <td align="center" width="160">
+        <a href="https://github.com/wanks7a">
+          <img src="https://github.com/wanks7a.png?s=100" width="80" alt="wanks7a" />
+          <br />
+          <b>wanks7a</b>
+        </a>
+      </td>
+       </tr>
+    <tr>
        <td align="center" width="160">
         <a href="https://github.com/pzmarzly">
           <img  src="https://github.com/pzmarzly.png?s=100" width="80" alt="pzmarzly" />
@@ -188,8 +197,6 @@ If Litefin is useful to you, please consider supporting the development:
           <b>Paweł Zmarzły</b>
         </a>
       </td>
-       </tr>
-    <tr>
       <td align="center" width="160">
         <a href="https://github.com/witks">
           <img src="https://github.com/witks.png?s=100" width="80" alt="witks" />
@@ -212,21 +219,28 @@ If Litefin is useful to you, please consider supporting the development:
         </a>
       </td>
       <td align="center" width="160">
+        <a href="https://github.com/ErebZx">
+          <img src="https://github.com/ErebZx.png?s=100" width="80" alt="ErebZx" />
+          <br />
+          <b>ErebZx </b>
+        </a>
+      </td>
+     </tr>
+     <tr>
+     <td align="center" width="160">
         <a href="https://github.com/h3xler">
           <img src="https://github.com/h3xler.png?s=100" width="80" alt="h3xler" />
           <br />
           <b>h3xler</b>
         </a>
       </td>
-      <td align="center" width="160">
+       <td align="center" width="160">
         <a href="https://github.com/d-stl">
           <img src="https://github.com/d-stl.png?s=100" width="80" alt="d-stl" />
           <br />
           <b>domantas</b>
         </a>
       </td>
-     </tr>
-     <tr>
        <td align="center" width="160">
         <a href="https://github.com/TheColin21">
           <img src="https://github.com/TheColin21.png?s=100" width="80" alt="TheColin21" />
@@ -241,9 +255,18 @@ If Litefin is useful to you, please consider supporting the development:
           <b>cozyportal</b>
         </a>
       </td>
+       <td align="center" width="160">
+        <a href="https://github.com/Lordemiel">
+          <img src="https://github.com/Lordemiel.png?s=100" width="80" alt="Lordemiel" />
+          <br />
+          <b>Lordemiel</b>
+        </a>
+      </td>
      </tr>
     
   </table>
+
+  And to everyone supporting on [**Buy me a coffee**](https://buymeacoffee.com/moazsalem) !!!
 
 ## License
 
