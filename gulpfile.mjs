@@ -15,6 +15,7 @@ import { promisify } from 'util';
 import archiver from 'archiver';
 import path from 'path';
 import { moveTauriOutputs, cleanObsoleteArtifacts } from './scripts/move-tauri-artifacts.js';
+import { stripServiceFromConfig } from './scripts/strip-service-config.mjs';
 
 /*
  * exec() buffers ALL stdout + stderr in the parent process's RAM.
@@ -184,73 +185,6 @@ function copySignatures(buildDir) {
 // ============================================================================
 // Package helpers
 // ============================================================================
-
-/*
- * Strip service-related entries and optional settings from the config.xml that
- * was copied into a build directory. Used for builds that don't ship the
- * ytresolver background service (ultra-legacy Tizen WGT / WebOS IPK without service).
- *
- * Removes:
- *   • <tizen:service> ... </tizen:service>  — the service registration block
- *   • <tizen:metadata key="...use.preview" value="bg_service"/>  — the Samsung
- *     preview metadata that flags this app as having a background service;
- *     meaningless (and potentially harmful) without the service itself.
- *   • <tizen:operation name="http://samsung.com/appcontrol/operation/eden_resume"/>
- *     (and any <tizen:app-control> block left without operations) — unsupported on
- *     certain legacy Tizen hardware and causes installation failures.
- *   • Optionally <tizen:setting ... /> — if stripSetting is true, removes setting tag
- *     which causes installation errors on certain legacy hardware.
- *   • Optionally appId — rewrites the <tizen:application id="..."> attribute (e.g.
- *     'LitefinApp.litefin' for Ultra-Legacy No-Service builds).
- *
- * We edit the COPY inside buildDir — the root config.xml is never touched,
- * so concurrent build tasks targeting other variants are unaffected.
- */
-function stripServiceFromConfig(buildDir, stripSetting = false, appId = null) {
-    const configPath = path.join(buildDir, 'config.xml');
-
-    // Bail out gracefully if webpack hasn't copied the config yet
-    if (!existsSync(configPath)) {
-        console.warn(`stripServiceFromConfig: ${configPath} not found, skipping`);
-        return;
-    }
-
-    // Read the webpack-copied config.xml from the build output dir
-    let xml = readFileSync(configPath, 'utf8');
-
-    // Remove the entire <tizen:service> ... </tizen:service> block.
-    // Non-greedy + dotAll (\s\S) handles multi-line blocks cleanly.
-    xml = xml.replace(/<tizen:service[\s\S]*?<\/tizen:service>\s*/g, '');
-
-    // Remove the Samsung preview metadata self-closing tag — this flag tells
-    // the launcher the app has a background service, which no longer applies.
-    xml = xml.replace(/<tizen:metadata[^>]*key="[^"]*use\.preview"[^>]*\/>\s*/g, '');
-
-    // Remove the Samsung preview privilege tag
-    xml = xml.replace(/<tizen:privilege[^>]*name="http:\/\/developer\.samsung\.com\/privilege\/preview"[^>]*\/>\s*/g, '');
-
-    // Remove the Samsung eden_resume app-control operation, which causes installation
-    // failures on older Tizen TVs that do not recognize this operation URI.
-    xml = xml.replace(/<tizen:operation[^>]*name="http:\/\/samsung\.com\/appcontrol\/operation\/eden_resume"[^>]*\/>\s*/g, '');
-
-    // If an <tizen:app-control> block now has no <tizen:operation> children left,
-    // strip the whole block so config.xml remains valid against the Tizen schema.
-    xml = xml.replace(/<tizen:app-control>(?![\s\S]*?<tizen:operation\b)[\s\S]*?<\/tizen:app-control>\s*/g, '');
-
-    // Optionally remove the tizen:setting tag if requested for no-service legacy builds.
-    // Handles both self-closing (<tizen:setting .../>) and explicit closing (<tizen:setting ...></tizen:setting>) tags.
-    if (stripSetting) {
-        xml = xml.replace(/<tizen:setting[\s\S]*?(?:\/>|<\/tizen:setting>)\s*/g, '');
-    }
-
-    // Optionally rewrite application id (e.g. 'LitefinApp.litefin' for Ultra-Legacy No-Service builds)
-    if (appId) {
-        xml = xml.replace(/(<tizen:application[^>]*\bid=")[^"]*(")/, `$1${appId}$2`);
-    }
-
-    writeFileSync(configPath, xml, 'utf8');
-    console.info(`Stripped <tizen:service>, use.preview metadata, preview privilege, and eden_resume${stripSetting ? ' (and tizen:setting)' : ''}${appId ? ` (application id set to '${appId}')` : ''} from ${configPath}`);
-}
 
 /*
  * Create a Tizen .wgt package (zip archive) from a build directory.
@@ -518,11 +452,33 @@ async function packageLegacy() {
 
 async function packageUltraLegacy() {
     const buildDir = 'dist/ultra-legacy';
+    const stagingDir = `${buildDir}-staging`;
     const wgtName = `Litefin-${version}-Tizen-Ultra-Legacy.wgt`;
 
-    copySignatures(buildDir);
+    /*
+     * Stage a dedicated copy so stripping eden_resume does NOT mutate the
+     * shared dist/ultra-legacy/config.xml read by the parallel No-Service
+     * and webOS packaging tasks.
+     *
+     * required_version="2.3" combined with the eden_resume app-control
+     * operation is rejected with install failed[118] on Tizen 2.4, while
+     * either entry alone installs (verified experimentally in issue #681).
+     * The standard package keeps its background service and settings; only
+     * the eden_resume operation is dropped.
+     */
+    await del([stagingDir]);
+    console.info(`Staging Ultra Legacy build: ${buildDir} → ${stagingDir}`);
+    cpSync(buildDir, stagingDir, { recursive: true });
+
+    stripServiceFromConfig(stagingDir, /* stripSetting */ false, null, /* stripEdenOnly */ true);
+
+    copySignatures(stagingDir);
     console.info(`Creating ${wgtName}...`);
-    await createWgt(buildDir, wgtName, /* includeServices */ true);
+    try {
+        await createWgt(stagingDir, wgtName, /* includeServices */ true);
+    } finally {
+        await del([stagingDir]);
+    }
 }
 
 async function packageUltraLegacyNoService() {
