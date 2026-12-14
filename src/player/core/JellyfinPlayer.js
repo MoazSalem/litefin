@@ -20,7 +20,7 @@ import { ExoVideoPlayer } from './ExoVideoPlayer.js';
 import { platformInfo } from '../../utils/PlatformInfo.js';
 import { MediaHelper } from './MediaHelper.js';
 import { shouldAutoRemuxDolbyVision, isRawPlayback } from './DolbyVisionRemuxPolicy.js';
-import { buildJellyfinProfile } from '../../api/DeviceProfile.js';
+import { buildJellyfinProfile, getPreferredMediaSource } from '../../api/DeviceProfile.js';
 import { BaseProfile } from '../../api/profiles/BaseProfile.js';
 import SubtitleManager, { DeliveryMethod } from './SubtitleManager.js';
 import { logger } from '../../utils/Logger.js';
@@ -2023,7 +2023,9 @@ export class JellyfinPlayer extends EventEmitter {
             const isLiveChannel = options.item?.Type === 'TvChannel';
             const mediaSource = (!isLiveChannel && options.mediaSourceId)
                 ? playbackInfo.MediaSources.find((ms) => ms.Id === options.mediaSourceId)
-                : playbackInfo.MediaSources[0];
+                : isLiveChannel
+                  ? playbackInfo.MediaSources[0]
+                  : getPreferredMediaSource(playbackInfo.MediaSources);
 
             if (!mediaSource) {
                 log.error('Media source selection failed');

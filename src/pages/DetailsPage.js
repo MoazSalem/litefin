@@ -13,6 +13,7 @@ import '../styles/season.css';
 
 import Page from './Page.js';
 import { api } from '../api/index.js';
+import { getPreferredMediaSource } from '../api/DeviceProfile.js';
 import { router } from '../core/Router.js';
 import { eventBus } from '../core/EventBus.js';
 import { state } from '../core/StateManager.js';
@@ -1153,6 +1154,18 @@ class DetailsPage extends Page {
                 state.set(`details:series:${item.Id}`, item);
             }
 
+            // Restore persisted version selection before the hero renders, so its
+            // technical details describe the version Play will use
+            const savedSourceId = storage.getItem(`mediaSource:${this._itemId}`);
+            if (savedSourceId && item.MediaSources?.some((m) => m.Id === savedSourceId)) {
+                this._selectedMediaSourceId = savedSourceId;
+            } else {
+                // Without a saved choice, start on a version this device can decode
+                // (e.g. the 1080p version when a 4K one is listed first on a 1080p panel)
+                const preferred = getPreferredMediaSource(item.MediaSources);
+                this._selectedMediaSourceId = preferred && preferred !== item.MediaSources?.[0] ? preferred.Id : null;
+            }
+
             // Render all text content immediately — only needs this._item
             this._renderHeroText();
             this._setupFavoriteButton();
@@ -1165,14 +1178,6 @@ class DetailsPage extends Page {
                 this._loadAdjacentEpisodes();
             } else {
                 this._updateAdjacentEpisodeButtons();
-            }
-
-            // Restore persisted version selection
-            const savedSourceId = storage.getItem(`mediaSource:${this._itemId}`);
-            if (savedSourceId && item.MediaSources?.some((m) => m.Id === savedSourceId)) {
-                this._selectedMediaSourceId = savedSourceId;
-            } else {
-                this._selectedMediaSourceId = null;
             }
 
             // =========================================================================
