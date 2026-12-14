@@ -1680,6 +1680,19 @@ body.webos-cursor-active .osd-btn.focused .osd-icon {
     pointer-events: all;
 }
 
+/* webOS video-plane compositor can briefly paint the backdrop black during
+   opacity fade-out. Hide the whole surface synchronously instead. */
+html[data-platform="webos"] #osdPlaybackInfoOverlay {
+    transition: none;
+}
+
+html[data-platform="webos"] #osdPlaybackInfoOverlay:not(.visible) {
+    display: none;
+    visibility: hidden;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
 .playback-info-header {
     display: flex;
     justify-content: space-between;
