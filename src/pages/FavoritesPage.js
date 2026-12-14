@@ -60,8 +60,21 @@ class FavoritesPage extends Page {
             const userId = typeof api.userId === 'function' ? api.userId() : api._userId;
             if (!userId) throw new Error('User not authenticated');
 
-            // Parallel fetch of all favorite types, including music and live tv, plus user library views
-            const [movies, shows, seasons, episodes, channels, people, artists, albums, songs, books, viewsResponse] =
+            // Parallel fetch of all favorite types, including collections, music, and live tv, plus user library views
+            const [
+                movies,
+                shows,
+                seasons,
+                episodes,
+                collections,
+                channels,
+                people,
+                artists,
+                albums,
+                songs,
+                books,
+                viewsResponse
+            ] =
                 await Promise.all([
                     api.getItems({
                         Filters: 'IsFavorite',
@@ -94,6 +107,16 @@ class FavoritesPage extends Page {
                         SortOrder: 'Descending',
                         Limit: 50,
                         Fields: 'ParentTitle,Overview,RunTimeTicks,IndexNumber,ParentIndexNumber'
+                    }),
+                    // --- Collections (BoxSet) ---
+                    // Fetch favorited BoxSets sorted alphabetically for the Collections row
+                    api.getItems({
+                        Filters: 'IsFavorite',
+                        IncludeItemTypes: 'BoxSet',
+                        SortBy: 'SortName',
+                        SortOrder: 'Ascending',
+                        Limit: 50,
+                        Fields: 'DateCreated,ProductionYear,ChildCount'
                     }),
                     api.getItems({
                         Filters: 'IsFavorite',
@@ -206,6 +229,16 @@ class FavoritesPage extends Page {
                     items: episodes.Items,
                     type: 'episode'
                 });
+            // --- Collections (BoxSet) section ---
+            // Positioned below the Episodes row and above the People row
+            if (collections && collections.TotalRecordCount > 0) {
+                sectionsData.push({
+                    id: 'fav-collection',
+                    title: i18n.t('Collections'),
+                    items: collections.Items,
+                    type: 'poster'
+                });
+            }
             // --- Books / Games section --- (Games ingested via JellyEmu are typed as Book items with Tags; positioned under episodes)
             if (books && books.TotalRecordCount > 0) {
                 const hasGames = books.Items.some((item) => CardRenderer.isGame(item));
@@ -397,6 +430,9 @@ class FavoritesPage extends Page {
                     targetPath = `/library/${map['tvshows'] || 'all'}?includeItemTypes=Season`;
                 } else if (sectionId === 'fav-episode') {
                     targetPath = `/library/${map['tvshows'] || 'all'}?includeItemTypes=Episode`;
+                } else if (sectionId === 'fav-collection') {
+                    // Route to the user's BoxSets library if present, otherwise fall back to all libraries
+                    targetPath = `/library/${map['boxsets'] || 'all'}?includeItemTypes=BoxSet`;
                 } else if (sectionId === 'fav-channel') {
                     targetPath = `/library/all?includeItemTypes=TvChannel`;
                 } else if (sectionId === 'fav-person') {
