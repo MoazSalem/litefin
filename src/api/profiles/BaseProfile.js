@@ -94,6 +94,42 @@ export class BaseProfile {
     }
 
     /**
+     * The version to play when the user hasn't picked one.
+     *
+     * The server's first version wins, unless its video is larger than the
+     * device can decode (caps.maxVideoWidth x caps.maxVideoHeight, e.g. a 4K
+     * version first on a 1080p panel). Then the first version known to fit is
+     * preferred, so it plays as it is instead of being transcoded down. A
+     * version with no known video size is never judged too large.
+     * @param {Array} mediaSources - The item's MediaSources, in the server's order
+     * @param {Object} [caps] - Result of getDeviceCapabilities()
+     * @returns {Object|null} A MediaSource, or null when there are none
+     */
+    static preferredMediaSource(mediaSources, caps) {
+        if (!Array.isArray(mediaSources) || mediaSources.length === 0) return null;
+        const first = mediaSources[0];
+        const maxWidth = caps && caps.maxVideoWidth;
+        const maxHeight = caps && caps.maxVideoHeight;
+        if (!maxWidth || !maxHeight || mediaSources.length < 2) return first;
+
+        const size = (source) => {
+            const video = (source.MediaStreams || []).find((s) => s.Type === 'Video');
+            return video && video.Width > 0 && video.Height > 0 ? { width: video.Width, height: video.Height } : null;
+        };
+        const tooLarge = (source) => {
+            const s = size(source);
+            return Boolean(s && (s.width > maxWidth || s.height > maxHeight));
+        };
+        if (!tooLarge(first)) return first;
+        return (
+            mediaSources.find((source) => {
+                const s = size(source);
+                return s && s.width <= maxWidth && s.height <= maxHeight;
+            }) || first
+        );
+    }
+
+    /**
      * Strip Matroska ('mkv' / 'matroska') from both DirectPlayProfiles and
      * DirectStreamProfiles on a Jellyfin DeviceProfile.
      *

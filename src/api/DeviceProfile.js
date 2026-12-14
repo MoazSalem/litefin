@@ -11,6 +11,7 @@
  */
 
 import { platformInfo } from '../utils/PlatformInfo.js';
+import { BaseProfile } from './profiles/BaseProfile.js';
 import * as TizenProfile from './profiles/TizenProfile.js';
 import * as WebOSProfile from './profiles/WebOSProfile.js';
 import * as AndroidProfile from './profiles/AndroidProfile.js';
@@ -93,6 +94,22 @@ export function getAutoProfile() {
 }
 
 /**
+ * The version to play when the user hasn't picked one: the server's first,
+ * unless it is larger than this device can decode (see BaseProfile.preferredMediaSource).
+ * @param {Array} mediaSources - The item's MediaSources, in the server's order
+ * @returns {Object|null} A MediaSource, or null when there are none
+ */
+export function getPreferredMediaSource(mediaSources) {
+    let caps = null;
+    try {
+        caps = getDeviceCapabilities();
+    } catch (e) {
+        caps = null;
+    }
+    return BaseProfile.preferredMediaSource(mediaSources, caps);
+}
+
+/**
  * Legacy alias — wraps buildJellyfinProfile for old callers.
  * @param {Object} [options] - Ignored (capabilities are auto-detected now)
  * @returns {Object} Jellyfin DeviceProfile
@@ -104,6 +121,7 @@ export function getDeviceProfile(options = {}) {
 export default {
     detectTizenVersion,
     getDeviceCapabilities,
+    getPreferredMediaSource,
     clearCapabilitiesCache,
     buildJellyfinProfile,
     getDeviceId,

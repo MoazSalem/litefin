@@ -101,3 +101,14 @@ test('Tizen: the size limit is a single profile next to the codec profiles', () 
     assert.strictEqual(kept.length, 1);
     assert.ok(profile.CodecProfiles.length > kept.length, 'other codec profiles are not size limits');
 });
+
+test('Tizen auto: a 1080p model prefers the 1080p version over a 4K one listed first', () => {
+    buildProfile({ model: 'TQ32LS03CBUXXC' });
+    const caps = TizenProfile.getDeviceCapabilities();
+    const video = (width, height) => [{ Type: 'Video', Width: width, Height: height }];
+    const sources = [
+        { Id: '4k', MediaStreams: video(3840, 2160) },
+        { Id: '1080p', MediaStreams: video(1920, 1080) }
+    ];
+    assert.strictEqual(BaseProfile.preferredMediaSource(sources, caps).Id, '1080p');
+});
