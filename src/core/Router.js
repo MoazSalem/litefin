@@ -37,6 +37,10 @@ const KEEP_ALIVE_DESTINATIONS = [
 // Upper bound of hidden pages (e.g. Home behind Library behind Details)
 const MAX_KEPT_PAGES = 2;
 
+// Upper bound of detached captured states (pages whose history entry was
+// removed by a replace navigation before their state was captured)
+const MAX_DETACHED_STATES = 20;
+
 class Router {
     constructor() {
         // Registered routes: pattern -> handler
@@ -63,6 +67,12 @@ class Router {
         // Pages kept alive (hidden) behind sub-pages: [{ path, page }], oldest first.
         // Back to such a path shows the same page again instead of rebuilding it.
         this._keptPages = [];
+
+        // Captured states whose history entry was popped by a replace
+        // navigation before capture ran (e.g. TV Details -> Player, which
+        // replaces the Details entry). Keyed by the leaving page's path and
+        // consumed by a later replace+isBack return to that exact path.
+        this._detachedStates = new Map();
     }
 
     /**
@@ -226,6 +236,25 @@ class Router {
         if (replace) {
             // Remove the current entry from internal history so the next one replaces it
             this._history.pop();
+            if (isBack) {
+                // Returning to a page whose entry survived the pop (push entry
+                // case) or whose captured state was detached by an earlier
+                // replace (TV player case): hand it to the incoming page via
+                // _pendingRestoreState, mirroring back()/history-jump above.
+                const topEntry = this._history[this._history.length - 1];
+                if (topEntry && topEntry.path === path) {
+                    this._pendingRestoreState = topEntry.state;
+                } else if (this._detachedStates.has(path)) {
+                    this._pendingRestoreState = this._detachedStates.get(path);
+                    this._detachedStates.delete(path);
+                } else {
+                    // No matching entry/detached state (e.g. exit to a different
+                    // item's details): clear any stale pending state instead of
+                    // leaking it onto the incoming page (back()/history-jump
+                    // assign unconditionally for the same reason).
+                    this._pendingRestoreState = null;
+                }
+            }
             // Replace current hash without adding to browser history
             window.location.replace(`#${path}`);
         } else {
@@ -339,6 +368,7 @@ class Router {
      */
     reset(path) {
         this.dropKeptPages();
+        this._detachedStates.clear();
         if (this.getCurrentPath() === path) {
             this._history = [{ path: path, state: null }];
             return;
@@ -431,10 +461,28 @@ class Router {
                 if (this._currentPage && !wasBack && !this._isBackNavigation) {
                     const capturedState = navigationState.captureState(this._currentPage);
 
-                    // Update the current history entry with captured state
-                    const currentEntry = this._history[this._history.length - 1];
-                    if (currentEntry && typeof currentEntry === 'object') {
-                        currentEntry.state = capturedState;
+                    // Store captured state on the LEAVING page's own history
+                    // entry. On push navigation that is the top entry; on
+                    // replace navigation (e.g. TV Details -> Player) the entry
+                    // was already popped, so writing to the new top would
+                    // overwrite an unrelated page's state (and lose the
+                    // leaving page's state entirely). Detach it instead,
+                    // keyed by leaving path, for a later replace+isBack return.
+                    const leavingPath = state.get('router:currentPath');
+                    let targetEntry = null;
+                    for (let i = this._history.length - 1; i >= 0; i--) {
+                        if (this._history[i]?.path === leavingPath) {
+                            targetEntry = this._history[i];
+                            break;
+                        }
+                    }
+                    if (targetEntry && typeof targetEntry === 'object') {
+                        targetEntry.state = capturedState;
+                    } else if (leavingPath) {
+                        this._detachedStates.set(leavingPath, capturedState);
+                        while (this._detachedStates.size > MAX_DETACHED_STATES) {
+                            this._detachedStates.delete(this._detachedStates.keys().next().value);
+                        }
                     }
                 }
 
@@ -606,6 +654,11 @@ class Router {
             this._pendingRestoreState = null;
         }
 
+        // Detached states belong to the same per-path state being purged
+        for (const detachedPath of this._detachedStates.keys()) {
+            if (detachedPath.startsWith(pathPrefix)) this._detachedStates.delete(detachedPath);
+        }
+
         log.info(`Cleared navigation history state for routes matching prefix: "${pathPrefix}"`);
     }
 
@@ -629,6 +682,7 @@ class Router {
         if (this._keptPages.length) {
             this.dropKeptPages();
         }
+        this._detachedStates.clear();
 
         // Normalize string paths into standard history entry objects
         this._history = entries.map((entry) => {
