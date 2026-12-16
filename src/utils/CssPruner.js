@@ -244,7 +244,15 @@ class CssPruner {
         } catch (_) {
             return; // cross-origin
         }
-        if (rules) this._pruneList(sheet, rules, document.documentElement);
+        if (!rules) return;
+        // Chromium 85 crashes (STATUS_ACCESS_VIOLATION) if deleteRule() is called on
+        // a stylesheet containing a @property (CSSPropertyRule) rule.
+        if (typeof CSSPropertyRule === 'function') {
+            for (let i = 0; i < rules.length; i++) {
+                if (rules[i] instanceof CSSPropertyRule) return;
+            }
+        }
+        this._pruneList(sheet, rules, document.documentElement);
     }
 
     _pruneList(parent, rules, root) {
