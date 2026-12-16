@@ -59,7 +59,7 @@ const version = versionMatch ? versionMatch[1] : '0.0.0';
 // Read appId from appinfo.json so we can predict the IPK filename that
 // ares-package generates and rename it to match our naming convention.
 const appinfoContent = JSON.parse(readFileSync('./appinfo.json', 'utf8'));
-const appId = appinfoContent.id; // e.g. org.litefin.app
+const appId = appinfoContent.id; // e.g. org.litefin.phase4
 
 console.log(`Package Version: ${version}`);
 
@@ -382,7 +382,26 @@ async function createIpk(buildDir, outputDir, finalName, includeServices = true)
 
         // Only pass the services directory to ares-package when this build
         // variant actually ships the background service.
-        const servicesArg = includeServices && existsSync('services') ? '"services"' : '';
+        let servicesArg = includeServices && existsSync('services') ? '"services"' : '';
+        // Explicit Phase4 webOS build only; upstream/Tizen builds are unchanged.
+        const phase4Service = process.env.LITEFIN_PHASE4_SERVICE;
+        if (phase4Service) {
+            if (!includeServices || !existsSync(path.join(phase4Service, 'starfish-probe'))) {
+                throw new Error('Phase4 ARM native service missing');
+            }
+            const manifestPath = path.join(stagingDir, 'appinfo.json');
+            const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+            if (manifest.id !== 'org.litefin.phase4') {
+                throw new Error('Starfish review package must use the separate org.litefin.phase4 identity');
+            }
+            const indexPath = path.join(stagingDir, 'index.html');
+            const html = readFileSync(indexPath, 'utf8');
+            if (!html.includes('</head>')) throw new Error('Missing HTML head');
+            writeFileSync(indexPath, html.replace('</head>', '<meta name="litefin-starfish" content="enabled"></head>'));
+            manifest.transparent = true;
+            writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+            servicesArg += ` "${phase4Service}"`;
+        }
         const { stdout, stderr } = await execAsync(
             `npx ares-package --no-minify "${stagingDir}" ${servicesArg} -o "${ipkOutDir}"`
         );

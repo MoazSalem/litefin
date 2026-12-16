@@ -38,7 +38,7 @@ export default class SubtitleQuickSettings extends BaseMenu {
         if (!this.$el) {
             this.$el = document.createElement('div');
             this.$el.className = 'track-menu-overlay subtitle-settings-overlay';
-            document.body.appendChild(this.$el);
+            this.mountMenuOverlay();
 
             this.$el.addEventListener('click', (e) => {
                 if (e.target === this.$el) {
@@ -622,7 +622,9 @@ export default class SubtitleQuickSettings extends BaseMenu {
         ];
 
         // Filter out invisible items
-        this.items = this.items.filter(item => item.visible !== false);
+        this.items = this.items.filter(item => item.visible !== false &&
+            // Native USB subtitles are rendered as literal UTF-8, not authored HTML.
+            !(this.player.localPlayback && item.id === 'overrideColors'));
     }
 
     _renderItem(item, index) {

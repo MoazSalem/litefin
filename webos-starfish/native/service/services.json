@@ -1,0 +1,50 @@
+{
+  "id": "org.litefin.phase4.starfish",
+  "description": "Litefin integrated Starfish playback service",
+  "engine": "native",
+  "executable": "starfish-probe",
+  "services": [
+    {
+      "name": "org.litefin.phase4.starfish",
+      "description": "Litefin integrated Starfish playback service",
+      "commands": [
+        {
+          "name": "ping",
+          "public": false
+        },
+        {
+          "name": "loadTest",
+          "public": false
+        },
+        {
+          "name": "status",
+          "public": false
+        },
+        {
+          "name": "pause",
+          "public": false
+        },
+        {
+          "name": "resume",
+          "public": false
+        },
+        {
+          "name": "stop",
+          "public": false
+        },
+        {
+          "name": "seekTo",
+          "public": false
+        },
+        {
+          "name": "usbBrowse",
+          "public": false
+        },
+        {
+          "name": "audioTo",
+          "public": false
+        }
+      ]
+    }
+  ]
+}

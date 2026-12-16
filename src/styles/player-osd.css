@@ -1684,6 +1684,42 @@ body.webos-cursor-active .osd-btn.focused .osd-icon {
    opacity fade-out. Hide the whole surface synchronously instead. */
 html[data-platform="webos"] #osdPlaybackInfoOverlay {
     transition: none;
+    max-height: 680px;
+    max-height: calc(100vh - 100px);
+    overflow: hidden;
+}
+html[data-platform="webos"] #osdPlaybackInfoOverlay .playback-info-header {
+    flex: 0 0 auto;
+}
+html[data-platform="webos"] #osdPlaybackInfoOverlay .playback-info-content {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 8px;
+}
+html[data-platform="webos"] #osdPlaybackInfoOverlay .pi-row {
+    min-height: 20px;
+    line-height: 1.25;
+}
+html[data-platform="webos"] #osdPlaybackInfoOverlay .pi-value {
+    line-height: 1.25;
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+html[data-platform="webos"] #osdPlaybackInfoOverlay .playback-info-scroll {
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+    margin-inline-end: 8px;
+    font-size: 14px;
+    opacity: .8;
+}
+html[data-platform="webos"] #osdPlaybackInfoOverlay .playback-info-content::-webkit-scrollbar {
+    width: 5px;
+}
+html[data-platform="webos"] #osdPlaybackInfoOverlay .playback-info-content::-webkit-scrollbar-thumb {
+    background: var(--osd-accent-color, var(--jf-accent));
+    border-radius: 4px;
 }
 
 html[data-platform="webos"] #osdPlaybackInfoOverlay:not(.visible) {
@@ -2989,3 +3025,6 @@ html[data-litefin-touch] .resume-profiles-panel h1 {
     margin-bottom: 24px !important;
 }
 
+
+/* Local USB: keep all supported original OSD controls visible. */
+.phase4-usb-player .osd-btn:not([data-action="exit"]):not([data-action="togglePlay"]):not([data-action="rewind"]):not([data-action="fastForward"]):not([data-action="audio"]):not([data-action="subtitles"]):not([data-action="settings"]) { display:none!important; }

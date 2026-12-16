@@ -1143,6 +1143,13 @@ export default class OSDController extends Component {
             lyricsBtn?.remove();
         }
 
+        if(this._config.localPlayback){
+            // Only advertise implemented local controls; no fake server actions.
+            const supported=new Set(['back','exit','togglePlay','rewind','fastForward','audio','subtitles','settings','playbackInfo']);
+            for(const btn of this._osdEl.querySelectorAll('button[data-action]')){
+                if(!supported.has(btn.dataset.action)){btn.classList.add('hidden');btn.setAttribute('tabindex','-1');}
+            }
+        }
         // Initial setup for SyncPlay button visibility
         import('../../plugins/PluginManager.js').then(({ pluginManager }) => {
             if (!pluginManager.isEnabled('syncplay')) {
@@ -1208,7 +1215,7 @@ export default class OSDController extends Component {
             }
         }
 
-        if (PlayerSettings.get('osdCombineSkipButtons') === true) {
+        if (!this._config.localPlayback && PlayerSettings.get('osdCombineSkipButtons') === true) {
             const rewindBtn = this._osdEl.querySelector('[data-action="rewind"]');
             const fastForwardBtn = this._osdEl.querySelector('[data-action="fastForward"]');
             if (rewindBtn) {
@@ -1877,8 +1884,8 @@ export default class OSDController extends Component {
         // Synchronize skip button icons with user duration preferences
         this._updateSkipButtonIcons();
 
-        const hasPrev = playQueue.hasPrevious();
-        const hasNext = playQueue.hasNext();
+        const hasPrev = !this._config.localPlayback && playQueue.hasPrevious();
+        const hasNext = !this._config.localPlayback && playQueue.hasNext();
 
         const prevBtn = this._osdEl.querySelector('[data-action="previousTrack"]');
         if (prevBtn) {
@@ -1904,7 +1911,7 @@ export default class OSDController extends Component {
 
         const queueBtn = this._osdEl.querySelector('#osdQueueBtn');
         if (queueBtn) {
-            const queueLength = playQueue.getQueue ? playQueue.getQueue().length : 0;
+            const queueLength = !this._config.localPlayback && playQueue.getQueue ? playQueue.getQueue().length : 0;
             if (queueLength <= 1) {
                 queueBtn.classList.add('hidden');
                 queueBtn.setAttribute('tabindex', '-1');
@@ -3699,7 +3706,7 @@ export default class OSDController extends Component {
             return;
         }
 
-        if (PlayerSettings.get('osdCombineSkipButtons') === true) {
+        if (!this._config.localPlayback && PlayerSettings.get('osdCombineSkipButtons') === true) {
             if (action === 'fastForward') {
                 this._forwardClicks = (this._forwardClicks || 0) + 1;
                 if (this._forwardTimeout) clearTimeout(this._forwardTimeout);
@@ -3738,6 +3745,7 @@ export default class OSDController extends Component {
     }
 
     _executeActionDirect(action) {
+        if (this._config.localPlayback && !['back','exit','togglePlay','rewind','fastForward','audio','subtitles','settings','playbackInfo'].includes(action)) return;
 
         if (action !== 'fastForward' && action !== 'rewind') {
             log.info('Execute Action:', action);

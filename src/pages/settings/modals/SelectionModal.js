@@ -129,7 +129,10 @@ export class SelectionModal {
                         <button class="modal-option-btn ${String(opt.value) === String(currentValue) ? 'selected' : ''}" 
                                 data-value="${escapeHtml(String(opt.value))}"
                                 tabindex="0">
-                            <span class="modal-option-label">${escapeHtml(i18n.ensureBiDi(opt.label))}</span>
+                            <span class="modal-option-label${opt.description ? ' phase4-mode-label' : ''}">
+                                ${escapeHtml(i18n.ensureBiDi(opt.label))}
+                                ${opt.description ? `<span class="phase4-mode-description">${escapeHtml(i18n.ensureBiDi(opt.description))}</span>` : ''}
+                            </span>
                             ${badge}
                             ${starBtnHtml}
                         </button>

@@ -69,6 +69,7 @@ export function getSettingsDropdownMap() {
         // Video Player & Playback Pipeline Controls
         'max-resolution-select': { key: 'maxResolution', type: 'player' },
         'player-backend-select': { key: 'playerBackend', type: 'player' },
+        'starfish-launch-mode-select': { key: 'starfishLaunchMode', type: 'player' },
         'max-bitrate-select': { key: 'maxBitrateInternet', type: 'player' },
         'trailer-playback-select': { key: 'trailerPlaybackMode', type: 'player' },
         'audio-lang-select': { key: 'pref:audioLang', type: 'local' },

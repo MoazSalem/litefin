@@ -15,9 +15,12 @@
 import { HtmlVideoPlayer } from './HtmlVideoPlayer.js';
 import { TizenAVPlayer } from './TizenAVPlayer.js';
 import { WebOSPlayer } from './WebOSPlayer.js';
+import { StarfishPlayer } from './StarfishPlayer.js';
+import { integratedRequest, starfishAudioKind } from '../../webos/StarfishRouting.js';
 import { MoviVideoPlayer } from './MoviVideoPlayer.js';
 import { ExoVideoPlayer } from './ExoVideoPlayer.js';
 import { platformInfo } from '../../utils/PlatformInfo.js';
+import { hasIntegratedStarfish } from '../../webos/StarfishAvailability.js';
 import { MediaHelper } from './MediaHelper.js';
 import { shouldAutoRemuxDolbyVision, isRawPlayback } from './DolbyVisionRemuxPolicy.js';
 import { buildJellyfinProfile, getPreferredMediaSource } from '../../api/DeviceProfile.js';
@@ -505,7 +508,7 @@ export class JellyfinPlayer extends EventEmitter {
         if (backendSetting === 'webos') {
             log.info('Using WebOS backend (forced by setting)');
             this._backendType = 'webos';
-            this._backend = new WebOSPlayer(sharedOptions);
+            this._backend = platformInfo.isWebOS && hasIntegratedStarfish() ? new StarfishPlayer(sharedOptions) : new WebOSPlayer(sharedOptions);
             return;
         }
 
@@ -542,7 +545,7 @@ export class JellyfinPlayer extends EventEmitter {
         if (platformInfo.isWebOS) {
             log.info('WebOS platform detected — using WebOS backend');
             this._backendType = 'webos';
-            this._backend = new WebOSPlayer(sharedOptions);
+            this._backend = platformInfo.isWebOS && hasIntegratedStarfish() ? new StarfishPlayer(sharedOptions) : new WebOSPlayer(sharedOptions);
             return;
         }
 
@@ -611,8 +614,10 @@ export class JellyfinPlayer extends EventEmitter {
      * Possible values: 'tizen', 'webos', 'html5'
      * @returns {string}
      */
+    getNativeStatus() { return this._backend?.nativeActive ? this._backend.nativeSession?.getStatus() || {} : {}; }
+
     get backendType() {
-        return this._backendType;
+        return this._backend?.nativeActive ? 'starfish' : this._backendType;
     }
 
     /**
@@ -1326,6 +1331,7 @@ export class JellyfinPlayer extends EventEmitter {
             const isAutoTranscodeEnabled = PlayerSettings.get('autoTranscodeOnError') !== false;
             const canEscalate =
                 isAutoTranscodeEnabled &&
+                !event.data?.starfish && !this._backend?.nativeActive &&
                 !this._isRestarting &&
                 !this._directPlayEscalated &&
                 this._currentPlayOptions &&
@@ -2083,6 +2089,24 @@ export class JellyfinPlayer extends EventEmitter {
                 log.info('[PlaybackMode] Enforcing Transcode label due to strict transcode mode.');
             }
 
+            // Phase4: isolated native service; ordinary webOS playback remains unchanged.
+            let phase4Request = null;
+            if (platformInfo.isWebOS && this._backend instanceof StarfishPlayer) {
+                phase4Request = integratedRequest({ mode: PlayerSettings.get('starfishLaunchMode'),
+                    item: options.item, source: mediaSource, options: {...options, playbackMode: this._userPlaybackMode || options.playbackMode},
+                    api, manualBitrate: this._manualBitrate, forceTranscode: PlayerSettings.get('forceTranscode') || this._playbackMode === 'transcode',
+                    subtitleBurnIn: PlayerSettings.get('subtitleBurnIn'),
+                    headers: url => customHeaders.getHeadersForUrl(url, this.serverUrl) });
+                this._backend.configureNative(phase4Request);
+                if (phase4Request) {
+                    playMethod = 'DirectPlay';
+                    this._playbackMode = 'auto';
+                    mediaSource.SupportsDirectPlay = true;
+                    mediaSource.SupportsDirectStream = false;
+                    delete mediaSource.TranscodingUrl;
+                    if (phase4Request.audioStreamIndex !== undefined) options.audioStreamIndex = phase4Request.audioStreamIndex;
+                }
+            }
             log.info(`[PlaybackMode] Calculated PlayMethod: ${playMethod}`);
 
             // Store the resolved play method so track-switching logic can
@@ -2389,7 +2413,7 @@ export class JellyfinPlayer extends EventEmitter {
             //log.debug('Stream Info built:', streamInfo);
 
             // Save transcoding offset
-            this._transcodingOffsetTicks = streamInfo.transcodingOffsetTicks || 0;
+            this._transcodingOffsetTicks = phase4Request ? 0 : streamInfo.transcodingOffsetTicks || 0;
             if (this._transcodingOffsetTicks > 0) {
                 log.info('Transcoding offset:', this._transcodingOffsetTicks);
             }
@@ -2431,7 +2455,7 @@ export class JellyfinPlayer extends EventEmitter {
                 headers: streamHeaders,
                 item: this._currentItem,
                 mediaSource,
-                startPositionTicks: streamInfo.playerStartPositionTicks, // Use adjusted start position
+                startPositionTicks: phase4Request ? effectiveStartPositionTicks : streamInfo.playerStartPositionTicks, // Use adjusted start position
                 audioStreamIndex: this._currentAudioStreamIndex,
                 audioTrackListIndex: this._getBackendAudioTrackListIndex(this._currentAudioStreamIndex, mediaSource),
                 subtitleStreamIndex: this._currentSubtitleStreamIndex,
@@ -2749,6 +2773,7 @@ export class JellyfinPlayer extends EventEmitter {
             const isAutoTranscodeEnabled = PlayerSettings.get('autoTranscodeOnError') !== false;
             const canEscalate =
                 isAutoTranscodeEnabled &&
+                !error?.starfish && !this._backend?.nativeActive &&
                 backendLoadFailed &&
                 !error?.isNetworkError &&
                 !this._isRestarting &&
@@ -3003,7 +3028,7 @@ export class JellyfinPlayer extends EventEmitter {
                     this._pendingPlayAfterSeek = false;
                     this.unpause();
                 }
-            }, 5000);
+            }, this.backendType==='starfish'?35000:5000);
         }
 
         // INSTANT SUBTITLE WIPE:
@@ -3113,6 +3138,29 @@ export class JellyfinPlayer extends EventEmitter {
         if (this._currentAudioStreamIndex !== index) {
             log.info(`[Prewarm] Invalidating prewarm cache due to audio stream change (${this._currentAudioStreamIndex} -> ${index})`);
             prewarmManager.invalidateCache();
+        }
+
+        // Starfish selects and decodes audio from the original container itself.
+        // Do not negotiate a different Jellyfin stream or switch to the LG backend.
+        if (this._backend?.nativeActive && this._backend instanceof StarfishPlayer) {
+            if (this._audioRestartInProgress) return;
+            const backend=this._backend;
+            const source=this._currentItem?.MediaSources?.find(m => m.Id === this._currentMediaSource?.Id) || this._currentItem?.MediaSources?.[0];
+            this._audioRestartInProgress=true;
+            try {
+                const ok=await backend.switchNativeAudio(source,index);
+                if (ok && this._backend===backend && backend.nativeActive) {
+                    this._currentAudioStreamIndex=index;
+                    if(this._currentPlayOptions)this._currentPlayOptions.audioStreamIndex=index;
+                    if(this._lastPlayOptions)this._lastPlayOptions.audioStreamIndex=index;
+                    this.emit(PlayerEvent.MEDIA_STREAMS_CHANGE,{audioStreamIndex:index});
+                } else if(this._backend===backend && backend.nativeActive && backend.nativeSession.active?.started) {
+                    // Keep the existing track if the requested one is unsupported.
+                    this.emit(PlayerEvent.MEDIA_STREAMS_CHANGE,{audioStreamIndex:this._currentAudioStreamIndex});
+                    log.warn('[Starfish] Audio track switch rejected; current track retained.');
+                }
+            } finally {this._audioRestartInProgress=false;}
+            return;
         }
 
         this._currentAudioStreamIndex = index;
@@ -3906,6 +3954,7 @@ export class JellyfinPlayer extends EventEmitter {
      * @param {string} mode - 'auto', 'zoom', 'stretch'
      */
     setAspectRatio(mode) {
+        if (this._backend?.nativeActive && mode !== 'auto') return;
         this._currentAspectRatio = mode;
         this._backend?.setAspectRatio(mode);
     }
@@ -3979,6 +4028,7 @@ export class JellyfinPlayer extends EventEmitter {
      * @param {number} speed - Playback speed (0.5 to 4.0)
      */
     setPlaybackSpeed(speed) {
+        if (this._backend?.nativeActive && speed !== 1) return;
         this._playbackSpeed = speed;
         this._backend?.setSpeed(speed);
         this.emit('speedchange', { speed });
@@ -4228,6 +4278,7 @@ export class JellyfinPlayer extends EventEmitter {
      *                    selecting it would require a transcode restart
      */
     isAudioTrackNativelyPlayable(track) {
+        if(this._backend?.nativeActive && this._backend instanceof StarfishPlayer) return !!starfishAudioKind(track);
         return isAudioTrackNativelyPlayable(track, this._currentMediaSource, this._backendType);
     }
 

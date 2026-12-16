@@ -31,6 +31,10 @@ export default class PlaybackInfo extends BaseMenu {
             }
 
             this.$el.classList.add('visible');
+            if (platformInfo.isWebOS) {
+                const content = this.$el.querySelector('#playbackInfoContent');
+                if (content) content.scrollTop = 0;
+            }
             
             // Force update to ensure fresh data
             this.update();
@@ -54,6 +58,7 @@ export default class PlaybackInfo extends BaseMenu {
             <div id="osdPlaybackInfoOverlay" class="playback-info-overlay">
                 <div class="playback-info-header">
                     <span class="playback-info-title">${i18n.t('LabelPlaybackInfo')}</span>
+                    ${platformInfo.isWebOS ? '<span class="playback-info-scroll" hidden>↑ ↓</span>' : ''}
                     <button class="playback-info-close" data-action="closePlaybackInfo" tabindex="0">${closeIcon}</button>
                 </div>
                 <div class="playback-info-content" id="playbackInfoContent">
@@ -85,6 +90,7 @@ export default class PlaybackInfo extends BaseMenu {
         if (this.player) {
             this.player.on('playbackstart', this._onPlayerUpdate);
             this.player.on('mediastreamschange', this._onPlayerUpdate);
+            this.player.on('timeupdate', this._onNativeTimeUpdate = () => {if(this.isVisible&&this.player.backendType==='starfish'&&Date.now()-(this._lastNativeUpdate||0)>1000){this._lastNativeUpdate=Date.now();this.update();}});
         }
     }
 
@@ -92,6 +98,7 @@ export default class PlaybackInfo extends BaseMenu {
         if (this.player && this._onPlayerUpdate) {
             this.player.off('playbackstart', this._onPlayerUpdate);
             this.player.off('mediastreamschange', this._onPlayerUpdate);
+            this.player.off('timeupdate', this._onNativeTimeUpdate);
         }
         if (this.$el && this.$el.parentNode) {
             this.$el.parentNode.removeChild(this.$el);
@@ -104,6 +111,81 @@ export default class PlaybackInfo extends BaseMenu {
         const contentEl = this.$el.querySelector('#playbackInfoContent');
         if (!contentEl) return;
 
+        const previousScroll = contentEl.scrollTop;
+        const nativeFields=()=>{
+            const v=this.player.getNativeStatus?.()||{},f=v.format;
+            if(!f)return [['Starfish',i18n.t('StarfishWaitingMetadata')]];
+            const codec=x=>String(x||'none').replace(/[^a-zA-Z0-9 +_.-]/g,'').toUpperCase();
+            const converted=f.audioTranscoded===true;
+            const audio=f.audio==='none'?i18n.t('None'):Number(v.audioPacketsAccepted)>Number(v.formatAudioBase||0)
+                ? (converted?codec(f.sourceAudio)+' → '+codec(f.audio):codec(f.audio)+' (copy)')
+                : i18n.t('StarfishWaitingAudio');
+            const bitrate=Number(f.audioOutputBitrate)>0?' @ '+Math.round(f.audioOutputBitrate/1000)+' kbps':'';
+            return [
+                [i18n.t('StarfishAudioTV'),audio+(Number(v.audioPacketsAccepted)>Number(v.formatAudioBase||0)?bitrate:'')],
+                [i18n.t('StarfishAudioChannels'),Number(f.sourceAudioChannels)+' → '+Number(f.audioChannels)],
+                [i18n.t('StarfishAudioRate'),Number(f.audioRate)+' Hz'],
+                [i18n.t('LabelVideoInfo'),codec(f.video)+' '+Number(f.width)+'×'+Number(f.height)],
+                [i18n.t('StarfishDvConfigured'),Number(f.sourceDvProfile)>0?'P'+Number(f.sourceDvProfile)+' → P'+Number(f.outputDvProfile):'—'],
+                [i18n.t('StarfishSeekCounters'),(Number(v.nativeSeekTotal??v.nativeSeekCount)||0)+' / '+(Number(v.restartSeekTotal??v.restartSeekCount)||0)],
+                ...(!this.player.localPlayback?[[i18n.t('StarfishNetworkReader'),f.httpReadAhead===true?'Phase3D HTTP / Range':'FFmpeg HTTP']]:[]),
+                [i18n.t('StarfishQueue'),((Number(v.queuedVideoMs)||0)/1000).toFixed(2)+' / '+((Number(v.queuedAudioMs)||0)/1000).toFixed(2)+' s'],
+                [i18n.t('StarfishQueueMemory'),((Number(v.queuedBytes)||0)/1048576).toFixed(1)+' / '+((Number(v.peakQueueBytes)||0)/1048576).toFixed(1)+' MiB'],
+                [i18n.t('StarfishRebuffers'),Number(v.rebuffers)||0],
+                [i18n.t('LabelDroppedFrames'),Number(v.droppedReported)||0]
+            ];
+        };
+        if (this.player.localPlayback) {
+            const v = this.player.getNativeStatus();
+            const f = v.format || {};
+            const section = (title, fields) => {
+                const el = document.createElement('div');
+                el.className = 'pi-section';
+                if (title) {
+                    const heading = document.createElement('div');
+                    heading.className = 'pi-section-title';
+                    heading.textContent = title;
+                    el.appendChild(heading);
+                }
+                for (const [label, value] of fields) {
+                    const row = document.createElement('div');
+                    row.className = 'pi-row';
+                    const l = document.createElement('span');
+                    l.className = 'pi-label';
+                    l.textContent = label;
+                    const r = document.createElement('span');
+                    r.className = 'pi-value';
+                    r.textContent = String(value);
+                    row.append(l, r);
+                    el.appendChild(row);
+                }
+                contentEl.appendChild(el);
+            };
+            const present = (n, format) => Number(n) > 0 ? format(Number(n)) : '—';
+            contentEl.textContent = '';
+            section('', [
+                [i18n.t('LabelPlayer'), 'Starfish Integrated'],
+                [i18n.t('LabelPlayMethod'), i18n.t('DirectPlaying')],
+                [i18n.t('LabelProtocol'), 'USB / local'],
+                [i18n.t('LabelSubtitleRenderer'), this.player.getSubtitleRendererName()],
+                [i18n.t('Duration'), Math.floor(this.player.getDurationTicks() / 1e7) + ' s']
+            ]);
+            section(i18n.t('StarfishTvProcessing'), nativeFields());
+            section(i18n.t('LabelOriginalMediaInfo'), [
+                [i18n.t('LabelSize'), present(f.fileBytes, n => (n / 1048576).toFixed(1) + ' MiB')],
+                [i18n.t('LabelBitrate'), present(f.bitrate, n => (n / 1e6).toFixed(1) + ' Mbps')],
+                [i18n.t('LabelVideoCodec'), String(f.video || '—').toUpperCase()],
+                [i18n.t('LabelVideoResolution'), f.width && f.height ? f.width + '×' + f.height : '—'],
+                [i18n.t('LabelFrameRate'), f.configuredFps || '—'],
+                [i18n.t('LabelVideoRangeType'), Number(f.sourceDvProfile) > 0 ? 'Dolby Vision P' + f.sourceDvProfile :
+                    Number(f.transfer) === 16 ? 'PQ' : Number(f.transfer) === 18 ? 'HLG' : '—'],
+                [i18n.t('LabelAudioCodec'), String(f.sourceAudio || '—').toUpperCase()],
+                [i18n.t('LabelAudioChannels'), present(f.sourceAudioChannels, n => n)],
+                [i18n.t('LabelAudioSampleRate'), present(f.sourceAudioRate, n => n + ' Hz')]
+            ]);
+            this._restoreScroll(contentEl, previousScroll);
+            return;
+        }
         const mediaSource = this.player.getCurrentMediaSource();
         // The player's resolved method: MediaHelper alone reads a forced remux,
         // whose URL lists VideoCodecNotSupported, as a transcode
@@ -125,7 +207,9 @@ export default class PlaybackInfo extends BaseMenu {
          * -----------------------------------------------------------------
          */
         let playerType = i18n.t('Unknown');
-        if (this.player.backendType === 'exoplayer') {
+        if (this.player.backendType === 'starfish') {
+            playerType = 'Starfish Integrated';
+        } else if (this.player.backendType === 'exoplayer') {
             playerType = 'ExoPlayer';
         } else if (this.player.backendType === 'movi') {
             playerType = 'Movi Player';
@@ -162,7 +246,7 @@ export default class PlaybackInfo extends BaseMenu {
         let activeAudioStream = streams.find(s => s.Type?.toLowerCase() === 'audio' && s.Index === audioIndex) 
                              || streams.find(s => s.Type?.toLowerCase() === 'audio');
 
-        if (activeAudioStream && !getBitrate(activeAudioStream)) {
+        if (!platformInfo.isWebOS && activeAudioStream && !getBitrate(activeAudioStream)) {
             const streamWithBitrate = streams.find(s => s.Type?.toLowerCase() === 'audio' && getBitrate(s));
             if (streamWithBitrate) activeAudioStream = streamWithBitrate;
         }
@@ -242,6 +326,8 @@ export default class PlaybackInfo extends BaseMenu {
             { label: i18n.t('LabelCorruptedFrames'), value: corruptedFrames }
         ]);
 
+        if(this.player.backendType==='starfish')html+=createSection(i18n.t('StarfishTvProcessing'),nativeFields().map(([label,value])=>({label,value})));
+
         if (playMethod !== 'DirectPlay') {
             const transcodeStatus = MediaHelper.getTranscodeStatus(mediaSource);
             // A remux copies both streams, a direct stream the video
@@ -306,7 +392,7 @@ export default class PlaybackInfo extends BaseMenu {
             const totalBitrateVal = getBitrate(mediaSource);
             const totalBitrate = totalBitrateVal ? (totalBitrateVal / 1000000).toFixed(1) + ' Mbps' : i18n.t('None');
             
-            const vBitrateVal = getBitrate(videoStream) || totalBitrateVal;
+            const vBitrateVal = getBitrate(videoStream) || (!platformInfo.isWebOS ? totalBitrateVal : 0);
             const videoBitrate = vBitrateVal ? (vBitrateVal / 1000000).toFixed(1) + ' Mbps' : i18n.t('None');
 
             const aBitrateVal = getBitrate(activeAudioStream);
@@ -330,7 +416,24 @@ export default class PlaybackInfo extends BaseMenu {
             ]);
         }
 
-        contentEl.innerHTML = html;
+        if (contentEl.innerHTML !== html) contentEl.innerHTML = html;
+        if (platformInfo.isWebOS) this._restoreScroll(contentEl, previousScroll);
+    }
+
+    _restoreScroll(content, position) {
+        content.scrollTop = Math.min(position, Math.max(0, content.scrollHeight - content.clientHeight));
+        const hint = this.$el.querySelector('.playback-info-scroll');
+        if (hint) hint.hidden = content.scrollHeight <= content.clientHeight + 1;
+    }
+
+    _scrollInfo(direction) {
+        const content = this.$el.querySelector('#playbackInfoContent');
+        if (!content) return false;
+        const max = Math.max(0, content.scrollHeight - content.clientHeight);
+        if (max <= 1) return false;
+        const step = Math.max(80, Math.round(content.clientHeight * 0.35));
+        content.scrollTop = Math.max(0, Math.min(max, content.scrollTop + direction * step));
+        return true;
     }
 
     handleKey(key) {
@@ -365,7 +468,11 @@ export default class PlaybackInfo extends BaseMenu {
                 }
                 return true;
             }
+            case 'up':
+                if (platformInfo.isWebOS) this._scrollInfo(-1);
+                return true;
             case 'down': {
+                if (platformInfo.isWebOS && this._scrollInfo(1)) return true;
                 // Go to Play/Pause (Controls Row 1), usually index ~2
                 this.osd._currentFocusRow = 1;
                 // Find index of togglePlay

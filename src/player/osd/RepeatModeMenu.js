@@ -68,7 +68,7 @@ export default class RepeatModeMenu extends BaseMenu {
         if (!this.$el) {
             this.$el = document.createElement('div');
             this.$el.className = 'track-menu-overlay';
-            document.body.appendChild(this.$el);
+            this.mountMenuOverlay();
 
             this.$el.addEventListener('click', (e) => {
                 if (e.target === this.$el) {
@@ -77,14 +77,17 @@ export default class RepeatModeMenu extends BaseMenu {
             });
         }
 
-        const currentMode = playQueue.getRepeatMode() || 'RepeatNone';
+        const local = this.player.localPlayback;
+        const currentMode = (local ? this.player.getRepeatMode() : playQueue.getRepeatMode()) || 'RepeatNone';
 
         // Array list describing the available repeat modes and their mapped icons.
-        const modes = [
+        let modes = [
             { id: 'RepeatNone', label: i18n.t('Off'), key: 'Off' },
             { id: 'RepeatAll', label: i18n.t('RepeatAll'), key: 'RepeatAll' },
             { id: 'RepeatOne', label: i18n.t('RepeatOne'), key: 'RepeatOne' }
         ];
+
+        if (local) modes = modes.filter(mode => mode.id !== 'RepeatAll');
 
         // Locate the array index corresponding to the active repeat setting.
         let selectedIndex = modes.findIndex(m => m.id === currentMode);
@@ -174,7 +177,8 @@ export default class RepeatModeMenu extends BaseMenu {
         if (!focusedOption) return;
 
         const modeId = focusedOption.dataset.id;
-        playQueue.setRepeatMode(modeId);
+        if (this.player.localPlayback) this.player.setRepeatMode(modeId);
+        else playQueue.setRepeatMode(modeId);
 
         this.osd.closeMenu();
     }

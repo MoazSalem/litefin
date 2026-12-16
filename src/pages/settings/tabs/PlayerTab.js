@@ -9,6 +9,7 @@
 
 import { PlayerSettings } from '../../../utils/PlayerSettings.js';
 import { platformInfo } from '../../../utils/PlatformInfo.js';
+import { hasIntegratedStarfish } from '../../../webos/StarfishAvailability.js';
 import { i18n } from '../../../utils/i18n.js';
 import { logger } from '../../../utils/Logger.js';
 import { state } from '../../../core/StateManager.js';
@@ -247,6 +248,16 @@ export class PlayerTab {
                     <div class="setting-label"><span class="setting-name" data-i18n="PlayerBackend">${i18n.t('PlayerBackend')}</span><span class="setting-description" data-i18n="PlayerBackendDescription">${i18n.t('PlayerBackendDescription')}</span></div>
                     <div class="setting-control">${this._renderBackendDropdown(currentBackend)}</div>
                 </div>
+
+                ${platformInfo.isWebOS && hasIntegratedStarfish() ? `<div class="setting-item">
+                    <div class="setting-label"><span class="setting-name">${i18n.t('StarfishLaunchMode')}</span><span class="setting-description">${i18n.t('StarfishPlaybackDesc')}</span></div>
+                    <div class="setting-control">${this._drop('starfish-launch-mode-select', [
+                        {value:'native', label:i18n.t('StarfishModeNative'), description:i18n.t('StarfishModeNativeDesc')},
+                        {value:'integrated-auto', label:i18n.t('StarfishModeAuto'), description:i18n.t('StarfishModeAutoDesc')},
+                        {value:'integrated', label:i18n.t('StarfishModeAlways'), description:i18n.t('StarfishModeAlwaysDesc')}
+                    ], PlayerSettings.get('starfishLaunchMode'))}</div>
+                </div>` : ''}
+
 
                 <div class="setting-item">
                     <div class="setting-label"><span class="setting-name" data-i18n="LabelInstantPlayback">${i18n.t('LabelInstantPlayback')}</span><span class="setting-description" data-i18n="LabelInstantPlaybackDescription">${i18n.t('LabelInstantPlaybackDescription')}</span></div>
@@ -523,6 +534,7 @@ export class PlayerTab {
         if (!container) return;
         this.destroy();
         const $ = (sel) => container.querySelector(sel);
+
 
         // Wire all data-setting toggle switches
         const toggles = container.querySelectorAll('.toggle-switch[data-setting]');
