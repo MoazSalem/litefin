@@ -1891,5 +1891,6 @@
     "StarfishUsbNoMount": "No separate USB mount in the native service. Access may be restricted by the system.",
     "StarfishUsbTruncated": "Showing the first 150 matching entries.",
     "StarfishUsbNoFiles": "No accessible folders or MKV/MP4/M4V files.",
-    "StarfishUsbOpening": "Opening USB…"
+    "StarfishUsbOpening": "Opening USB…",
+    "StarfishUsbStartOver": "Start from beginning"
 }

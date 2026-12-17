@@ -2,6 +2,7 @@
 // USB capability and playback test. No Jellyfin calls; no external companion.
 import { lunaCall, StarfishSession } from './StarfishSession.js';
 import { UsbOsdPlayer } from './UsbOsdPlayer.js';
+import { UsbResumeStore, formatUsbPosition } from './UsbResumeStore.js';
 let current = null;
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 export function storageDevices(Bridge=window.PalmServiceBridge) {
@@ -28,6 +29,9 @@ export async function openUsbPlayback(){
     document.body.appendChild(root);current=root;
     let osd=null,adapter=null,playerPage=null,priorActive=null;
     let playbackGeneration=0,stopping=false,playingFile=null;
+    let resumeReady=false,lastSavedAt=0,resumeChoice=false;
+    let localStorage;try{localStorage=window.localStorage;}catch(_){}
+    const bookmarks=new UsbResumeStore(localStorage);
     let closed=false,playing=false,working=false,token='',history=[],generation=0,audio=-1,deviceStatus='',browseNote='';
     const node=(tag,txt,cls)=>{const n=document.createElement(tag);if(txt)n.textContent=txt;if(cls)n.className=cls;return n;};
     const panel=node('div','','phase4-usb-panel');
@@ -41,9 +45,23 @@ export async function openUsbPlayback(){
     const session=new StarfishSession(e=>{
         if(closed)return;
         adapter?.event(e);
+        if(e.type==='loadedmetadata')resumeReady=true;
+        if(e.type==='timeupdate')saveResume();
+        if(e.type==='seeked'||e.type==='pause')saveResume(true);
         if(e.type==='error')showError(e.data?.error?.message||i18n.t('StarfishUsbError'));
         if(e.type==='ended')onEnded();
     });
+    function saveResume(force=false){
+        if(!resumeReady||!playingFile||session.restarting||!session.active?.started)return;
+        const now=Date.now();
+        if(!force&&now-lastSavedAt<10000)return;
+        bookmarks.save(playingFile,session.position*1000,session.duration*1000);
+        lastSavedAt=now;
+    }
+    const saveOnHide=()=>{if(document.hidden)saveResume(true);};
+    const saveOnPageHide=()=>saveResume(true);
+    document.addEventListener('visibilitychange',saveOnHide);
+    window.addEventListener('pagehide',saveOnPageHide);
     function showError(message){
         if(!playerPage){note.textContent=message;return;}
         const n=playerPage.querySelector('.usb-osd-error');n.textContent=message;n.hidden=false;osd?.showAndFocusPlayPause();
@@ -55,7 +73,7 @@ export async function openUsbPlayback(){
         document.documentElement.classList.remove('phase4-usb-active');
     }
     async function browse(next=token){
-        if(closed||playing)return;const g=++generation;token=next;list.textContent=i18n.t('StarfishUsbLoading');note.textContent=i18n.t('StarfishUsbReading');
+        if(closed||playing||working)return;const g=++generation;token=next;resumeChoice=false;list.textContent=i18n.t('StarfishUsbLoading');note.textContent=i18n.t('StarfishUsbReading');
         const [reply,devices]=await Promise.all([lunaCall('usbBrowse',{token:next},5000).catch(e=>({returnValue:false,code:e.message})),storageDevices()]);
         if(closed||g!==generation)return;
         // The device API indicates hardware presence only, not filesystem access.
@@ -70,7 +88,7 @@ export async function openUsbPlayback(){
         const entries=Array.isArray(reply.entries)?reply.entries:[];
         entries.sort((a,b)=>Number(b.directory)-Number(a.directory)||String(a.name).localeCompare(String(b.name)));
         for(const e of entries){
-            const b=button(list,'',async()=>{if(e.directory){history.push(token);await browse(e.token);}else await play(e);});
+            const b=button(list,'',async()=>{if(e.directory){history.push(token);await browse(e.token);}else await chooseFile(e);});
             b.classList.add('phase4-usb-entry');
             const icon=node('span','','phase4-usb-icon');
             // Icons are bundled Litefin SVGs, not file-controlled markup.
@@ -81,11 +99,23 @@ export async function openUsbPlayback(){
         if(!entries.length)list.textContent=i18n.t('StarfishUsbNoFiles');
         (list.querySelector('button')||refresh).focus();
     }
-    async function play(file){
-        if(working||playing||closed)return;working=true;audio=-1;playingFile=file;const playId=++playbackGeneration;
+    function back(){if(resumeChoice)return browse();return history.length?browse(history.pop()):close();}
+    async function chooseFile(file){
+        const resume=bookmarks.get(file);
+        if(!resume)return play(file,0);
+        resumeChoice=true;list.textContent='';note.textContent=file.name;
+        const resumeButton=button(list,i18n.t('ResumeAt',[formatUsbPosition(resume)]),()=>play(file,resume));
+        button(list,i18n.t('StarfishUsbStartOver'),()=>play(file,0));
+        button(list,i18n.t('ButtonCancel'),()=>browse());
+        resumeButton.focus();
+    }
+    async function play(file,startMs=0){
+        if(working||playing||closed)return;working=true;audio=-1;playingFile=file;resumeReady=false;lastSavedAt=Date.now();resumeChoice=false;const playId=++playbackGeneration;
         try{
             // Use the real Litefin OSD, with the same hardware-plane transparency as PlayerPage.
             await import('../styles/player-page.css');
+            // PlayerPage normally lazy-loads this stylesheet; USB bypasses that page.
+            await import('../styles/player-osd.css');
             const {default:OSDController}=await import('../player/osd/OSDController.js');
             const {default:SubtitleStyles}=await import('../utils/SubtitleStyles.js');
             const {default:FontLoader}=await import('../utils/FontLoader.js');
@@ -114,15 +144,16 @@ export async function openUsbPlayback(){
             // Component events normally broadcast globally. USB exit must not reach a Jellyfin page.
             osd.emit=(event)=>{if(event==='exit')stop();};
             osd.mount(overlay);playerPage.addEventListener('mousemove',osd._onMouseMove);osd.showAndFocusPlayPause();
-            await session.play(usbRequest(file,audio));if(playId!==playbackGeneration||closed)return;error.hidden=true;osd.showAndFocusPlayPause();
+            await session.play(usbRequest(file,audio),startMs);if(playId!==playbackGeneration||closed)return;if(!startMs)bookmarks.clear(file);error.hidden=true;osd.showAndFocusPlayPause();
         }catch(e){if(playId===playbackGeneration&&!closed){if(playing)showError(e.message);else{destroyOsd();note.textContent=e.message;}}}
         finally{if(playId===playbackGeneration)working=false;}
     }
     async function onEnded(){
         if(closed||stopping||!playing)return;
+        bookmarks.clear(playingFile);resumeReady=false;
         if(adapter?.getRepeatMode()!=='RepeatOne'||!playingFile){await stop();return;}
         const playId=++playbackGeneration;
-        working=true;
+        working=true;lastSavedAt=Date.now();
         try{
             // The native load has completed. Start the same local file at zero,
             // keeping the OSD and the last successful audio selection.
@@ -133,13 +164,13 @@ export async function openUsbPlayback(){
         finally{if(playId===playbackGeneration)working=false;}
     }
     async function stop(){
-        if(stopping)return;stopping=true;working=true;++playbackGeneration;
-        try{await session.stop();await wait(350);playing=false;playingFile=null;destroyOsd();root.classList.remove('playing');await browse();}
+        if(stopping)return;saveResume(true);stopping=true;working=true;++playbackGeneration;
+        try{await session.stop();await wait(350);playing=false;playingFile=null;resumeReady=false;destroyOsd();root.classList.remove('playing');working=false;await browse();}
         catch(e){showError(e.message);if(osd)osd._isExiting=false;}
         finally{working=false;stopping=false;}
     }
-    async function close(){if(closed)return;if(playing){await stop();if(playing)return;}closed=true;++generation;++playbackGeneration;window.removeEventListener('keydown',key,true);destroyOsd();root.remove();current=null;previous?.focus();}
-    const refresh=button(bar,i18n.t('Refresh'),()=>browse());button(bar,i18n.t('ButtonBack'),()=>history.length?browse(history.pop()):close());button(bar,i18n.t('ButtonClose'),close);
+    async function close(){if(closed)return;if(playing){await stop();if(playing)return;}closed=true;++generation;++playbackGeneration;window.removeEventListener('keydown',key,true);window.removeEventListener('pagehide',saveOnPageHide);document.removeEventListener('visibilitychange',saveOnHide);destroyOsd();root.remove();current=null;previous?.focus();}
+    const refresh=button(bar,i18n.t('Refresh'),()=>browse());button(bar,i18n.t('ButtonBack'),back);button(bar,i18n.t('ButtonClose'),close);
     function key(e){
         if(closed)return;
         const k=e.key,code=e.keyCode;
@@ -157,7 +188,7 @@ export async function openUsbPlayback(){
             if(mapped==='rewind'||mapped==='fastForward'){osd?._executeAction(mapped);return;}
             osd?.handleInput(mapped,e);return;
         }
-        if(mapped==='back'){if(history.length)browse(history.pop());else close();return;}
+        if(mapped==='back'){back();return;}
         if(['up','down','left','right'].includes(mapped)){const bs=Array.from(root.querySelectorAll('button')).filter(b=>!b.disabled&&b.offsetParent!==null);const i=bs.indexOf(document.activeElement);const next=(i+(mapped==='up'||mapped==='left'?-1:1)+bs.length)%bs.length;if(bs[next]){bs[next].focus({preventScroll:true});bs[next].scrollIntoView({block:'nearest'});}}
         else if(mapped==='enter'&&root.contains(document.activeElement))document.activeElement.click();
     }

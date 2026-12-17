@@ -1889,5 +1889,6 @@
     "StarfishUsbNoMount": "Нет отдельного USB-mount в нативном сервисе. Доступ может быть ограничен системой.",
     "StarfishUsbTruncated": "Показаны первые 150 подходящих записей.",
     "StarfishUsbNoFiles": "Нет доступных папок или видеофайлов MKV/MP4/M4V.",
-    "StarfishUsbOpening": "Открытие USB…"
+    "StarfishUsbOpening": "Открытие USB…",
+    "StarfishUsbStartOver": "Начать сначала"
 }

@@ -27,3 +27,45 @@ test('USB audio ordinal comes from native inventory; subtitles render as literal
     session.position=4.5;p.renderSubtitles();p.event({type:'waiting'});assert.equal(subtitle.hidden,true);
     assert.equal(p.isCurrentMediaDolbyVision(),true);
 });
+
+import { UsbResumeStore, usbResumeKey, formatUsbPosition } from '../src/webos/UsbResumeStore.js';
+import {readFileSync} from 'node:fs';
+const token=s=>Buffer.from(s,'utf8').toString('hex');
+const file={token:token('sda/film.mkv'),relativeToken:token('film.mkv'),bytes:1234,mtime:12345};
+function usbStorage(){const data=new Map();return {getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};}
+test('USB resume persists across service/browser restart and mount letter change',()=>{
+    const storage=usbStorage(),s=new UsbResumeStore(storage);
+    s.save(file,1234567,5000000);
+    const reloaded=new UsbResumeStore(storage);
+    assert.equal(reloaded.get({...file,token:token('sdb/film.mkv')}),1234567);
+    assert.equal(reloaded.get({...file,bytes:1235}),0);
+    assert.equal(reloaded.get({...file,mtime:12346}),0);
+    assert.equal(formatUsbPosition(1234567),'00:20:34');
+});
+test('USB resume clears at completion and when starting over, and ignores invalid identity',()=>{
+    const store=new UsbResumeStore(usbStorage());
+    store.save(file,20000,60000);assert.equal(store.get(file),20000);
+    store.clear(file);assert.equal(store.get(file),0);
+    store.save(file,20000,60000);store.save(file,59000,60000);assert.equal(store.get(file),0);
+    store.save({...file,relativeToken:undefined},20000,60000);
+    assert.equal(usbResumeKey({...file,relativeToken:undefined}),null);
+    assert.equal(store.records.length,0);
+});
+test('USB store tolerates unavailable or corrupt local storage',()=>{
+    const store=new UsbResumeStore({getItem:()=>'{bad',setItem:()=>{throw new Error('denied');}});
+    assert.doesNotThrow(()=>store.save(file,20000,60000));assert.equal(store.get(file),20000);
+});
+test('USB cold launch loads original OSD CSS before creating or mounting the controller',()=>{
+    const source=readFileSync(new URL('../src/webos/UsbPlayback.js',import.meta.url),'utf8');
+    const css=source.indexOf("await import('../styles/player-osd.css')");
+    assert.ok(css>=0&&css<source.indexOf('new OSDController')&&css<source.indexOf('osd.mount('));
+    assert.match(source,/session\.play\(usbRequest\(file,audio\),startMs\)/);
+    assert.match(source,/bookmarks\.clear\(playingFile\);resumeReady=false/);
+});
+
+test('USB browsing and refresh use ordinary usbBrowse only; no forced service exit or polling',()=>{
+    const source=readFileSync(new URL('../src/webos/UsbPlayback.js',import.meta.url),'utf8');
+    assert.match(source,/lunaCall\('usbBrowse',\{token:next\},5000\)/);
+    assert.match(source,/i18n\.t\('Refresh'\),\(\)=>browse\(\)/);
+    assert.doesNotMatch(source,/usbRefresh|freshUsbBrowse|monitorDevices|usbDeviceSignature/);
+});

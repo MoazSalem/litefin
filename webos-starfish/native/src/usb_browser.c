@@ -10,6 +10,10 @@
 #include <strings.h>
 #include <unistd.h>
 #include <limits.h>
+#include <mntent.h>
+#ifndef USB_MOUNTS
+#define USB_MOUNTS "/proc/self/mounts"
+#endif
 #ifndef USB_ROOT
 #define USB_ROOT "/tmp/usb"
 #endif
@@ -33,7 +37,26 @@ int usb_resolve(const char *token,int directory,char *out,size_t size){
     if(strlen(resolved)>=size){errno=ENAMETOOLONG;return 0;}strcpy(out,resolved);return 1;
 }
 static void jsonstr(FILE *f,const char *s){fputc('"',f);for(const unsigned char *p=(const unsigned char*)s;*p;p++){if(*p=='"'||*p=='\\')fputc('\\',f);if(*p<32)fprintf(f,"\\u%04x",*p);else fputc(*p,f);}fputc('"',f);}
-static int mounts(void){FILE *f=fopen("/proc/self/mounts","r");if(!f)return -1;char line[4096],dev[512],path[1024];int n=0;while(fgets(line,sizeof line,f))if(sscanf(line,"%511s %1023s",dev,path)==2&&!strncmp(path,USB_ROOT "/",sizeof USB_ROOT))n++;fclose(f);return n;}
+static int mounts(void){FILE *f=fopen(USB_MOUNTS,"r");if(!f)return -1;char line[4096],dev[512],path[1024];int n=0;while(fgets(line,sizeof line,f))if(sscanf(line,"%511s %1023s",dev,path)==2&&!strncmp(path,USB_ROOT "/",sizeof USB_ROOT))n++;fclose(f);return n;}
+/* Bookmark identity only. A missing/stale mount table must not block browsing
+   or opening a real readable file. Never use this result for access control. */
+static const char *bookmark_relative(const char *path){
+    size_t best=sizeof USB_ROOT-1;
+    FILE *f=setmntent(USB_MOUNTS,"r");
+    if(f){
+        struct mntent *e;
+        while((e=getmntent(f))){
+            const char *dir=e->mnt_dir;size_t n=strlen(dir);
+            if(n>best&&!strncmp(dir,USB_ROOT "/",sizeof USB_ROOT)&&
+               !strncmp(path,dir,n)&&path[n]=='/')best=n;
+        }
+        endmntent(f);
+    }
+    /* webOS normally has /tmp/usb/sdX/sdXn/<file>. When no matching
+       mount metadata is available, keep the full root-relative path:
+       precise within this volume, without guessing the identity of a different disk. */
+    return path+best+1;
+}
 char *usb_browse(const char *token){
     char *out=NULL;size_t length=0;FILE *f=open_memstream(&out,&length);if(!f)return NULL;
     char path[PATH_MAX];int m=mounts();
@@ -48,7 +71,13 @@ char *usb_browse(const char *token){
         if(!usb_resolve(hex,S_ISDIR(st.st_mode),canonical,sizeof canonical))continue;
         if(count>=MAX_ENTRIES){truncated=1;break;}
         if(count++)fputc(',',f);
-        fputs("{\"name\":",f);jsonstr(f,e->d_name);fprintf(f,",\"token\":\"%s\",\"directory\":%s,\"bytes\":%lld}",hex,S_ISDIR(st.st_mode)?"true":"false",(long long)st.st_size);
+        fputs("{\"name\":",f);jsonstr(f,e->d_name);fprintf(f,",\"token\":\"%s\",\"directory\":%s,\"bytes\":%lld",hex,S_ISDIR(st.st_mode)?"true":"false",(long long)st.st_size);
+        if(S_ISREG(st.st_mode)){
+            const char *relative=bookmark_relative(canonical);
+            encode(relative,hex);
+            fprintf(f,",\"relativeToken\":\"%s\",\"mtime\":%lld",hex,(long long)st.st_mtime);
+        }
+        fputc('}',f);
     }
     closedir(d);fprintf(f,"],\"count\":%d,\"truncated\":%s}",count,truncated?"true":"false");fclose(f);return out;
 }
