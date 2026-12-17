@@ -7,8 +7,8 @@
 extern "C" {
 #endif
 typedef struct HttpReader HttpReader;
-/* 1 opened, 0 system curl unavailable (legacy FFmpeg fallback), -1 failed. */
-int http_reader_open(const char *url,HttpReader **out);
+/* 1 opened, 0 system curl unavailable, -1 failed. No caller may use FFmpeg HTTP as a fallback. */
+int http_reader_open(const char *url,const char *auth_token,HttpReader **out);
 int64_t http_reader_read(HttpReader *,void *,size_t);
 int http_reader_seek(HttpReader *,int64_t);
 int64_t http_reader_size(HttpReader *);

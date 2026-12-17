@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 // Local transport adapter for Litefin's original OSDController. No Jellyfin session.
+function decodeTrackTitle(hex) {
+    if (typeof hex!=='string' || !hex.length || hex.length>384 || hex.length%2 || /[^0-9a-f]/i.test(hex)) return '';
+    try {
+        return new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(hex.match(/../g).map(x=>parseInt(x,16))))
+            .replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g,' ').trim();
+    } catch (_) { return ''; }
+}
 export class UsbOsdPlayer {
     constructor(session,container,subtitleElement=null,styleSubtitles=null){this.styleSubtitles=styleSubtitles;this.repeatMode='RepeatNone';this.lastAudio=-1;this.subtitleElement=subtitleElement;this.subtitleIndex=-1;this.session=session;this.container=container;this.backendType='starfish';this.queuesPostSeekPlay=true;this.listeners=new Map();this.localPlayback=true;}
     on(name,fn){if(!this.listeners.has(name))this.listeners.set(name,new Set());this.listeners.get(name).add(fn);return this;}
@@ -30,7 +37,12 @@ export class UsbOsdPlayer {
     getCurrentMediaSource(){return null;}
     getCurrentPlayMethod(){return 'DirectPlay';}
     getStreamType(){return 'Video';}
-    getAudioTracks(){return (this.getNativeStatus().audioTracks||[]).filter(t=>t.supported).map(t=>({...t,DisplayTitle:[String(t.Codec).toUpperCase(),t.Channels+' ch',t.Language].filter(Boolean).join(' · ')}));}
+    getAudioTracks(){
+        return (this.getNativeStatus().audioTracks||[]).filter(t=>t.supported).map(t=>{
+            const title=decodeTrackTitle(t.titleHex);
+            return {...t,DisplayTitle:[title||('#'+(t.Index+1)),String(t.Codec).toUpperCase(),t.Channels+' ch',t.Language].filter(Boolean).join(' · ')};
+        });
+    }
     getCurrentAudioStreamIndex(){const v=this.getNativeStatus();const f=v.format;return (v.audioTracks||[]).find(t=>t.streamIndex===f?.audioIndex)?.Index??-1;}
     isAudioTrackNativelyPlayable(track){return !!track.supported;}
     async setAudioStreamIndex(index){

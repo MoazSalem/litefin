@@ -1,9 +1,10 @@
 # Integrated Starfish (webOS-only review)
 
 This is an **opt-in, draft architecture**, a follow-up to companion [PR #720](https://github.com/MoazSalem/litefin/pull/720).
-It is a single webOS **IPK** with the existing web application and a separately
-registered native Luna service in the same package. It is not a second
-application, an Android APK, a browser replacement, or a public SDK player.
+It is a separate experimental webOS **IPK** with the Litefin web application and
+a native Luna service in the same package. It installs alongside ordinary Litefin
+under app ID `org.litefin.starfish`; it is not an Android APK, a browser
+replacement, or a public SDK player.
 
 ## Architecture and scope
 
@@ -25,7 +26,8 @@ application, an Android APK, a browser replacement, or a public SDK player.
   HTTP tests; original standalone Phase3D asynchronous HTTP/Range read-ahead and
   logging code. No standalone executable, assets, or companion launcher.
 - `UsbPlayback.js`, `UsbOsdPlayer.js`: local USB browser and the Litefin OSD with
-  implemented local controls; server-only actions are intentionally hidden.
+  implemented local controls, persistent resume and embedded audio track titles;
+  server-only actions are intentionally hidden.
 - Normal builds do not ship the native service. Starfish settings and USB menu
   additionally require an explicit marker injected into the opt-in package.
   Default mode is Off. Ordinary app ID, default build commands, and Android,
@@ -47,24 +49,43 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\webos-starfish\BUILD-REVIE
 ```
 
 The script exports HEAD into a disposable Windows staging directory, adjusts
-only the staging webOS identity to `org.litefin.phase4` (title Litefin Phase4),
-builds the native service inside WSL, runs tests, builds the normal webOS
-variant, and verifies/fixes the IPK. It does not install, push, or modify the
+only the staging webOS identity to `org.litefin.starfish` (title Litefin Starfish),
+builds the native service inside WSL, runs tests, builds the Normal webOS
+frontend (for older Chromium; use `-Frontend modern` for Modern), and verifies
+the final IPK. It does not install, push, or modify the
 source checkout. No interactive WSL shell or HTTP server is required for
 Jellyfin and USB viewing. The resulting IPK is under `webos-starfish/fixed/`.
-**It replaces an existing experimental org.litefin.phase4 app if installed**;
-it does not replace org.litefin.app or org.litefin.starfishtest.
+**It replaces only an installed org.litefin.starfish app**; it does not replace
+org.litefin.app, org.litefin.phase4 or org.litefin.starfishtest.
 This review wrapper has not been executed with a Windows/ARM SDK in the
 preparation environment.
 
 Optional host checks (Linux / WSL, from repo root):
 ```sh
 node --test tests/Phase4Starfish.test.js tests/Phase4Ui.test.js tests/Phase4Usb.test.js tests/StarfishAvailability.test.js
+bash webos-starfish/native/tests/run-security-test.sh
+bash webos-starfish/native/tests/run-track-metadata-test.sh
 bash webos-starfish/native/tests/run-mock.sh
 python3 webos-starfish/native/tests/run-usb-test.py
 bash webos-starfish/native/tests/run-http-test.sh
+python3 webos-starfish/native/tests/run-usb-resume-test.py
 python3 webos-starfish/TEST-IPK.py
+python3 webos-starfish/TEST-STAGING.py
 ```
+
+## Separate experimental CI artifact
+
+`.github/workflows/webos-starfish-experimental.yml` builds the Modern
+frontend by default; manual runs may select Normal. It uses a pinned ARM32
+soft-float GCC 12.2 SDK and the existing pinned FFmpeg build, stages the
+experimental identity without editing ordinary source files, and verifies the
+package. The SDK checksum is cross-referenced from
+[sostk/cloudstream-webos-native](https://github.com/sostk/cloudstream-webos-native).
+The workflow attaches exact Litefin/native sources, FFmpeg source and generated
+configuration, vendored Rust crate sources, license notices and SHA256SUMS to the
+review artifact. It does not publish a GitHub Release or modify existing release
+workflows. The workflow itself still needs its first successful GitHub Actions
+run and review of the resulting source/IPK artifacts.
 
 ## Tested vs. not yet tested
 
@@ -73,9 +94,12 @@ Earlier working Phase4 Buffered was tested on LG OLED77B1PVA, firmware
 A user screenshot showed a source of 82,943 MiB / 103 Mbps; 93.9 Mbps video,
 P7 → P8, DTS → AC-3 640 kbps 6 → 6, 2 native seeks / 0 restarts, 0 rebuffers
 at the instant sampled. These are observations, not a universal performance
-guarantee. The last USB OSD/theme and information scrolling changes, the
-rebased review tree, the staging wrapper and other TV models need TV testing.
-Host mocks do not exercise LG hardware or LS2 permissions.
+guarantee. Subsequent local Normal builds on the same TV (webOS 6.6.0) confirmed USB resume,
+cold-launch OSD layout, embedded audio titles, playback from Jellyfin and USB,
+and the separate experimental identity. The new app was allowed to call its
+native service; the old phase4 app was denied by LS2. The exact rebased PR/CI
+artifact, Modern frontend and other TV models still need device testing. Host
+mocks do not exercise LG hardware or LS2 permissions.
 
 ## Explicit non-goals / review blockers
 
@@ -86,14 +110,18 @@ Host mocks do not exercise LG hardware or LS2 permissions.
   repeat-one and supported text subtitles; no Jellyfin-specific queue,
   syncplay, server quality, chapters or online services for USB. Other local
   subtitle formats, every remote mapping and firmware are not guaranteed.
-- HTTP only on selected private IPv4 origins. Jellyfin token is carried as
-  a query parameter in cleartext HTTP, as in the test path. Do not use on
-  untrusted networks. The fast HTTP reader disables redirects; its FFmpeg
-  fallback has a protocol whitelist but its redirect destination needs review.
-  Verify LS2 caller authorization, token privacy (including logs), service
-  manifest behavior, and USB access/symlink races before release. The service
-  exposes private commands and a playback session token; that alone is not a
-  complete authorization audit.
+- HTTP only on selected private IPv4 origins. The authentication token is sent
+  in the Authorization header rather than the URL. The native HTTP reader
+  rejects redirects and does not fall back to direct FFmpeg network access.
+  Network transport is still unencrypted; do not use on untrusted networks.
+  LS2 service access is restricted to the experimental app and its exact or
+  numeric-suffixed runtime sender; cryptographic session IDs protect active
+  playback commands. These controls and host tests are not a complete security
+  audit. USB symlink/race risks and other firmware behavior need review.
+- USB hotplug remains a known webOS jailer mount visibility issue. After physical
+  removal and reinsertion the LG storage service can report the new volume while
+  the native service sees a stale/empty mount. No root, remount, forced service
+  restart or mount filtering workaround is included; the issue is tracked separately.
 - Native APIs are firmware-specific, not a guaranteed documented LG SDK ABI.
   Initial scope is the verified ARM32 soft-float LG generation, not all LG TVs.
   No system libraries are distributed, no root is requested or needed on the
@@ -106,12 +134,12 @@ Host mocks do not exercise LG hardware or LS2 permissions.
   for any real distribution. The source-only draft does not settle project
   licensing or LGPL distribution compliance. The copied historical notices
   also mention standalone-kit components that are **not** in this subset.
-- No CI/default release pipeline change. English and Russian new strings are
+- Separate experimental CI only; no default release pipeline change. English and Russian new strings are
   supplied, other locales fall back to English. More localization and UI style
   cleanup are welcome before merging.
 
 Native provenance: Litefin-Phase4-Buffered-source.zip, native
-source files (only whitespace-only cleanup in two files and the notices) and required Phase3D reference files (build/wrapper documentation
+source files with subsequent security and USB fixes, and required Phase3D reference files (build/wrapper documentation
 added separately). The web UI is from the subsequent Phase4 Buffered UI
 patch, applied to upstream development; old companion launch code and already
 merged changes are excluded.

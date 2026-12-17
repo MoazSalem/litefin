@@ -2,12 +2,12 @@
 """Fail closed unless both services and separate app exist in one real IPK."""
 import io, json, struct, sys, tarfile
 from pathlib import Path
-APP_ID='org.litefin.phase4'
+APP_ID='org.litefin.starfish'
 APP='usr/palm/applications/'+APP_ID+'/'
 PACKAGE='usr/palm/packages/'+APP_ID+'/packageinfo.json'
-OLD_IDS=('org.litefin.app','org.litefin.starfishtest')
-SERVICE='usr/palm/services/org.litefin.phase4.starfish/'
-DISCOVERY='usr/palm/services/org.litefin.phase4.service/'
+OLD_IDS=('org.litefin.app','org.litefin.starfishtest','org.litefin.phase4')
+SERVICE='usr/palm/services/org.litefin.starfish.starfish/'
+DISCOVERY='usr/palm/services/org.litefin.starfish.service/'
 def normalize(name): return name.removeprefix('./').lstrip('/')
 def fix(source, dest):
     raw=source.read_bytes(); assert raw.startswith(b'!<arch>\n'), 'Invalid IPK'
@@ -32,7 +32,7 @@ def fix(source, dest):
                 for old in OLD_IDS:
                     assert not any(x==old or x.startswith(old+'.') for x in n.split('/')), 'Unsafe installed path: '+n
             app=json.load(a.extractfile(paths[APP+'appinfo.json']))
-            assert app['id']==APP_ID and app['title']=='Litefin Phase4' and app['transparent'] is True
+            assert app['id']==APP_ID and app['title']=='Litefin Starfish' and app['transparent'] is True
             pkg=json.load(a.extractfile(paths[PACKAGE]))
             assert pkg['id']==APP_ID and pkg['app']==APP_ID
             assert set(pkg['services'])=={APP_ID+'.service',APP_ID+'.starfish'}
@@ -41,6 +41,9 @@ def fix(source, dest):
                 assert manifest['id']==sid and [x['name'] for x in manifest['services']]==[sid]
                 assert json.load(a.extractfile(paths[prefix+'package.json']))['name']==sid
             sm=json.load(a.extractfile(paths[SERVICE+'services.json']));assert sm['engine']=='native' and sm['executable']=='starfish-probe'
+            commands=sm['services'][0]['commands']
+            assert {c['name'] for c in commands}=={'ping','loadTest','status','pause','resume','stop','seekTo','usbBrowse','audioTo'}
+            assert len(commands)==9 and all(c.get('public') is False for c in commands), 'Expected nine private commands'
             for lib in ('avformat','avcodec','avutil','swresample'):
                 assert any(n.startswith(SERVICE+'lib/lib'+lib+'-wnk.so.') for n in paths),'Missing FFmpeg '+lib
             for m in a:
@@ -55,6 +58,9 @@ def fix(source, dest):
                         m.pax_headers.pop("size",None)
                 if normalize(m.name)==SERVICE+'starfish-probe':
                     assert blob[:6]==b'\x7fELF\x01\x01' and struct.unpack_from('<H',blob,18)[0]==40,'Expected ARM ELF32'
+                    # Sanity check the packaged service has the new security paths.
+                    for marker in (b'Authorization',b'MediaBrowser Token=',b'unauthorized',b'http_transport_unavailable',SERVICE.split('/')[-2].encode()):
+                        assert marker in blob, 'Missing expected native marker: '+repr(marker)
                     m.mode=0o755
                 b.addfile(m,io.BytesIO(blob) if blob is not None else None)
         payload=out.getvalue();result.extend(h[:48]+str(len(payload)).encode().ljust(10,b' ')+h[58:]);result.extend(payload)

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 // Deliberately narrow capability gate for the Phase4 native service.
-import { singleFileSource, isProfile7, buildStarfishSourceUrl } from './StarfishSource.js';
+import { singleFileSource, isProfile7, buildStarfishSourceUrl, validStarfishAuthToken } from './StarfishSource.js';
 export function privateHttp(url) {
-    if (typeof url !== 'string' || url.length > 2047 || /[\\\s"#@]|\.\./.test(url)) return false;
+    if (typeof url !== 'string' || url.length > 2047 || /[\\\s"#@?]|\.\./.test(url)) return false;
     const m = /^http:\/\/(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?::(\d{1,5}))?\//.exec(url);
     if (!m) return false;
     const a = m.slice(1, 5).map(Number);
@@ -44,7 +44,8 @@ export function integratedRequest({mode, item, source, options = {}, api, manual
     if (audio.length && (!chosen || !compatible(chosen) || audio.indexOf(chosen)>255)) return null;
     try {
         const uri = buildStarfishSourceUrl(api,item);
-        if (!privateHttp(uri) || Object.keys(headers?.(uri) || {}).length) return null;
-        return {url:uri, audio: chosen ? audio.indexOf(chosen) : -2, audioStreamIndex:chosen?.Index};
+        const authToken = api.accessToken;
+        if (!privateHttp(uri) || !validStarfishAuthToken(authToken) || Object.keys(headers?.(uri) || {}).length) return null;
+        return {url:uri, authToken, audio: chosen ? audio.indexOf(chosen) : -2, audioStreamIndex:chosen?.Index};
     } catch (_) { return null; }
 }

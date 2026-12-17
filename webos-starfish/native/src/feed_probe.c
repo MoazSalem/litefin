@@ -118,7 +118,7 @@ static int build_payload(char *payload,size_t payload_size,const char *window_id
     if(m.audio&&!strcmp(m.audio,"AC3 PLUS")){size_t z=strlen(extra);snprintf(extra+z,sizeof extra-z,",\"ac3PlusInfo\":{\"channels\":%d,\"frequency\":%g}",m.audio_channels,m.audio_rate/1000.0);}
     return snprintf(payload,payload_size,
         "{\"args\":[{\"mediaTransportType\":\"BUFFERSTREAM\",\"option\":{"
-        "\"appId\":\"org.litefin.phase4\",\"windowId\":\"%s\","
+        "\"appId\":\"org.litefin.starfish\",\"windowId\":\"%s\","
         "\"externalStreamingInfo\":{\"contents\":{\"codec\":{%s},"
         "\"esInfo\":{\"pauseAtDecodeTime\":false,\"ptsToDecode\":0,\"seperatedPTS\":true,\"videoFpsValue\":%d,\"videoFpsScale\":%d},"
         "\"format\":\"RAW\",\"provider\":\"wnk\"%s},\"streamQualityInfo\":true,\"streamQualityInfoNonFlushable\":true,"

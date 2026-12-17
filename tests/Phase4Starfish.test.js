@@ -6,7 +6,7 @@ const api={serverUrl:'http://10.0.0.2:8096',accessToken:'test+token',buildUrl(pa
 const item={Id:'film',Type:'Movie',MediaSources:[{Id:'src',Protocol:'File',Container:'mkv',Bitrate:94000000,MediaStreams:[{Type:'Video',Codec:'hevc',DvProfile:7,Index:0},{Type:'Audio',Codec:'dts',Index:1,IsDefault:true},{Type:'Audio',Codec:'ac3',Index:3},{Type:'Audio',Codec:'truehd',Index:4}]}]};
 const req=(extra={})=>integratedRequest({mode:'integrated-auto',item,source:item.MediaSources[0],api,...extra});
 test('DV7/high bitrate native routing selects correct compatible audio ordinal',()=>{
-    assert.deepEqual(req(),{url:'http://10.0.0.2:8096/Items/film/Download?api_key=test%2Btoken',audio:1,audioStreamIndex:3});
+    assert.deepEqual(req(),{url:'http://10.0.0.2:8096/Items/film/Download',authToken:'test+token',audio:1,audioStreamIndex:3});
     assert.equal(req({options:{audioStreamIndex:3}}).audio,1);
     assert.equal(req({options:{audioStreamIndex:1}}).audio,0);
     assert.equal(req({options:{audioStreamIndex:4}}).audio,2);
@@ -19,7 +19,7 @@ test('ordinary mode, custom auth, transcoding, multiversion and unsupported URL 
 function mock(){let finish,owner;let state={returnValue:true,ready:true,packetsAccepted:2,positionMs:10000,durationMs:7400000,seekCount:1,frameReady:1,paused:false};const calls=[];
     const rpc=async(method,payload)=>{calls.push({method,payload});if(method==='loadTest'){owner=payload.session;state.positionMs=payload.startMs;state.seekCount=payload.startMs?1:0;state.paused=false;return new Promise(resolve=>{finish=resolve;});}if(payload.session!==owner)return {returnValue:false};if(method==='status')return {...state};if(method==='seekTo'){state.positionMs=payload.positionMs;state.seekCount++;return {returnValue:true};}if(method==='pause'){state.paused=true;return {returnValue:true};}if(method==='resume'){state.paused=false;return {returnValue:true};}if(method==='stop'){finish({returnValue:true,nativePlayback:{returnValue:true,endReason:'user_stop'}});return {returnValue:true};}return {returnValue:false};};
     return {rpc,calls,state};}
-test('session uses actual native state and absolute seek, stops before reuse',async()=>{const m=mock(),events=[],s=new StarfishSession(e=>events.push(e.type),m.rpc);await s.play(req(),10000);assert.equal(s.position,10);assert.equal(s.duration,7400);assert.equal(m.calls[0].payload.audio,1);assert.equal(m.calls[0].payload.startMs,10000);assert.ok(events.includes('playing'));
+test('session uses actual native state and absolute seek, stops before reuse',async()=>{const m=mock(),events=[],s=new StarfishSession(e=>events.push(e.type),m.rpc);await s.play(req(),10000);assert.equal(s.position,10);assert.equal(s.duration,7400);assert.equal(m.calls[0].payload.audio,1);assert.equal(m.calls[0].payload.authToken,'test+token');assert.ok(!m.calls[0].payload.url.includes('?'));assert.equal(m.calls[0].payload.startMs,10000);assert.ok(events.includes('playing'));
     assert.equal(await s.seek(390000000),true);assert.equal(m.calls.filter(c=>c.method==='loadTest').length,2);assert.equal(m.calls.filter(c=>c.method==='seekTo').length,0);assert.equal(m.calls.filter(c=>c.method==='loadTest')[1].payload.startMs,39000);assert.notEqual(m.calls.filter(c=>c.method==='loadTest')[0].payload.session,m.calls.filter(c=>c.method==='loadTest')[1].payload.session);await new Promise(r=>setTimeout(r,400));assert.equal(s.position,39);assert.ok(events.includes('seeked'));await s.command('pause');await new Promise(r=>setTimeout(r,400));assert.equal(s.paused,true);await s.command('resume');await new Promise(r=>setTimeout(r,400));assert.equal(s.paused,false);await s.stop();assert.equal(s.active,null);assert.ok(!events.includes('ended'));});
 test('failed startup is not reported as playing',async()=>{const events=[],s=new StarfishSession(e=>events.push(e.type),async(method)=>method==='loadTest'?{returnValue:false,code:'invalid_source'}:{returnValue:false});await assert.rejects(s.play(req()),/could not start/);assert.ok(!events.includes('playing'));assert.equal(s.active,null);});
 
@@ -108,4 +108,26 @@ test('native rebuffer reports waiting and resumes without altering user pause',a
     s.update(s.active,{...m.state,buffering:false,paused:false,rebuffers:1});
     assert.equal(s.buffering,false);assert.equal(s.paused,false);
     assert.ok(events.slice(-2).includes('playing'));await s.stop();
+});
+
+test('native token only travels as a separate credential, and query-bearing sources are ineligible', () => {
+    for (const accessToken of ['',null,'bad\r\nInjected: yes','abc"','abc\\','a'.repeat(513)]) {
+        assert.equal(req({api:{...api,accessToken}}),null);
+    }
+    assert.equal(privateHttp('http://10.0.0.2/Items/film/Download?api_key=not-a-real-key'),false);
+    assert.equal(req({api:{...api,buildUrl(path){return this.serverUrl+path+'?token=bad';}}}),null);
+    assert.equal(req().authToken,'test+token');
+    assert.equal(starfishTrackRequest(req(), item.MediaSources[0], 1).authToken,'test+token');
+});
+test('USB Luna load uses an empty auth header field; network restart preserves the token',async()=>{
+    const m=mock(),s=new StarfishSession(()=>{},m.rpc);
+    await s.play({url:'usb:746573742e6d6b76',audio:-1});
+    assert.equal(m.calls[0].payload.authToken,'');
+    await s.stop();
+    await s.play(req());
+    assert.equal(await s.seek(200000000),true);
+    const network=m.calls.filter(c=>c.method==='loadTest' && c.payload.url.startsWith('http:'));
+    assert.equal(network.length,2);
+    for(const c of network){assert.equal(c.payload.authToken,'test+token');assert.ok(!c.payload.url.includes('?'));}
+    await s.stop();
 });

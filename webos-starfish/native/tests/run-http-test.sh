@@ -10,3 +10,4 @@ c++ "${FLAGS[@]}" "$R/tests/unit/test_http_stream.cpp" "${BASE[@]}" -o "$T/http-
 "$T/http-stream"
 c++ "${FLAGS[@]}" tests/test-http-bridge.cpp src/http_reader_bridge.cpp "${BASE[@]}" "$R/net/src/curl_transport.cpp" "$R/net/src/curl_api.cpp" -ldl -o "$T/http-bridge"
 python3 "$R/tests/integration/http_server.py" "$T/http-bridge"
+python3 tests/run-http-security-test.py "$T/http-bridge"

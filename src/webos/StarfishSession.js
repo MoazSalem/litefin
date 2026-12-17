@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-const BASE='luna://org.litefin.phase4.starfish/';
+const BASE='luna://org.litefin.starfish.starfish/';
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function bounded(promise, ms) {
     let timer;
@@ -24,9 +24,11 @@ export class StarfishSession {
         return this._start(request,startMs,false,generation);
     }
     async _start(request,startMs,restart,generation){
-        const id=Array.from({length:32},()=>Math.floor(Math.random()*16).toString(16)).join('');
+        const bytes = new Uint8Array(16);
+        globalThis.crypto.getRandomValues(bytes);
+        const id = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
         const s={id,request,stopping:false,done:false,started:false,seekCount:0,pendingSeek:null,poll:null};this.active=s;if(!restart){this.position=0;this.duration=0;}else{this.position=startMs/1000;}this.paused=false;this.buffering=true;
-        const payload={url:request.url,audio:request.audio,startMs:Math.max(0,Math.min(2147483647,Math.floor(startMs)||0)),session:id};
+        const payload={url:request.url,audio:request.audio,startMs:Math.max(0,Math.min(2147483647,Math.floor(startMs)||0)),session:id,authToken:request.authToken || ''};
         if(!restart)this.emit({type:'loadstart'});
         s.result=(async()=>{for(let i=0;i<20;i++){if(s.stopping)return {returnValue:false,code:'cancelled'};const r=await this.rpc('loadTest',payload,86440000);if(r.code!=='busy')return r;await delay(200);}return {returnValue:false,code:'busy'};})().catch(()=>({returnValue:false,code:'bridge_failure'}));
         s.result.then(r=>{s.done=true;s.reply=r;clearTimeout(s.poll);if(this.active!==s)return;this.buffering=false;if(!s.started||s.stopping||s.nativeSeeking)return;this.active=null;
@@ -135,7 +137,7 @@ export class StarfishSession {
         return this._restart(audioRequest||s.request,ticks,!audioRequest);
     }
     async switchAudio(request){
-        if(!request || !this.active || request.url!==this.active.request.url)return false;
+        if(!request || !this.active || (request.url!==this.active.request.url || request.authToken!==this.active.request.authToken))return false;
         const ok=await this._seekOnce(Math.round(this.position*10000000),request);
         if(ok&&this.queuedSeek!==null&&this.active){const next=this.queuedSeek;this.queuedSeek=null;await this.seek(next);}
         return ok;

@@ -230,7 +230,7 @@ export default class TrackMenu extends BaseMenu {
                 <button class="track-option track-item ${isSelected ? 'selected' : ''} ${isUnsupported ? 'track-unsupported' : ''}" data-index="${track.Index}" data-menu-index="${i}">
                     <span class="track-option-check"><svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></span>
                     <span class="track-option-label">
-                        <span class="track-label-text">${label}</span>
+                        <span class="track-label-text">${player.localPlayback ? '' : label}</span>
                         ${metadataHtml}
                     </span>
                 </button>
@@ -261,7 +261,13 @@ export default class TrackMenu extends BaseMenu {
             </div>
         `;
 
-        this.$el.querySelectorAll('.track-item').forEach(btn => {
+        this.$el.querySelectorAll('.track-item').forEach((btn, i) => {
+            // Titles from removable media must not become executable HTML.
+            if (player.localPlayback) {
+                const track = tracks[i];
+                btn.querySelector('.track-label-text').textContent =
+                    track.DisplayTitle || track.Title || track.Language || i18n.t('TrackIndex', [track.Index]);
+            }
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 /*

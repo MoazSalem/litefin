@@ -3,6 +3,8 @@
 #include "container_source.h"
 #include "subtitle_snapshot.h"
 #include "http_reader_bridge.h"
+#include "starfish_security.h"
+#include "track_metadata.h"
 #include <libavformat/avformat.h>
 #include <libavcodec/bsf.h>
 #include <libavcodec/avcodec.h>
@@ -45,6 +47,7 @@ static int64_t ring_seek(void *opaque,int64_t offset,int whence){
 static MediaInfo info;
 static int http_ring;
 static char selected[2048];
+static char selected_auth[STARFISH_AUTH_MAX + 1];
 static int audio_index=-1, selected_local;
 static const char *step="not_started";
 static const char *source_audio="none";
@@ -61,7 +64,7 @@ static int safe_url(const char *u) {
     if(strstr(u,"..")||strchr(u,'\\'))return 0;
     for(const unsigned char *p=(const unsigned char*)u;*p;p++)if(*p<32||*p==127)return 0;
     if(!strncmp(u,"/tmp/usb/",9)) return 2;
-    if(strchr(u,'"')||strchr(u,'#'))return 0;
+    if(strchr(u,'"')||strchr(u,'#')||strchr(u,'?'))return 0;
     if(strncmp(u,"http://",7))return 0;
     const char *host=u+7,*end=strpbrk(host,":/");char ip[16]={0};
     if(!end||end-host<=0||end-host>=16)return 0;
@@ -72,9 +75,15 @@ static int safe_url(const char *u) {
     if(*end==':'){char *tail;long port=strtol(end+1,&tail,10);if(port<1||port>65535||*tail!='/')return 0;}
     return strchr(end,'/')!=NULL && !strchr(u,' ') && !strchr(u,'@');
 }
-int container_select(const char *url,int index){
-    int kind=safe_url(url);if(!kind||index< -2||index>255)return 0;
-    strcpy(selected,url);selected_local=kind==2;audio_index=index;return 1;
+int container_select(const char *url,int index,const char *auth_token){
+    int kind=safe_url(url);
+    if(!kind||index< -2||index>255)return 0;
+    if(kind==1 && !starfish_valid_auth_token(auth_token))return 0;
+    if(kind==2 && auth_token && *auth_token)return 0;
+    strcpy(selected,url);selected_local=kind==2;audio_index=index;
+    memset(selected_auth,0,sizeof selected_auth);
+    if(kind==1)strcpy(selected_auth,auth_token);
+    return 1;
 }
 MediaInfo container_info(void){return info;}
 void container_close(ContainerSource *s){if(!s)return;swr_free(&s->swr);av_audio_fifo_free(s->fifo);av_frame_free(&s->encframe);av_packet_free(&s->encpacket);avcodec_free_context(&s->encoder);av_frame_free(&s->frame);avcodec_free_context(&s->decoder);av_free(s->pcm);av_packet_free(&s->input);av_packet_free(&s->video);av_bsf_free(&s->bsf);avformat_close_input(&s->fmt);if(s->custom_io){av_freep(&s->custom_io->buffer);avio_context_free(&s->custom_io);}http_reader_close(s->http);free(s);}
@@ -150,7 +159,7 @@ ContainerSource *container_open(void){
     if(!selected[0])FAIL("missing_source",AVERROR(EINVAL));
     if(selected_local){struct stat st; if(stat(selected,&st)<0 && !strcmp(selected,"/tmp/usb/sda/sda1/Litefin-USB-Test.mkv")){glob_t g={0};if(glob("/tmp/usb/*/*/Litefin-USB-Test.mkv",0,NULL,&g)==0 && g.gl_pathc==1 && strlen(g.gl_pathv[0])<sizeof selected)strcpy(selected,g.gl_pathv[0]);globfree(&g);}if(stat(selected,&st)<0)FAIL("usb_stat",AVERROR(errno));if(!S_ISREG(st.st_mode))FAIL("usb_not_regular_file",AVERROR(EINVAL));FILE *f=fopen(selected,"rb");if(!f)FAIL("usb_open",AVERROR(errno));unsigned char x[4];size_t n=fread(x,1,4,f);fclose(f);if(n!=4)FAIL("usb_read",AVERROR(EIO));}
     avformat_network_init(); AVDictionary *opts=NULL;
-    av_dict_set(&opts,"protocol_whitelist",selected_local?"file":"http,tcp",0);
+    av_dict_set(&opts,"protocol_whitelist",selected_local?"file":"none",0);
     av_dict_set(&opts,"rw_timeout","5000000",0);
     // Disable nested playlist/manifest demuxers and limit probing.
     av_dict_set(&opts,"format_whitelist","matroska,webm,mov,mp4,m4a,3gp,3g2,mj2",0);
@@ -159,17 +168,17 @@ ContainerSource *container_open(void){
     s->fmt->interrupt_callback=(AVIOInterruptCB){read_interrupted,s};
     const char *input_name=selected;
     if(!selected_local){
-        int network=http_reader_open(selected,&s->http);
-        if(network<0){av_dict_free(&opts);FAIL("http_ring_open",AVERROR(EIO));}
-        if(network>0){
-            unsigned char *buffer=av_malloc(64u*1024u);
-            s->custom_io=buffer?avio_alloc_context(buffer,64*1024,0,s->http,ring_read,NULL,http_reader_seekable(s->http)?ring_seek:NULL):NULL;
-            if(!s->custom_io){av_free(buffer);av_dict_free(&opts);FAIL("http_ring_alloc",AVERROR(ENOMEM));}
-            s->custom_io->seekable=http_reader_seekable(s->http)?AVIO_SEEKABLE_NORMAL:0;
-            s->fmt->pb=s->custom_io;s->fmt->flags|=AVFMT_FLAG_CUSTOM_IO;http_ring=1;
-            // Custom I/O does not use URL protocols. Probe only the allowed formats.
-            input_name="stream";
-        }
+        int network=http_reader_open(selected,selected_auth,&s->http);
+        // The reader owns its copy of the header; clear the handoff buffer.
+        memset(selected_auth,0,sizeof selected_auth);
+        if(network!=1){av_dict_free(&opts);FAIL(network==0?"http_transport_unavailable":"http_ring_open",AVERROR(EIO));}
+        unsigned char *buffer=av_malloc(64u*1024u);
+        s->custom_io=buffer?avio_alloc_context(buffer,64*1024,0,s->http,ring_read,NULL,http_reader_seekable(s->http)?ring_seek:NULL):NULL;
+        if(!s->custom_io){av_free(buffer);av_dict_free(&opts);FAIL("http_ring_alloc",AVERROR(ENOMEM));}
+        s->custom_io->seekable=http_reader_seekable(s->http)?AVIO_SEEKABLE_NORMAL:0;
+        s->fmt->pb=s->custom_io;s->fmt->flags|=AVFMT_FLAG_CUSTOM_IO;http_ring=1;
+        // No network URL or credentials are passed to libavformat, ever.
+        input_name="stream";
     }
     int rc=avformat_open_input(&s->fmt,input_name,NULL,&opts);av_dict_free(&opts);if(rc<0)FAIL("avformat_open_input",rc);
     rc=avformat_find_stream_info(s->fmt,NULL);if(rc<0)FAIL("find_stream_info",rc);
@@ -190,8 +199,18 @@ ContainerSource *container_open(void){
             ((a->codec_id==AV_CODEC_ID_DTS||a->codec_id==AV_CODEC_ID_TRUEHD)&&avcodec_find_decoder(a->codec_id));
         char lang[12]="";AVDictionaryEntry *entry=av_dict_get(st->metadata,"language",NULL,0);
         if(entry){size_t j=0;for(;j<sizeof lang-1&&entry->value[j]&&isalnum((unsigned char)entry->value[j]);j++)lang[j]=entry->value[j];lang[j]=0;}
-        char item[220];int n=snprintf(item,sizeof item,"%s{\"Index\":%d,\"streamIndex\":%u,\"Codec\":\"%s\",\"Channels\":%d,\"SampleRate\":%d,\"Language\":\"%s\",\"supported\":%s}",ordinal?",":"",ordinal,i,avcodec_get_name(a->codec_id),a->ch_layout.nb_channels,a->sample_rate,lang,supported?"true":"false");
-        if(n<0||(size_t)n>=sizeof item||used+(size_t)n+2>=sizeof tracks)break;
+        char item[220+TRACK_TITLE_FIELD_MAX];int n=snprintf(item,220,"%s{\"Index\":%d,\"streamIndex\":%u,\"Codec\":\"%s\",\"Channels\":%d,\"SampleRate\":%d,\"Language\":\"%s\",\"supported\":%s}",ordinal?",":"",ordinal,i,avcodec_get_name(a->codec_id),a->ch_layout.nb_channels,a->sample_rate,lang,supported?"true":"false");
+        if(n<0||n>=220||used+(size_t)n+2>=sizeof tracks)break;
+        // Preserve the legacy inventory capacity: reserve enough room for
+        // every remaining base record before adding optional local titles.
+        if(selected_local){
+            const size_t remaining=(size_t)((audio_count<256?audio_count:256)-ordinal-1);
+            const size_t reserve=remaining*220u+3u;
+            if(sizeof tracks-used>reserve+(size_t)n){
+                AVDictionaryEntry *title=av_dict_get(st->metadata,"title",NULL,0);
+                if(title)n=(int)track_append_title(item,sizeof item,(size_t)n,title->value,sizeof tracks-used-reserve);
+            }
+        }
         memcpy(tracks+used,item,(size_t)n);used+=(size_t)n;ordinal++;
     }
     tracks[used++]=']';tracks[used]=0;

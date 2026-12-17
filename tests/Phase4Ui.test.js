@@ -68,3 +68,20 @@ test('sidebar visibility is checked in both layouts and refreshed when mode chan
     const config=read('pages/settings/tabs/PlayerTab.js').split("starfish-launch-mode-select', [")[1].split('], PlayerSettings')[0];
     assert.equal((config.match(/value:/g)||[]).length,3);assert.equal((config.match(/description:/g)||[]).length,3);
 });
+
+test('USB track menu writes untrusted title via textContent, ordinary renderer stays unchanged',async()=>{
+    const malicious='<img src=x onerror=alert(1)> & Дубляж';
+    const label={textContent:''};
+    const button={querySelector:()=>label,addEventListener(){}};
+    const el={innerHTML:'',querySelectorAll:()=>[button],querySelector:()=>null};
+    class BaseMenu { constructor(osd){this.osd=osd;this.$el=el;} updateFocus(){} }
+    const Menu=loadClass('TrackMenu',{BaseMenu,i18n:{t:x=>x},languageManager:{hasFavorites:()=>false},platformInfo:{isWebOS:true},PlayerSettings:{get:()=>false}});
+    const player={localPlayback:true,backendType:'starfish',getAudioTracks:()=>[{Index:0,DisplayTitle:malicious,Codec:'ac3'}]};
+    const m=new Menu({player,currentAudioIndex:0});m.type='audio';m.updateFocus=()=>{};
+    await m.render();
+    assert.ok(!el.innerHTML.includes(malicious));assert.equal(label.textContent,malicious);
+    player.localPlayback=false;
+    player.getAudioTracks=()=>[{Index:0,DisplayTitle:'Jellyfin track',Codec:'ac3'}];
+    await m.render();
+    assert.ok(el.innerHTML.includes('Jellyfin track'));
+});

@@ -2,6 +2,7 @@
 /* Glue only: network ring, condition variables, Range reconnects and libcurl
  * transport are the actual unmodified standalone Phase3D implementations. */
 #include "http_reader_bridge.h"
+#include "starfish_security.h"
 #include "wnk/net/http_stream.hpp"
 #include <memory>
 using wnk::net::HttpStream;
@@ -9,8 +10,10 @@ using wnk::net::HttpStreamOptions;
 using wnk::net::HttpTransport;
 using wnk::net::NetError;
 struct HttpReader { std::unique_ptr<HttpStream> stream; };
-extern "C" int http_reader_open(const char *url,HttpReader **out){
+extern "C" int http_reader_open(const char *url,const char *auth_token,HttpReader **out){
+    if(!out)return -1;
     *out=nullptr;
+    if(!url || !starfish_valid_auth_token(auth_token))return -1;
     try {
         auto transport=wnk::net::make_curl_transport();
         if(!transport)return 0;
@@ -18,6 +21,8 @@ extern "C" int http_reader_open(const char *url,HttpReader **out){
         // The existing service accepts private HTTP IPv4 only. Do not let
         // redirects bypass that restriction; proxies are disabled by transport.
         options.max_redirects=0;
+        // HttpStream copies these headers for every Range request and reconnect.
+        options.headers.emplace_back("Authorization", std::string("MediaBrowser Token=\"") + auth_token + "\"");
         auto r=std::make_unique<HttpReader>();
         r->stream=std::make_unique<HttpStream>(std::shared_ptr<HttpTransport>(std::move(transport)),url,options);
         if(!r->stream->open())return -1;

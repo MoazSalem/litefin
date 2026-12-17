@@ -6,7 +6,7 @@
 typedef struct ContainerSource ContainerSource;
 typedef struct { const unsigned char *data; unsigned size; int type; int64_t pts_ns; int64_t pace_ns; } MediaPacket;
 typedef struct { int width,height,fps_num,fps_den,hevc,dv_profile,dv_source,transfer,audio_rate,audio_channels,seekable; int64_t duration_ms; const char *audio; } MediaInfo;
-int container_select(const char *url,int audio_index);
+int container_select(const char *url,int audio_index,const char *auth_token);
 ContainerSource *container_open(void);
 void container_error_json(char *out,size_t size);
 void container_subtitle_tracks_json(char *out,size_t size);

@@ -69,3 +69,28 @@ test('USB browsing and refresh use ordinary usbBrowse only; no forced service ex
     assert.match(source,/i18n\.t\('Refresh'\),\(\)=>browse\(\)/);
     assert.doesNotMatch(source,/usbRefresh|freshUsbBrowse|monitorDevices|usbDeviceSignature/);
 });
+
+test('USB audio titles keep Cyrillic metadata, ordinal fallback and invalid-title safety',()=>{
+    const {p,session}=localPlayer();
+    const hex=s=>Buffer.from(s,'utf8').toString('hex');
+    const base={Codec:'ac3',Channels:2,Language:'rus',supported:true};
+    session.active={lastStatus:{audioTracks:[
+        {...base,Index:0,titleHex:hex('Дубляж (Мосфильм)')},
+        {...base,Index:1,titleHex:hex('Многоголосый закадровый')},
+        {...base,Index:2},
+        {...base,Index:3,titleHex:'ff'},
+        {...base,Index:4,titleHex:hex('<img src=x onerror=alert(1)>')},
+        {...base,Index:5,titleHex:hex('a\u202eb\n c')},
+        {...base,Index:7,titleHex:'00'.repeat(193)},
+        {...base,Index:8,supported:false,titleHex:hex('Not supported')}
+    ]}};
+    const tracks=p.getAudioTracks();
+    assert.deepEqual(tracks.map(t=>t.Index),[0,1,2,3,4,5,7]);
+    assert.equal(tracks[0].DisplayTitle,'Дубляж (Мосфильм) · AC3 · 2 ch · rus');
+    assert.equal(tracks[1].DisplayTitle,'Многоголосый закадровый · AC3 · 2 ch · rus');
+    assert.equal(tracks[2].DisplayTitle,'#3 · AC3 · 2 ch · rus');
+    assert.equal(tracks[3].DisplayTitle,'#4 · AC3 · 2 ch · rus');
+    assert.equal(tracks[4].DisplayTitle,'<img src=x onerror=alert(1)> · AC3 · 2 ch · rus');
+    assert.equal(tracks[5].DisplayTitle,'a b  c · AC3 · 2 ch · rus');
+    assert.equal(tracks[6].DisplayTitle,'#8 · AC3 · 2 ch · rus');
+});

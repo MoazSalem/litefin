@@ -1,0 +1,171 @@
+name: webOS Starfish (experimental ARM32)
+
+# This workflow is independent of Release, prerelease and Tauri packaging.
+on:
+  workflow_dispatch:
+    inputs:
+      frontend:
+        description: 'Modern frontend (default), or Normal for older webOS'
+        type: choice
+        options:
+          - modern
+          - normal
+        default: modern
+  push:
+    branches:
+      - feat/webos-starfish-integrated
+    paths:
+      - '.github/workflows/webos-starfish-experimental.yml'
+      - 'webos-starfish/**'
+      - 'src/**'
+      - 'tests/**'
+      - 'gulpfile.mjs'
+      - 'package*.json'
+      - 'webpack.config.cjs'
+      - 'appinfo.json'
+      - 'services/**'
+  pull_request:
+    paths:
+      - '.github/workflows/webos-starfish-experimental.yml'
+      - 'webos-starfish/**'
+      - 'src/webos/**'
+      - 'src/player/core/StarfishPlayer.js'
+      - 'src/player/osd/**'
+      - 'src/components/Sidebar.js'
+      - 'src/styles/player-osd.css'
+      - 'src/styles/usb-playback.css'
+      - 'src/utils/PlayerSettings.js'
+      - 'src/pages/settings/**'
+      - 'tests/Phase4*.test.js'
+      - 'tests/StarfishAvailability.test.js'
+      - 'gulpfile.mjs'
+      - 'package*.json'
+      - 'webpack.config.cjs'
+      - 'appinfo.json'
+      - 'services/**'
+
+permissions:
+  contents: read
+
+jobs:
+  experimental-arm32:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      FRONTEND: ${{ inputs.frontend || 'modern' }}
+      NDK_TAG: webos-d7ed7ee
+      NDK_SHA256: 32816626e99fb34922a49d0c639f7c8a30356fffb222372d4823027f1382f640
+      RUST_VERSION: '1.100.1'
+      JOBS: '2'
+      WEBOS_NDK: ${{ runner.temp }}/webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot
+      WNK_BUILD_CACHE: ${{ runner.temp }}/starfish-cache
+      FFMPEG_PREFIX: ${{ runner.temp }}/starfish-ffmpeg
+      STAGING: ${{ runner.temp }}/litefin-starfish-stage
+      OUTPUT: ${{ runner.temp }}/litefin-starfish-artifact
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config python3 curl xz-utils openssl libcurl4t64
+      - name: Verify focused integration tests
+        run: |
+          node --test tests/Phase4Starfish.test.js tests/Phase4Ui.test.js tests/Phase4Usb.test.js tests/StarfishAvailability.test.js
+          bash webos-starfish/native/tests/run-security-test.sh
+          bash webos-starfish/native/tests/run-track-metadata-test.sh
+          bash webos-starfish/native/tests/run-http-test.sh
+          bash webos-starfish/native/tests/run-mock.sh
+          python3 webos-starfish/native/tests/run-usb-test.py
+          python3 webos-starfish/native/tests/run-usb-resume-test.py
+          python3 webos-starfish/TEST-IPK.py
+          python3 webos-starfish/TEST-STAGING.py
+      - name: Install pinned ARM soft-float SDK and Rust
+        run: |
+          set -euo pipefail
+          mkdir -p "$(dirname "$WEBOS_NDK")"
+          sdk="$RUNNER_TEMP/webos-arm-sdk.tar.gz"
+          # The same GCC 12.2 ARM SDK version as the local device-tested build.
+          # Digest cross-reference: sostk/cloudstream-webos-native's documented NDK setup.
+          curl --fail --location --retry 3 --output "$sdk" \
+            "https://github.com/openlgtv/buildroot-nc4/releases/download/$NDK_TAG/arm-webos-linux-gnueabi_sdk-buildroot.tar.gz"
+          printf '%s  %s\n' "$NDK_SHA256" "$sdk" | sha256sum -c -
+          tar -xzf "$sdk" -C "$(dirname "$WEBOS_NDK")"
+          rm -f "$sdk"
+          (cd "$WEBOS_NDK" && ./relocate-sdk.sh)
+          test "$("$WEBOS_NDK/bin/arm-webos-linux-gnueabi-gcc" -dumpmachine)" = arm-webos-linux-gnueabi
+          rustup toolchain install "$RUST_VERSION" --profile minimal --target armv7-unknown-linux-gnueabi
+          rustup default "$RUST_VERSION"
+      - name: Create disposable experimental source tree
+        run: |
+          set -euo pipefail
+          case "$FRONTEND" in modern|normal) ;; *) exit 1 ;; esac
+          mkdir -p "$STAGING" "$OUTPUT/corresponding-source"
+          git archive --format=tar HEAD | tar -xf - -C "$STAGING"
+          python3 "$STAGING/webos-starfish/PREPARE-STAGING.py" "$STAGING"
+      - name: Build pinned FFmpeg and ARM native service
+        run: |
+          set -euo pipefail
+          bash "$STAGING/webos-starfish/BUILD-HTTP-FFMPEG.sh"
+          bash "$STAGING/webos-starfish/native/BUILD-NATIVE.sh"
+          # Include exact source provenance in the IPK's notices.
+          cat > "$STAGING/webos-starfish/native/service/licenses/SOURCE.txt" <<NOTICE
+          Experimental ARM32 build (not part of the standard release).
+          Source commit: $GITHUB_SHA
+          Source repository: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY
+          FFmpeg 9.0 source: https://ffmpeg.org/releases/ffmpeg-9.0.tar.xz
+          FFmpeg SHA-256: 7f607a00dd0d28a729d5a4811205812eef01cf6ef6155025febb6f36a9062d52
+          Configuration: webos-starfish/BUILD-HTTP-FFMPEG.sh and phase3d-reference/tools/build-ffmpeg.sh.
+          ARM SDK: openlgtv/buildroot-nc4 $NDK_TAG
+          ARM SDK SHA-256: $NDK_SHA256
+          Rust: $RUST_VERSION, Cargo.lock and corresponding vendored crate sources.
+          The matching source bundle is included with this workflow artifact.
+          NOTICE
+      - name: Package only the experimental frontend
+        run: |
+          set -euo pipefail
+          cd "$STAGING"
+          npm ci
+          export LITEFIN_PHASE4_SERVICE="$STAGING/webos-starfish/native/service"
+          npm run "package:webos-$FRONTEND"
+          version=$(node -p "require('./package.json').version")
+          variant="${FRONTEND^}"
+          input="Litefin-$version-webOS-$variant.ipk"
+          output="$OUTPUT/Litefin-$version-webOS-Starfish-Experimental-$variant-ARM32.ipk"
+          python3 webos-starfish/VERIFY-AND-FIX-IPK.py "$input" "$output"
+      - name: Attach matching source and license material
+        run: |
+          set -euo pipefail
+          source="$OUTPUT/corresponding-source"
+          git archive --format=tar.gz --prefix=litefin/ HEAD > "$source/litefin-source.tar.gz"
+          cp "$WNK_BUILD_CACHE/ffmpeg/ffmpeg-9.0.tar.xz" "$source/"
+          # Record the exact configure command and generated configuration.
+          mapfile -t configs < <(find "$WNK_BUILD_CACHE/ffmpeg" -name config.mak -path '*/ffbuild/config.mak')
+          test "${#configs[@]}" -eq 1
+          ffroot="$(dirname "$(dirname "${configs[0]}")")"
+          tar -czf "$source/ffmpeg-build-config.tar.gz" -C "$ffroot" config.h ffbuild/config.mak
+          (
+            cd "$source"
+            cargo vendor --locked --manifest-path "$STAGING/webos-starfish/native/third_party/libdovi/Cargo.toml" rust-vendor > cargo-vendor-config.toml
+            tar -czf rust-vendor.tar.gz rust-vendor
+            rm -rf rust-vendor
+          )
+          cp -R "$STAGING/webos-starfish/native/service/licenses" "$OUTPUT/licenses"
+          (
+            cd "$OUTPUT"
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+          )
+      - name: Upload review artifact (no GitHub Release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Litefin-Starfish-Experimental-${{ inputs.frontend || 'modern' }}-ARM32
+          path: ${{ runner.temp }}/litefin-starfish-artifact/
+          if-no-files-found: error
+          retention-days: 14

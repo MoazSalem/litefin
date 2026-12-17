@@ -1,11 +1,11 @@
 {
-  "id": "org.litefin.phase4.starfish",
+  "id": "org.litefin.starfish.starfish",
   "description": "Litefin integrated Starfish playback service",
   "engine": "native",
   "executable": "starfish-probe",
   "services": [
     {
-      "name": "org.litefin.phase4.starfish",
+      "name": "org.litefin.starfish.starfish",
       "description": "Litefin integrated Starfish playback service",
       "commands": [
         {

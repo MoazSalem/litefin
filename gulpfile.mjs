@@ -59,7 +59,7 @@ const version = versionMatch ? versionMatch[1] : '0.0.0';
 // Read appId from appinfo.json so we can predict the IPK filename that
 // ares-package generates and rename it to match our naming convention.
 const appinfoContent = JSON.parse(readFileSync('./appinfo.json', 'utf8'));
-const appId = appinfoContent.id; // e.g. org.litefin.phase4
+const appId = appinfoContent.id; // e.g. org.litefin.app
 
 console.log(`Package Version: ${version}`);
 
@@ -391,8 +391,8 @@ async function createIpk(buildDir, outputDir, finalName, includeServices = true)
             }
             const manifestPath = path.join(stagingDir, 'appinfo.json');
             const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-            if (manifest.id !== 'org.litefin.phase4') {
-                throw new Error('Starfish review package must use the separate org.litefin.phase4 identity');
+            if (manifest.id !== 'org.litefin.starfish') {
+                throw new Error('Starfish experimental package must use the separate org.litefin.starfish identity');
             }
             const indexPath = path.join(stagingDir, 'index.html');
             const html = readFileSync(indexPath, 'utf8');
