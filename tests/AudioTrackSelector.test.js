@@ -963,3 +963,47 @@ test('isAudioTrackNativelyPlayable: Video transcode session respects HLS transpo
     // TrueHD cannot direct stream in an HLS transport stream, so it requires transcode
     assert.strictEqual(isAudioTrackNativelyPlayable(mediaSource.MediaStreams[1], mediaSource, 'webos'), false);
 });
+
+test('standalone FLAC music DirectPlays even when FLAC in video passthrough is disabled', () => {
+    const { isAudioTrackNativelyPlayable, doesAudioTrackRequireDirectStream } = setup({
+        enableFlacInVideo: false
+    });
+
+    const musicSource = {
+        Id: 'music-flac',
+        Container: 'flac',
+        MediaStreams: [{ Index: 0, Type: 'Audio', Codec: 'flac', Channels: 2, IsDefault: true }]
+    };
+    const flacTrack = musicSource.MediaStreams[0];
+
+    assert.strictEqual(
+        isAudioTrackNativelyPlayable(flacTrack, musicSource, 'tizen'),
+        true,
+        'Standalone FLAC music must be natively playable on Tizen'
+    );
+    assert.strictEqual(
+        doesAudioTrackRequireDirectStream(musicSource, 0, 'tizen'),
+        false,
+        'Standalone FLAC music must not be escalated to Remux/DirectStream'
+    );
+
+    const videoSource = {
+        Id: 'video-mkv',
+        Container: 'mkv',
+        MediaStreams: [
+            { Index: 0, Type: 'Video', Codec: 'h264' },
+            { Index: 1, Type: 'Audio', Codec: 'flac', Channels: 2, IsDefault: true }
+        ]
+    };
+
+    assert.strictEqual(
+        isAudioTrackNativelyPlayable(videoSource.MediaStreams[1], videoSource, 'tizen'),
+        false,
+        'FLAC embedded in a video container must still follow enableFlacInVideo'
+    );
+    assert.strictEqual(
+        doesAudioTrackRequireDirectStream(videoSource, 1, 'tizen'),
+        true,
+        'FLAC in MKV must still require server processing while enableFlacInVideo is off'
+    );
+});

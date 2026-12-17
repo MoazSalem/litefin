@@ -10,6 +10,7 @@
 import Hls from 'hls.js';
 import Screenfull from 'screenfull';
 import { MediaHelper } from './MediaHelper.js';
+import { isAudioOnlyMediaSource } from './StreamUtils.js';
 import { logger } from '../../utils/Logger.js';
 import { PlayerSettings } from '../../utils/PlayerSettings.js';
 import { getDeviceCapabilities } from '../../api/DeviceProfile.js';
@@ -1957,13 +1958,21 @@ export class HtmlVideoPlayer {
         }
 
         // ── Gather Jellyfin audio streams from current media source ──────────
-        const mediaStreams = this._currentPlayOptions?.mediaSource?.MediaStreams || [];
+        const mediaSource = this._currentPlayOptions?.mediaSource;
+        const mediaStreams = mediaSource?.MediaStreams || [];
+        const isAudioOnly = isAudioOnlyMediaSource(mediaSource);
         const jellyfinAudioStreams = mediaStreams.filter(s => {
             if (s.Type !== 'Audio') return false;
             const codec = (s.Codec || '').toLowerCase();
             if (codec === 'truehd' && !isTrueHdSupported()) return false;
             if ((codec.includes('dts') || codec === 'dca') && !isDtsSupported()) return false;
-            if ((codec === 'flac' || codec === 'alac') && !PlayerSettings.get('enableFlacInVideo')) return false;
+            if (
+                (codec === 'flac' || codec === 'alac') &&
+                !(codec === 'flac' && isAudioOnly) &&
+                !PlayerSettings.get('enableFlacInVideo')
+            ) {
+                return false;
+            }
             return true;
         });
 

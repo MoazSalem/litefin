@@ -59,6 +59,48 @@ export const isDtsSupported = () => {
     }
 };
 
+// Containers that only ever carry audio (standalone music, audiobooks, podcasts).
+const AUDIO_ONLY_CONTAINERS = new Set([
+    'flac',
+    'mp3',
+    'aac',
+    'm4a',
+    'm4b',
+    'ogg',
+    'oga',
+    'opus',
+    'wav',
+    'wma',
+    'webma',
+    'ape',
+    'aiff',
+    'aif',
+    'mid',
+    'midi',
+    'mp2',
+    'mpa',
+    'mka',
+    'dsf',
+    'dff'
+]);
+
+/**
+ * Determine whether a MediaSource is an audio-only item (music, audiobook,
+ * podcast) rather than a video container. Video-only constraints such as
+ * enableFlacInVideo must not be applied to standalone audio files.
+ *
+ * @param {Object} [mediaSource] - Jellyfin MediaSource object
+ * @returns {boolean} True when the source carries audio but no video stream
+ */
+export function isAudioOnlyMediaSource(mediaSource) {
+    if (!mediaSource) return false;
+    const streams = Array.isArray(mediaSource.MediaStreams) ? mediaSource.MediaStreams : [];
+    if (streams.some((s) => s && s.Type === 'Video')) return false;
+    const container = String(mediaSource.Container || '').toLowerCase();
+    if (AUDIO_ONLY_CONTAINERS.has(container)) return true;
+    return streams.length > 0 && streams.some((s) => s && s.Type === 'Audio');
+}
+
 /**
  * Check whether an audio track is natively playable by the current device
  * and player settings without forcing a server transcode.
@@ -271,6 +313,12 @@ export function isAudioTrackNativelyPlayable(track, mediaSource = null, backendT
             backendType === 'webos' || (!backendType && isWebOS && PlayerSettings.get('playerBackend') !== 'html5');
         if (codec === 'flac' && isWebOSNative) {
             return !(track.Channels > 2);
+        }
+        // Standalone FLAC audio files (.flac music, audiobooks) always play
+        // directly. enableFlacInVideo only gates FLAC tracks embedded in video
+        // containers, which suffer from Tizen A/V sync drift.
+        if (codec === 'flac' && isAudioOnlyMediaSource(mediaSource)) {
+            return true;
         }
         return PlayerSettings.get('enableFlacInVideo') === true;
     }

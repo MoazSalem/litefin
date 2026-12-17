@@ -8,6 +8,7 @@
  */
 
 import { MediaHelper } from './MediaHelper.js';
+import { isAudioOnlyMediaSource } from './StreamUtils.js';
 import { logger } from '../../utils/Logger.js';
 import { detectTizenVersion, getDeviceCapabilities } from '../../api/profiles/TizenProfile.js';
 import { PlayerSettings } from '../../utils/PlayerSettings.js';
@@ -2760,17 +2761,24 @@ export class TizenAVPlayer {
             }
 
             // Extract all audio streams from the Jellyfin MediaSource metadata
-            let jellyfinAudioStreams = this._currentPlayOptions.mediaSource.MediaStreams.filter(
-                (s) => s.Type === 'Audio'
-            );
+            const mediaSource = this._currentPlayOptions.mediaSource;
+            let jellyfinAudioStreams = mediaSource.MediaStreams.filter((s) => s.Type === 'Audio');
+            const isAudioOnly = isAudioOnlyMediaSource(mediaSource);
 
             // Filter out unsupported passthrough audio formats (TrueHD/DTS/FLAC in video)
             // Tizen AVPlay omits unsupported DTS/TrueHD/FLAC tracks from getTotalTrackInfo().
+            // Standalone FLAC music files are always playable and must not be filtered out.
             jellyfinAudioStreams = jellyfinAudioStreams.filter((track) => {
                 const codec = (track.Codec || '').toLowerCase();
                 if (codec === 'truehd' && !isTrueHdSupported()) return false;
                 if ((codec.includes('dts') || codec === 'dca') && !isDtsSupported()) return false;
-                if ((codec === 'flac' || codec === 'alac') && !PlayerSettings.get('enableFlacInVideo')) return false;
+                if (
+                    (codec === 'flac' || codec === 'alac') &&
+                    !(codec === 'flac' && isAudioOnly) &&
+                    !PlayerSettings.get('enableFlacInVideo')
+                ) {
+                    return false;
+                }
                 return true;
             });
 
@@ -3725,13 +3733,21 @@ export class TizenAVPlayer {
 
         try {
             // Retrieve backend-visible Jellyfin audio streams (matching JellyfinPlayer._getBackendAudioTracks)
-            const mediaStreams = this._currentPlayOptions?.mediaSource?.MediaStreams || [];
+            const mediaSource = this._currentPlayOptions?.mediaSource;
+            const mediaStreams = mediaSource?.MediaStreams || [];
+            const isAudioOnly = isAudioOnlyMediaSource(mediaSource);
             const jellyfinAudioStreams = mediaStreams.filter((s) => {
                 if (s.Type !== 'Audio') return false;
                 const codec = (s.Codec || '').toLowerCase();
                 if (codec === 'truehd' && !isTrueHdSupported()) return false;
                 if ((codec.includes('dts') || codec === 'dca') && !isDtsSupported()) return false;
-                if ((codec === 'flac' || codec === 'alac') && !PlayerSettings.get('enableFlacInVideo')) return false;
+                if (
+                    (codec === 'flac' || codec === 'alac') &&
+                    !(codec === 'flac' && isAudioOnly) &&
+                    !PlayerSettings.get('enableFlacInVideo')
+                ) {
+                    return false;
+                }
                 return true;
             });
 

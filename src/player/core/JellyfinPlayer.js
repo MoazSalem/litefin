@@ -83,6 +83,7 @@ import {
     isTrueHdSupported,
     isDtsSupported,
     isAudioTrackNativelyPlayable,
+    isAudioOnlyMediaSource,
     isLanguageMatch,
     getEffectiveSubtitleMode,
     isForcedStream,
@@ -2442,6 +2443,14 @@ export class JellyfinPlayer extends EventEmitter {
                 autoPlay: options.autoPlay
             };
 
+            log.debug('[ResumeTrace] JellyfinPlayer.play:', {
+                itemId: options.itemId,
+                playMethod,
+                inputStartPositionTicks: options.startPositionTicks ?? null,
+                playerStartPositionTicks: backendOptions.playerStartPositionTicks ?? null,
+                transcodingOffsetTicks: streamInfo.transcodingOffsetTicks ?? 0
+            });
+
             /*
              * -------------------------------------------------------------------------
              * Pre-flight Subtitle Awaiting
@@ -4299,8 +4308,18 @@ export class JellyfinPlayer extends EventEmitter {
 
             // Omit FLAC / ALAC in video containers if enableFlacInVideo setting is disabled.
             // That setting is Tizen-only: webOS lists FLAC tracks in video.audioTracks.
+            // Standalone FLAC audio files (music, audiobooks) are always exposed regardless.
             const isWebOSFlac = codec === 'flac' && this._backendType === 'webos';
-            if ((codec === 'flac' || codec === 'alac') && !isWebOSFlac && !PlayerSettings.get('enableFlacInVideo')) {
+            const isStandaloneFlac =
+                codec === 'flac' &&
+                typeof isAudioOnlyMediaSource === 'function' &&
+                isAudioOnlyMediaSource(mediaSource);
+            if (
+                (codec === 'flac' || codec === 'alac') &&
+                !isWebOSFlac &&
+                !isStandaloneFlac &&
+                !PlayerSettings.get('enableFlacInVideo')
+            ) {
                 return false;
             }
 
