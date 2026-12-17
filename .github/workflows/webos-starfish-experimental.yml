@@ -57,12 +57,14 @@ jobs:
       NDK_SHA256: 32816626e99fb34922a49d0c639f7c8a30356fffb222372d4823027f1382f640
       RUST_VERSION: '1.100.1'
       JOBS: '2'
-      WEBOS_NDK: ${{ runner.temp }}/webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot
-      WNK_BUILD_CACHE: ${{ runner.temp }}/starfish-cache
-      FFMPEG_PREFIX: ${{ runner.temp }}/starfish-ffmpeg
-      STAGING: ${{ runner.temp }}/litefin-starfish-stage
-      OUTPUT: ${{ runner.temp }}/litefin-starfish-artifact
     steps:
+      - name: Initialize runner paths
+        run: |
+          echo "WEBOS_NDK=$RUNNER_TEMP/webos-sdk/arm-webos-linux-gnueabi_sdk-buildroot" >> "$GITHUB_ENV"
+          echo "WNK_BUILD_CACHE=$RUNNER_TEMP/starfish-cache" >> "$GITHUB_ENV"
+          echo "FFMPEG_PREFIX=$RUNNER_TEMP/starfish-ffmpeg" >> "$GITHUB_ENV"
+          echo "STAGING=$RUNNER_TEMP/litefin-starfish-stage" >> "$GITHUB_ENV"
+          echo "OUTPUT=$RUNNER_TEMP/litefin-starfish-artifact" >> "$GITHUB_ENV"
       - name: Checkout
         uses: actions/checkout@v4
         with:
