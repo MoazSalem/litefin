@@ -487,14 +487,17 @@ class DetailsPage extends Page {
                     this._item.UserData.LastPlayedDate = match.LastPlayedDate;
                 }
 
-                // Update stop snapshot so local memory aligns with committed server state
+                // Update stop snapshot so local memory aligns with committed server state.
+                // Only mark as near-complete (position cleared) when Played is true and no
+                // active resume position remains; previously-watched items being rewatched
+                // carry Played: true alongside a non-zero PlaybackPositionTicks.
                 const stopSnapshot = {
                     itemId: this._item.Id,
                     seriesId: this._item.SeriesId || null,
                     seasonId: this._item.SeasonId || null,
                     positionTicks: match.PlaybackPositionTicks || 0,
                     durationTicks: this._item.RunTimeTicks || 0,
-                    isNearComplete: Boolean(match.Played),
+                    isNearComplete: Boolean(match.Played) && !(match.PlaybackPositionTicks > 0),
                     timestamp: Date.now()
                 };
                 state.set(`playback:lastStopped:${this._item.Id}`, stopSnapshot);

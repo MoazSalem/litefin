@@ -538,17 +538,6 @@ class PlayerPage extends Page {
                 );
             }
 
-            // Diagnostic trace for resume-position resolution across route params,
-            // local stop snapshots, and server item UserData.
-            log.debug('[ResumeTrace] PlayerPage.onInit:', {
-                itemId: this._item?.Id,
-                resume,
-                paramStartPositionTicks: startPositionTicks,
-                lastStoppedTicks: lastStopped?.positionTicks ?? null,
-                userDataTicks: this._item?.UserData?.PlaybackPositionTicks ?? null,
-                resolvedResumePosition: this._resumePosition
-            });
-
             // Initialize the player
             await this._initPlayer();
 
@@ -1913,11 +1902,6 @@ class PlayerPage extends Page {
                 autoPlay: syncPlayManager.wantsAutoPlay(),
                 playbackSpeed: this._getStartSpeed(item)
             };
-
-            log.debug('[ResumeTrace] PlayerPage._startPlayback:', {
-                itemId: item?.Id,
-                startPositionTicks: playOptions.startPositionTicks
-            });
 
             // ----------------------------------------------------------------
             // Preserve any playback-mode override that was set before this call

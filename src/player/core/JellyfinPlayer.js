@@ -2443,14 +2443,6 @@ export class JellyfinPlayer extends EventEmitter {
                 autoPlay: options.autoPlay
             };
 
-            log.debug('[ResumeTrace] JellyfinPlayer.play:', {
-                itemId: options.itemId,
-                playMethod,
-                inputStartPositionTicks: options.startPositionTicks ?? null,
-                playerStartPositionTicks: backendOptions.playerStartPositionTicks ?? null,
-                transcodingOffsetTicks: streamInfo.transcodingOffsetTicks ?? 0
-            });
-
             /*
              * -------------------------------------------------------------------------
              * Pre-flight Subtitle Awaiting
