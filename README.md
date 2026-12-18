@@ -144,8 +144,8 @@ Litefin can be installed on LG TVs using the **Homebrew Channel**:
 
 If Litefin is useful to you, please consider supporting the development:
 
-- [**Buy me a coffee**](https://buymeacoffee.com/moazsalem)
 - [**Sponsor this project on GitHub**](https://github.com/sponsors/MoazSalem)
+- ~~Buy me a coffee~~ (Account suspened and donations refunded).
 
 <p>
   A massive thank you to the individuals supporting the development of <b>LiteFin</b>!
