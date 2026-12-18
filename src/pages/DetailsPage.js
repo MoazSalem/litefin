@@ -5997,7 +5997,7 @@ class DetailsPage extends Page {
 
         // The primary movie's media source and track indices are not valid for another file.
         // Let PlayerPage resolve that part's own defaults and saved track preferences.
-        const isOtherPart = targetItem && targetItem.Id !== this._item.Id;
+        const isOtherPart = targetItem && String(targetItem.Id) !== String(this._item.Id);
         eventBus.emit('player:play', {
             item: itemToPlay,
             resume: ghostMode ? false : resume,

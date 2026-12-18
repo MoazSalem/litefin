@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const source = readFileSync(new URL('../src/pages/DetailsPage.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../src/pages/DetailsPage.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 // Exercise the actual DetailsPage methods without initializing the TV DOM.
 function method(name, start, end, deps) {
