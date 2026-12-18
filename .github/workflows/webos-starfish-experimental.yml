@@ -4,14 +4,21 @@ name: webOS Starfish (experimental ARM32)
 on:
   workflow_dispatch:
     inputs:
+      tag_name:
+        description: 'Target release tag to attach binaries to (leave empty for artifacts only)'
+        required: false
+        type: string
       frontend:
-        description: 'Modern frontend (default), or Normal for older webOS'
+        description: 'Frontend to package (all builds both Modern and Normal)'
         type: choice
         options:
+          - all
           - modern
           - normal
-        default: modern
+        default: all
   push:
+    tags:
+      - 'v*'
     branches:
       - feat/webos-starfish-integrated
     paths:
@@ -45,14 +52,14 @@ on:
       - 'services/**'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   experimental-arm32:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      FRONTEND: ${{ inputs.frontend || 'modern' }}
+      FRONTEND: ${{ inputs.frontend || 'all' }}
       NDK_TAG: webos-d7ed7ee
       NDK_SHA256: 32816626e99fb34922a49d0c639f7c8a30356fffb222372d4823027f1382f640
       RUST_VERSION: '1.100.1'
@@ -68,7 +75,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Verify release tag branch ancestry
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          if [[ "$tag" == *-* ]]; then
+            target_branch="development"
+          else
+            target_branch="release"
+          fi
+          git fetch origin "$target_branch"
+          if ! git merge-base --is-ancestor HEAD "origin/$target_branch"; then
+            echo "::error::Tagged commit ($tag) does not belong to the $target_branch branch history!"
+            exit 1
+          fi
+          echo "Tag $tag verified as part of origin/$target_branch."
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
@@ -77,7 +101,7 @@ jobs:
       - name: Host build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake pkg-config python3 curl xz-utils openssl libcurl4t64
+          sudo apt-get install -y build-essential cmake pkg-config python3 curl xz-utils openssl libcurl4t64 zip
       - name: Verify focused integration tests
         run: |
           node --test tests/Phase4Starfish.test.js tests/Phase4Ui.test.js tests/Phase4Usb.test.js tests/StarfishAvailability.test.js
@@ -108,8 +132,8 @@ jobs:
       - name: Create disposable experimental source tree
         run: |
           set -euo pipefail
-          case "$FRONTEND" in modern|normal) ;; *) exit 1 ;; esac
-          mkdir -p "$STAGING" "$OUTPUT/corresponding-source"
+          case "$FRONTEND" in all|modern|normal) ;; *) exit 1 ;; esac
+          mkdir -p "$STAGING" "$OUTPUT/source/corresponding-source"
           git archive --format=tar HEAD | tar -xf - -C "$STAGING"
           python3 "$STAGING/webos-starfish/PREPARE-STAGING.py" "$STAGING"
       - name: Build pinned FFmpeg and ARM native service
@@ -130,22 +154,30 @@ jobs:
           Rust: $RUST_VERSION, Cargo.lock and corresponding vendored crate sources.
           The matching source bundle is included with this workflow artifact.
           NOTICE
-      - name: Package only the experimental frontend
+      - name: Package experimental frontends
         run: |
           set -euo pipefail
           cd "$STAGING"
           npm ci
           export LITEFIN_PHASE4_SERVICE="$STAGING/webos-starfish/native/service"
-          npm run "package:webos-$FRONTEND"
           version=$(node -p "require('./package.json').version")
-          variant="${FRONTEND^}"
-          input="Litefin-$version-webOS-$variant.ipk"
-          output="$OUTPUT/Litefin-$version-webOS-Starfish-Experimental-$variant-ARM32.ipk"
-          python3 webos-starfish/VERIFY-AND-FIX-IPK.py "$input" "$output"
+          if [ "$FRONTEND" = "all" ]; then
+            targets=(modern normal)
+          else
+            targets=("$FRONTEND")
+          fi
+          for target in "${targets[@]}"; do
+            mkdir -p "$OUTPUT/$target"
+            npm run "package:webos-$target"
+            variant="${target^}"
+            input="Litefin-$version-webOS-$variant.ipk"
+            output="$OUTPUT/$target/Litefin-$version-webOS-Starfish-Experimental-$variant-ARM32.ipk"
+            python3 webos-starfish/VERIFY-AND-FIX-IPK.py "$input" "$output"
+          done
       - name: Attach matching source and license material
         run: |
           set -euo pipefail
-          source="$OUTPUT/corresponding-source"
+          source="$OUTPUT/source/corresponding-source"
           git archive --format=tar.gz --prefix=litefin/ HEAD > "$source/litefin-source.tar.gz"
           cp "$WNK_BUILD_CACHE/ffmpeg/ffmpeg-9.0.tar.xz" "$source/"
           # Record the exact configure command and generated configuration.
@@ -159,15 +191,49 @@ jobs:
             tar -czf rust-vendor.tar.gz rust-vendor
             rm -rf rust-vendor
           )
-          cp -R "$STAGING/webos-starfish/native/service/licenses" "$OUTPUT/licenses"
+          cp -R "$STAGING/webos-starfish/native/service/licenses" "$OUTPUT/source/licenses"
           (
             cd "$OUTPUT"
-            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > "$OUTPUT/source/SHA256SUMS"
           )
-      - name: Upload review artifact (no GitHub Release)
+          version=$(node -p "require('$STAGING/package.json').version")
+          (
+            cd "$OUTPUT/source"
+            zip -rq "$OUTPUT/Litefin-$version-webOS-Starfish-Experimental-Corresponding-Source-ARM32.zip" .
+          )
+      - name: Upload Starfish assets to GitHub Release
+        if: (startsWith(github.ref, 'refs/tags/') || inputs.tag_name != '') && !cancelled()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag_name || github.ref_name }}
+          prerelease: ${{ contains(inputs.tag_name || github.ref_name, '-') }}
+          files: |
+            ${{ runner.temp }}/litefin-starfish-artifact/modern/*.ipk
+            ${{ runner.temp }}/litefin-starfish-artifact/normal/*.ipk
+            ${{ runner.temp }}/litefin-starfish-artifact/Litefin-*-webOS-Starfish-Experimental-Corresponding-Source-ARM32.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Upload Modern IPK artifact (Non-Release Run)
+        if: (!startsWith(github.ref, 'refs/tags/') && inputs.tag_name == '') && ((inputs.frontend || 'all') == 'all' || (inputs.frontend || 'all') == 'modern')
         uses: actions/upload-artifact@v4
         with:
-          name: Litefin-Starfish-Experimental-${{ inputs.frontend || 'modern' }}-ARM32
-          path: ${{ runner.temp }}/litefin-starfish-artifact/
+          name: Litefin-Starfish-Experimental-Modern-ARM32
+          path: ${{ runner.temp }}/litefin-starfish-artifact/modern/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Normal IPK artifact (Non-Release Run)
+        if: (!startsWith(github.ref, 'refs/tags/') && inputs.tag_name == '') && ((inputs.frontend || 'all') == 'all' || (inputs.frontend || 'all') == 'normal')
+        uses: actions/upload-artifact@v4
+        with:
+          name: Litefin-Starfish-Experimental-Normal-ARM32
+          path: ${{ runner.temp }}/litefin-starfish-artifact/normal/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Corresponding Source and Licenses artifact (Non-Release Run)
+        if: (!startsWith(github.ref, 'refs/tags/') && inputs.tag_name == '')
+        uses: actions/upload-artifact@v4
+        with:
+          name: Litefin-Starfish-Experimental-Corresponding-Source-ARM32
+          path: ${{ runner.temp }}/litefin-starfish-artifact/source/
           if-no-files-found: error
           retention-days: 14
