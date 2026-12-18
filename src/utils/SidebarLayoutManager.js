@@ -15,6 +15,8 @@
 import { storage } from './StorageService.js';
 import { logger } from './Logger.js';
 import { layoutManager } from '../ui/LayoutManager.js';
+import { platformInfo } from './PlatformInfo.js';
+import { hasIntegratedStarfish } from '../webos/StarfishAvailability.js';
 
 const log = logger.create('SidebarLayoutManager');
 
@@ -335,7 +337,11 @@ class SidebarLayoutManager {
      */
     getStaticItems() {
         const isModern = !layoutManager.isClassicSidebarLayout();
-        return isModern ? MODERN_STATIC_ITEMS : CLASSIC_STATIC_ITEMS;
+        const items = isModern ? MODERN_STATIC_ITEMS : CLASSIC_STATIC_ITEMS;
+        if (!platformInfo.isWebOS || !hasIntegratedStarfish()) return items;
+        const result = [...items];
+        result.splice(result.findIndex(item => item.id === 'settings'), 0, { id: 'usb', label: 'USB' });
+        return result;
     }
 }
 

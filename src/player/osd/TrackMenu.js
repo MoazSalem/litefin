@@ -71,7 +71,7 @@ export default class TrackMenu extends BaseMenu {
         if (!this.$el) {
             this.$el = document.createElement('div');
             this.$el.className = 'track-menu-overlay';
-            document.body.appendChild(this.$el);
+            this.mountMenuOverlay();
 
             this.$el.addEventListener('click', (e) => {
                 if (e.target === this.$el) {
@@ -145,13 +145,13 @@ export default class TrackMenu extends BaseMenu {
 
         const trackListIndex = tracks.findIndex(t => t.Index === currentIndex);
         // Header items preceding track list: Secondary Subtitles (mode switch) and Download Subtitles
-        const headerOffset = this.type === 'subtitles' ? 2 : 0;
+        const headerOffset = this.type === 'subtitles' && !player.localPlayback ? 2 : 0;
         
         // Default to 'Off' (0 + offset) if not found for subtitles, or first item (0) for audio
         this.focusIndex = trackListIndex < 0 ? (this.type === 'subtitles' ? headerOffset : 0) : trackListIndex + headerOffset;
 
         let headerHtml = '';
-        if (this.type === 'subtitles') {
+        if (this.type === 'subtitles' && !player.localPlayback) {
             const isRTL = document.documentElement.dir === 'rtl';
             const backArrow = isRTL ? '→' : '←';
             const label = (this.mode === 'primary') ? i18n.t('SecondarySubtitles') : backArrow + ' ' + i18n.t('ButtonBack');
@@ -214,7 +214,10 @@ export default class TrackMenu extends BaseMenu {
                     (isDts && PlayerSettings.get('enableDts') === 'enable')
                 );
 
-                if (isWebOSPassthrough) {
+                if (player.backendType === 'starfish' && (isDts || isTrueHd)) {
+                    isUnsupported = false;
+                    metadataHtml += '<span class="track-badge">AC3 (TV)</span>';
+                } else if (isWebOSPassthrough) {
                     isUnsupported = false;
                     const badgeText = (i18n.t('Passthrough') || 'PASSTHROUGH').toUpperCase();
                     metadataHtml += `<span class="track-badge">${badgeText}</span>`;
@@ -227,7 +230,7 @@ export default class TrackMenu extends BaseMenu {
                 <button class="track-option track-item ${isSelected ? 'selected' : ''} ${isUnsupported ? 'track-unsupported' : ''}" data-index="${track.Index}" data-menu-index="${i}">
                     <span class="track-option-check"><svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg></span>
                     <span class="track-option-label">
-                        <span class="track-label-text">${label}</span>
+                        <span class="track-label-text">${player.localPlayback ? '' : label}</span>
                         ${metadataHtml}
                     </span>
                 </button>
@@ -235,7 +238,7 @@ export default class TrackMenu extends BaseMenu {
         }).join('');
 
         let downloadSubsHtml = '';
-        if (this.type === 'subtitles') {
+        if (this.type === 'subtitles' && !player.localPlayback) {
             downloadSubsHtml = `
                 <button class="track-option track-download-subs-btn" data-action="download-subtitles">
                     <span class="track-option-check"><svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/></svg></span>
@@ -258,7 +261,13 @@ export default class TrackMenu extends BaseMenu {
             </div>
         `;
 
-        this.$el.querySelectorAll('.track-item').forEach(btn => {
+        this.$el.querySelectorAll('.track-item').forEach((btn, i) => {
+            // Titles from removable media must not become executable HTML.
+            if (player.localPlayback) {
+                const track = tracks[i];
+                btn.querySelector('.track-label-text').textContent =
+                    track.DisplayTitle || track.Title || track.Language || i18n.t('TrackIndex', [track.Index]);
+            }
             btn.addEventListener('click', (e) => {
                 e.stopPropagation();
                 /*

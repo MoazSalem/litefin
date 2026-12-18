@@ -40,7 +40,7 @@ function extractMethod(signature) {
 }
 
 const methods = vm.runInContext(
-    `({\n${extractMethod('update() {')}\n})`,
+    `({\n${extractMethod('update() {')},\n${extractMethod('_restoreScroll(content, position) {')}\n})`,
     vm.createContext({
         MediaHelper,
         PlayerSettings: { get: () => null },
@@ -67,7 +67,7 @@ function mediaSource(audioCodec, query) {
 
 /** Panel rows in order, as [label, value] pairs. */
 function render(source, playMethod) {
-    const content = { innerHTML: '' };
+    const content = { innerHTML: '', scrollTop: 0, scrollHeight: 0, clientHeight: 0 };
     const panel = Object.assign(Object.create(methods), {
         isVisible: true,
         $el: { querySelector: () => content },

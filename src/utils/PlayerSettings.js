@@ -17,7 +17,9 @@ import { logger } from './Logger.js';
 import { storage } from './StorageService.js';
 import { eventBus } from '../core/EventBus.js';
 import { platformInfo } from './PlatformInfo.js';
+import { hasIntegratedStarfish } from '../webos/StarfishAvailability.js';
 import { state } from '../core/StateManager.js';
+import { normalizeStarfishMode } from '../webos/StarfishMode.js';
 
 const log = logger.create('PlayerSettings');
 
@@ -498,6 +500,7 @@ const DEFAULTS = {
     //  - Web / Desktop     → 'movi' (WebCodecs) or 'html5' (standard browser)
     // Evaluated via getter so platform state is queried accurately at runtime
     // -------------------------------------------------------------------------
+    starfishLaunchMode: 'native', // Separate webOS app: native LG or integrated Starfish.
     get playerBackend() {
         return getRecommendedPlayerBackend();
     },
@@ -995,6 +998,7 @@ export const PlayerSettings = {
             return undefined;
         }
 
+        if (key === 'starfishLaunchMode' && (!platformInfo.isWebOS || !hasIntegratedStarfish())) return 'native';
         const stored = storage.getItem(STORAGE_PREFIX + key);
         if (stored === null) {
             // Dynamic resolution: if playerBackend has never been explicitly customized,
@@ -1012,6 +1016,8 @@ export const PlayerSettings = {
 
             return DEFAULTS[key];
         }
+
+        if (key === 'starfishLaunchMode' && platformInfo.isWebOS) return normalizeStarfishMode(stored);
 
         // Parse based on default type
         const defaultValue = DEFAULTS[key];
@@ -1134,7 +1140,7 @@ export const PlayerSettings = {
         }
 
         // Normalize forceDirectPlay values to ensure consistent storage strings
-        let normalizedValue = value;
+        let normalizedValue = key === 'starfishLaunchMode' && platformInfo.isWebOS ? normalizeStarfishMode(value) : value;
         if (key === 'forceDirectPlay') {
             // Map legacy boolean true or explicit 'all' to canonical 'all'
             if (value === true || value === 'true' || value === 'all') {
