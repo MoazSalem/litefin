@@ -5586,6 +5586,8 @@ class DetailsPage extends Page {
 
                 // Ensure each part has clean display indexing if missing from server payload
                 allParts.forEach((part, index) => {
+                    // Match the episode rows: server progress can lag immediately after playback stops.
+                    this._reconcileItemWithLastStopped(part);
                     if (!part.PartIndex) {
                         part.PartIndex = index + 1;
                     }
@@ -5633,8 +5635,11 @@ class DetailsPage extends Page {
                 const targetItemId = card.dataset.itemId || card.dataset.id;
                 if (targetItemId) {
                     log.info('Additional part card selected, launching playback from part ID:', targetItemId);
-                    const partToPlay = parts.find((p) => p.Id === targetItemId) || this._item;
-                    this._play({ targetItem: partToPlay });
+                    const partToPlay = parts.find((p) => String(p.Id) === String(targetItemId));
+                    if (!partToPlay) return;
+                    this._reconcileItemWithLastStopped(partToPlay);
+                    const ticks = Number(partToPlay.UserData?.PlaybackPositionTicks);
+                    this._play({ targetItem: partToPlay, resume: Number.isFinite(ticks) && ticks > 0 });
                 }
             }
         });
@@ -5990,13 +5995,16 @@ class DetailsPage extends Page {
             startPositionTicks = itemToPlay.UserData?.PlaybackPositionTicks || 0;
         }
 
+        // The primary movie's media source and track indices are not valid for another file.
+        // Let PlayerPage resolve that part's own defaults and saved track preferences.
+        const isOtherPart = targetItem && String(targetItem.Id) !== String(this._item.Id);
         eventBus.emit('player:play', {
             item: itemToPlay,
             resume: ghostMode ? false : resume,
             startPositionTicks,
-            mediaSourceId: this._selectedMediaSourceId,
-            audioStreamIndex: this._selectedAudioIndex,
-            subtitleStreamIndex: this._selectedSubtitleIndex,
+            mediaSourceId: isOtherPart ? null : this._selectedMediaSourceId,
+            audioStreamIndex: isOtherPart ? null : this._selectedAudioIndex,
+            subtitleStreamIndex: isOtherPart ? null : this._selectedSubtitleIndex,
             backdropUrl,
             ghostMode,
             isShufflePlay
