@@ -345,39 +345,29 @@ export class AboutModals {
     }
 
     /**
-     * Displays the Support & Donations dialog featuring 2 QR codes.
+     * Displays the Support & Donations dialog featuring the GitHub Sponsors QR code.
      */
     showSupportDialog() {
-        const card1 = renderQrCard({
-            qrImg: 'assets/qr/qr-donation.png',
-            title: 'Buy Me a Coffee',
-            desc: 'Support developer coffee fuels and ongoing rapid release cycles!',
-            urlChip: 'buymeacoffee.com/moazsalem',
-            btnId: 'btn-support-coffee-open',
-            navRight: '#btn-support-sponsors-open',
-            navDown: '#btn-about-modal-close'
-        });
-
-        const card2 = renderQrCard({
+        // Render a single centered QR card for GitHub Sponsors
+        const card = renderQrCard({
             qrImg: 'assets/qr/qr-sponsors.png',
             title: 'GitHub Sponsors',
             desc: 'Become an official sponsor of the Litefin repository.',
             urlChip: 'github.com/sponsors/MoazSalem',
             btnId: 'btn-support-sponsors-open',
-            navLeft: '#btn-support-coffee-open',
-            navDown: '#btn-about-modal-close'
+            navDown: '#btn-about-modal-close',
+            maxCardWidth: '380px'
         });
 
+        // Present the dialog using the compact single-card modal layout
         this._displayModal({
             titleSvg: ABOUT_ICONS.support,
             title: 'Support & Donations',
             subtitle: 'Litefin is free and open-source. Help back continuous development and infrastructure support.',
-            contentHtml: `<div class="about-qr-grid">${card1}${card2}</div>`,
-            defaultFocus: '#btn-support-coffee-open',
-            actionBindings: [
-                { selector: '#btn-support-coffee-open', url: 'https://www.buymeacoffee.com/moazsalem' },
-                { selector: '#btn-support-sponsors-open', url: 'https://github.com/sponsors/MoazSalem' }
-            ]
+            contentHtml: `<div class="about-qr-grid">${card}</div>`,
+            modalClass: 'compact-modal',
+            defaultFocus: '#btn-support-sponsors-open',
+            actionBindings: [{ selector: '#btn-support-sponsors-open', url: 'https://github.com/sponsors/MoazSalem' }]
         });
     }
 
