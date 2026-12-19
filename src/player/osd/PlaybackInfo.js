@@ -121,11 +121,15 @@ export default class PlaybackInfo extends BaseMenu {
                 ? (converted?codec(f.sourceAudio)+' → '+codec(f.audio):codec(f.audio)+' (copy)')
                 : i18n.t('StarfishWaitingAudio');
             const bitrate=Number(f.audioOutputBitrate)>0?' @ '+Math.round(f.audioOutputBitrate/1000)+' kbps':'';
+            const videoBitrate=Number(v.videoOutputBitrate);
+            const outputBitrate=Number.isFinite(videoBitrate)&&videoBitrate>0
+                ? (videoBitrate/1e6).toFixed(1)+' Mbps' : '—';
             return [
                 [i18n.t('StarfishAudioTV'),audio+(Number(v.audioPacketsAccepted)>Number(v.formatAudioBase||0)?bitrate:'')],
                 [i18n.t('StarfishAudioChannels'),Number(f.sourceAudioChannels)+' → '+Number(f.audioChannels)],
                 [i18n.t('StarfishAudioRate'),Number(f.audioRate)+' Hz'],
                 [i18n.t('LabelVideoInfo'),codec(f.video)+' '+Number(f.width)+'×'+Number(f.height)],
+                [i18n.t('StarfishVideoOutputBitrate'),outputBitrate],
                 [i18n.t('StarfishDvConfigured'),Number(f.sourceDvProfile)>0?'P'+Number(f.sourceDvProfile)+' → P'+Number(f.outputDvProfile):'—'],
                 [i18n.t('StarfishSeekCounters'),(Number(v.nativeSeekTotal??v.nativeSeekCount)||0)+' / '+(Number(v.restartSeekTotal??v.restartSeekCount)||0)],
                 ...(!this.player.localPlayback?[[i18n.t('StarfishNetworkReader'),f.httpReadAhead===true?'Phase3D HTTP / Range':'FFmpeg HTTP']]:[]),

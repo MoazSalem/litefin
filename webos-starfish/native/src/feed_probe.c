@@ -4,6 +4,7 @@
 #include "container_source.h"
 #include "subtitle_snapshot.h"
 #include "packet_buffer.h"
+#include "video_bitrate.h"
 #include <dlfcn.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -36,6 +37,7 @@ static atomic_int ready, want_pause, stop_requested, paused, sent_now, pause_cou
 static atomic_int pause_rc, resume_rc, audio_sent_now;
 static atomic_int buffering, rebuffers, reader_error, queued_video_ms, queued_audio_ms;
 static atomic_uint queued_bytes, peak_queue_bytes;
+static atomic_ullong video_output_bitrate;
 static void publish_buffer(BufferSnapshot q){
     atomic_store(&queued_bytes,(unsigned)q.bytes);
     atomic_store(&peak_queue_bytes,(unsigned)q.peak_bytes);
@@ -44,8 +46,8 @@ static void publish_buffer(BufferSnapshot q){
 }
 static void append_buffer_status(char *out,size_t size){
     size_t n=strlen(out);if(!n||out[n-1]!='}'||n>=size)return;
-    snprintf(out+n-1,size-n+1,",\"buffering\":%s,\"rebuffers\":%d,\"queuedVideoMs\":%d,\"queuedAudioMs\":%d,\"queuedBytes\":%u,\"peakQueueBytes\":%u,\"readerError\":%d}",
-        atomic_load(&buffering)?"true":"false",atomic_load(&rebuffers),atomic_load(&queued_video_ms),atomic_load(&queued_audio_ms),atomic_load(&queued_bytes),atomic_load(&peak_queue_bytes),atomic_load(&reader_error));
+    snprintf(out+n-1,size-n+1,",\"buffering\":%s,\"rebuffers\":%d,\"queuedVideoMs\":%d,\"queuedAudioMs\":%d,\"queuedBytes\":%u,\"peakQueueBytes\":%u,\"readerError\":%d,\"videoOutputBitrate\":%llu}",
+        atomic_load(&buffering)?"true":"false",atomic_load(&rebuffers),atomic_load(&queued_video_ms),atomic_load(&queued_audio_ms),atomic_load(&queued_bytes),atomic_load(&peak_queue_bytes),atomic_load(&reader_error),(unsigned long long)atomic_load(&video_output_bitrate));
 }
 static atomic_llong absolute_target_ms, initial_position_ms;
 void set_initial_position(long long ms){atomic_store(&initial_position_ms,ms);}
@@ -132,6 +134,8 @@ static int build_payload(char *payload,size_t payload_size,const char *window_id
 int run_feed_source(const char *window_id, char *out, size_t size, ContainerSource *source) {
     char payload[3072];
     MediaInfo m=container_info();atomic_store(&duration_ms,m.duration_ms);
+    VideoBitrate video_bitrate={0};
+    atomic_store(&video_output_bitrate,0);
     pthread_mutex_lock(&metadata_mutex);container_rate_json(live_format,sizeof live_format);pthread_mutex_unlock(&metadata_mutex);container_tracks_json(live_tracks,sizeof live_tracks);container_subtitle_tracks_json(live_subtitle_tracks,sizeof live_subtitle_tracks);atomic_store(&metadata_ready,1);
     if(atomic_load(&initial_position_ms)>0 && (!m.seekable || m.duration_ms<=0)){container_close(source);snprintf(out,size,"{\"returnValue\":false,\"stage\":\"resume_not_seekable\"}");return 1;}
     /* Seek the demuxer before creating the first firmware decoder. A resumed
@@ -226,6 +230,8 @@ int run_feed_source(const char *window_id, char *out, size_t size, ContainerSour
                         if(target>2147483647LL)target=2147483647LL;
                         atomic_store(&seek_target_ms,(int)target);
                         pb_park(queue);pb_clear(queue);
+                        video_bitrate_reset(&video_bitrate);
+                        atomic_store(&video_output_bitrate,0);
                         priming=1;rebuffer=0;atomic_store(&buffering,1);
                         origin=hold_at=drain_at=0;
                         accepted_pts[0]=accepted_pts[1]=-1;
@@ -359,7 +365,12 @@ int run_feed_source(const char *window_id, char *out, size_t size, ContainerSour
                     }
                     if(!r||!strstr(r,"Ok")){if(lane==0)rejected++;else audio_rejected++;break;}
                     full_since[lane]=retry_at[lane]=0;
-                    if(lane==0){sent++;atomic_store(&sent_now,sent);}else{audio_sent++;atomic_store(&audio_sent_now,audio_sent);}
+                    if(lane==0){
+                        sent++;atomic_store(&sent_now,sent);
+                        /* Only bytes accepted by Feed, after Annex B / Dolby Vision processing. */
+                        uint64_t bitrate=video_bitrate_accept(&video_bitrate,packet.size,packet.pace_ns);
+                        atomic_store(&video_output_bitrate,bitrate);
+                    }else{audio_sent++;atomic_store(&audio_sent_now,audio_sent);}
                     bytes+=packet.size;
                     if(packet.pts_ns>accepted_pts[lane])accepted_pts[lane]=packet.pts_ns;
                     if(after_seek&&lane==1){seek_first_audio_us=packet.pts_ns/1000;after_seek=0;}
