@@ -1873,6 +1873,7 @@
     "StarfishAudioTV": "Audio (TV)",
     "StarfishAudioChannels": "Audio channels",
     "StarfishAudioRate": "Audio sample rate",
+    "StarfishVideoOutputBitrate": "Video bitrate (TV, ~3 s)",
     "StarfishDvConfigured": "Dolby Vision (configured)",
     "StarfishNetworkReader": "Network reader",
     "StarfishQueue": "Buffered video / audio",

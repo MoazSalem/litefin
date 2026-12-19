@@ -23,6 +23,17 @@ if(getenv("MOCK_STALL")){
         if(seen&&strstr(b,"\"buffering\":false")&&count(b,"\"packetsAccepted\":")>26){recovered=1;break;}
     }assert(seen&&recovered);assert(request_control(2));pthread_join(t,0);puts("OK: slow reader triggers rebuffer and automatic resume without user pause");return 0;
 }
+if(getenv("MOCK_BITRATE")){
+    int rate=0;
+    for(int i=0;i<80;i++){wait_ms(100);feed_status(b,sizeof b);rate=count(b,"\"videoOutputBitrate\":");if(rate)break;}
+    // The mock accepts only six video bytes per frame at 24 fps.
+    // The audio and the twelve BufferFull retries must not be counted.
+    assert(rate==1152);
+    assert(request_control(2));pthread_join(t,0);
+    assert(count(out,"\"bufferFull\":")==12);
+    puts("OK: native status reports only accepted video bytes after filtering");
+    return 0;
+}
 if(getenv("MOCK_FULL")){wait_ms(400);feed_status(b,sizeof b);assert(count(b,"\"packetsAccepted\":")>0);assert(count(b,"\"audioPacketsAccepted\":")>0);assert(request_control(2));pthread_join(t,0);assert(count(out,"\"bufferFull\":")==12);puts("OK: audio advances while video reports BufferFull");return 0;}
 if(getenv("MOCK_ABSOLUTE")){
 assert(count(a,"\"seekCount\":")==1);assert(count(a,"\"positionMs\":")>=6000);
