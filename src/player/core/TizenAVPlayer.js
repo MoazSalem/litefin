@@ -782,10 +782,14 @@ export class TizenAVPlayer {
             // leftover from previous media items or streams
             this._seekSafetyTimeoutId = null;
 
-            // Only sleep if we just forcefully stopped an active stream
-            if (wasActive) {
+            // Enforce a minimum 100ms hardware decoder settle window after the last
+            // avplay.close(), even when stop() was called explicitly before play().
+            // If network/PlaybackInfo took longer than 100ms, the remaining wait is 0ms.
+            const settleElapsed = this._lastCloseTime ? Date.now() - this._lastCloseTime : Infinity;
+            const remainingSettleMs = wasActive ? 100 : Math.max(0, 100 - settleElapsed);
+            if (remainingSettleMs > 0) {
                 // Give Tizen adequate time to tear down the previous decoder (True Reset)
-                await new Promise((resolve) => setTimeout(resolve, 100));
+                await new Promise((resolve) => setTimeout(resolve, remainingSettleMs));
                 if (generation !== this._playGeneration) return;
             }
 
@@ -3180,6 +3184,9 @@ export class TizenAVPlayer {
             } catch (e) {
                 log.debug('AVPlay close failed:', e.message || e);
             }
+            // Record close timestamp so a subsequent play() waits only the
+            // remaining portion of the hardware decoder settle window.
+            this._lastCloseTime = Date.now();
         }
         this._isPrepared = false;
         this._isPlaying = false;

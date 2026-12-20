@@ -2718,6 +2718,25 @@ export class WebOSPlayer {
                 parent.removeChild(video);
                 parent.appendChild(video);
                 log.debug('stop(): video element cycled out/in DOM to flush GPU surface');
+
+                // Yield one paint frame (capped at 32ms if the tab is hidden and rAF pauses)
+                // so the embedded compositor gets a tick to reclaim the detached GPU surface
+                // before the next play() attaches a new source.
+                await new Promise((resolve) => {
+                    let settled = false;
+                    const done = () => {
+                        if (settled) return;
+                        settled = true;
+                        resolve();
+                    };
+                    const fallback = setTimeout(done, 32);
+                    if (typeof requestAnimationFrame === 'function') {
+                        requestAnimationFrame(() => {
+                            clearTimeout(fallback);
+                            done();
+                        });
+                    }
+                });
             }
         }
 

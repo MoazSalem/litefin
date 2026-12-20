@@ -2630,30 +2630,34 @@ class PlayerPage extends Page {
             // Notify plugins that the previous session ended before starting the same item again
             pluginManager.notifyPlayerStop();
 
-            if (this._player?.stop) this._player.stop();
+            (async () => {
+                try {
+                    if (this._player?.stop) {
+                        await this._player.stop();
+                    }
 
-            this._reportPlaybackStoppedOnSwitch(mediaSource, positionTicks, durationTicks, outgoingItem).then(() => {
-                // Settle and restart
-                setTimeout(async () => {
+                    // Notify listeners only after the outgoing session is actually stopped
+                    eventBus.emit('player:ended', { item: outgoingItem });
+
+                    await this._reportPlaybackStoppedOnSwitch(mediaSource, positionTicks, durationTicks, outgoingItem);
+
+                    // Restart immediately: stop() has already torn down the old session
                     this._resumePosition = 0;
                     this._cachedMediaSource = null;
                     this._hasReportedStart = false;
                     this._isPlaybackEnded = false;
                     this._lastReportTime = 0;
 
-                    try {
-                        await this._startPlayback();
-                    } catch (err) {
-                        log.error('Failed to restart for RepeatOne:', err);
-                        this._showError('Failed to restart item');
-                    } finally {
-                        this._isSwitching = false;
-                        this._showLoading(false);
-                    }
-                }, 500);
-            });
+                    await this._startPlayback();
+                } catch (err) {
+                    log.error('Failed to restart for RepeatOne:', err);
+                    this._showError('Failed to restart item');
+                } finally {
+                    this._isSwitching = false;
+                    this._showLoading(false);
+                }
+            })();
 
-            eventBus.emit('player:ended', { item: this._item });
             return;
         }
 
@@ -2746,9 +2750,6 @@ class PlayerPage extends Page {
                 return;
             }
             log.info('Advancing to next item:', nextItem.Name);
-
-            // Give Tizen/Player a moment to settle
-            await new Promise((resolve) => setTimeout(resolve, 500));
 
             // In-place switch
             this._item = nextItem;
@@ -2888,9 +2889,6 @@ class PlayerPage extends Page {
 
                     await this._reportPlaybackStoppedOnSwitch(mediaSource, positionTicks, durationTicks, outgoingItem);
 
-                    // Brief settle delay (same as _playNextItem)
-                    await new Promise((resolve) => setTimeout(resolve, 500));
-
                     // Switch to target item
                     this._item = targetItem;
                     this._resumePosition = startPositionTicks || 0;
@@ -2960,8 +2958,6 @@ class PlayerPage extends Page {
                 }
 
                 await this._reportPlaybackStoppedOnSwitch(mediaSource, positionTicks, durationTicks, outgoingItem);
-
-                await new Promise((resolve) => setTimeout(resolve, 500));
 
                 this._item = prevItem;
                 this._resumePosition = 0;
@@ -3184,9 +3180,6 @@ class PlayerPage extends Page {
             }
 
             await this._reportPlaybackStoppedOnSwitch(mediaSource, positionTicks, durationTicks, outgoingItem);
-
-            /* Brief settle delay — same as _playNextItem/_playPreviousItem. */
-            await new Promise((resolve) => setTimeout(resolve, 500));
 
             /* In-place switch to the target item. */
             this._item = targetItem;
