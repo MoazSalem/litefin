@@ -990,6 +990,21 @@ export default class OSDController extends Component {
             // Every click inside the active OSD resets the auto-hide timer.
             this.resetAutoHide();
 
+            // A click in a plugin list moves the focus there, so that the arrow keys go on from it.
+            const pluginList = resolvedTarget.closest('.plugin-widget-list.visible');
+            if (pluginList) {
+                e.stopPropagation();
+                this.show();
+                const row = this._cachedOverlayRow || [];
+                const clicked = row.findIndex((el) => pluginList.contains(el) && el.contains(resolvedTarget));
+                const index = clicked !== -1 ? clicked : row.findIndex((el) => pluginList.contains(el));
+                if (index === -1) return;
+                this._currentFocusRow = -1;
+                this._currentFocusIndex = index;
+                this._updateFocus();
+                return;
+            }
+
             // Resolve the [data-action] button from the (possibly remapped) target
             const btn = resolvedTarget.closest('[data-action]');
             if (btn) {

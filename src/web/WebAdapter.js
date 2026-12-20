@@ -318,11 +318,12 @@ class WebAdapter {
                     // Volume increase shortcut (ArrowUp)
                     case 'ArrowUp':
                     case 'Up':
-                        // Only intercept when no modal popup or selection menu is open in view
+                        // Only intercept when no modal popup or selection menu is open in view, and the focus is not in a plugin list
                         if (
                             !document.querySelector(
                                 '.track-menu.visible, .settings-menu.visible, .modal.visible, .osd-menu.visible'
-                            )
+                            ) &&
+                            !this._isInPluginList()
                         ) {
                             e.preventDefault();
                             eventBus.emit('remote:volumeup');
@@ -333,11 +334,12 @@ class WebAdapter {
                     // Volume decrease shortcut (ArrowDown)
                     case 'ArrowDown':
                     case 'Down':
-                        // Only intercept when no modal popup or selection menu is open in view
+                        // Only intercept when no modal popup or selection menu is open in view, and the focus is not in a plugin list
                         if (
                             !document.querySelector(
                                 '.track-menu.visible, .settings-menu.visible, .modal.visible, .osd-menu.visible'
-                            )
+                            ) &&
+                            !this._isInPluginList()
                         ) {
                             e.preventDefault();
                             eventBus.emit('remote:volumedown');
@@ -444,6 +446,16 @@ class WebAdapter {
                     break;
             }
         });
+    }
+
+    /**
+     * Whether the focus is in a list that a plugin added to the player, such as the cast of the scene.
+     * Up and Down then go through it instead of changing the volume.
+     * @returns {boolean}
+     * @private
+     */
+    _isInPluginList() {
+        return !!document.querySelector('.plugin-widget-list.visible .focused');
     }
 
     /**
