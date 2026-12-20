@@ -83,11 +83,10 @@ export default class LyricsModal extends Component {
     open(lyrics, positionTicks) {
         if (!this.el) {
             this.render();
-            // Append to OSD Overlays layer
-            const overlaysEl = this.osdController._osdEl.querySelector('.osd-overlays');
-            if (overlaysEl) {
-                overlaysEl.appendChild(this.el);
-            }
+            // Mount at the root/visible player layer, outside the .player-osd
+            // stacking context, so the modal paints above the subtitle overlay.
+            const host = this.osdController._config?.localPlayback && this.osdController._playerPage?.el;
+            (host || document.body).appendChild(this.el);
         }
 
         this._isVisible = true;

@@ -315,6 +315,29 @@ test('WebAdapter: Escape shortcut disables fullscreen when active, and emits key
     assert.strictEqual(backEvent2, undefined, 'Escape in fullscreen mode must NOT emit key:back');
 });
 
+test('Desktop/Web adapters: Escape in fullscreen lets an open OSD modal close first instead of leaving fullscreen', async () => {
+    for (const [label, file, exportName] of [
+        ['DesktopAdapter', new URL('../src/desktop/DesktopAdapter.js', import.meta.url), 'desktopAdapter'],
+        ['WebAdapter', new URL('../src/web/WebAdapter.js', import.meta.url), 'webAdapter']
+    ]) {
+        const { adapter, mockDocument, emittedEvents, triggerKeydown } = setupAdapterTest(file, exportName);
+        adapter.init();
+        await adapter.toggleFullscreen();
+        assert.strictEqual(adapter.isFullscreen(), true, `${label}: should start in fullscreen`);
+
+        mockDocument.querySelector = (selector) => (selector.includes('.track-menu-overlay.visible') ? {} : null);
+        emittedEvents.length = 0;
+
+        triggerKeydown('Escape', 27);
+        await new Promise((r) => setTimeout(r, 0));
+        assert.strictEqual(adapter.isFullscreen(), true, `${label}: Escape must not exit fullscreen while a modal is open`);
+        assert.ok(
+            emittedEvents.some((e) => e.event === 'key:back'),
+            `${label}: Escape must emit key:back so the open modal can close`
+        );
+    }
+});
+
 test('OSDController: double click toggles fullscreen and _handleBack overrides back in fullscreen', () => {
     const osdSource = readFileSync(new URL('../src/player/osd/OSDController.js', import.meta.url), 'utf8');
 

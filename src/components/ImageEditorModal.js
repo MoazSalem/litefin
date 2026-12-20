@@ -22,6 +22,7 @@ import { toast } from '../ui/Toast.js';
 import { logger } from '../utils/Logger.js';
 import { state } from '../core/StateManager.js';
 import { imageCache } from '../utils/ImageCache.js';
+import { eventBus } from '../core/EventBus.js';
 import CardRenderer from '../utils/CardRenderer.js';
 
 const log = logger.create('ImageEditorModal');
@@ -82,6 +83,16 @@ export class ImageEditorModal {
             CardRenderer.clearCache();
             imageCache.clear();
             focusManager.resetDOMCache();
+
+            // Notify kept-alive pages so rows/grids containing this item reload
+            // fresh artwork and bypass unchanged-data checks on resume.
+            eventBus.emit('item:metadataChanged', {
+                itemId,
+                scope: 'item',
+                seriesId: item?.SeriesId || null,
+                seasonId: item?.SeasonId || null,
+                imagesChanged: true
+            });
         };
 
         // ── Helper: Cleanup & Close ───────────────────────────────────────────

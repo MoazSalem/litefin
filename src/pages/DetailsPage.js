@@ -6906,6 +6906,15 @@ class DetailsPage extends Page {
                 // Also clear the rendered-row cache used by the homepage
                 state.delete('home:pageCache');
 
+                // Notify kept-alive pages (Home, Library) so they refresh rows
+                // containing this item when the user navigates back.
+                eventBus.emit('item:metadataChanged', {
+                    itemId,
+                    scope: 'item',
+                    seriesId: this._item?.SeriesId || null,
+                    seasonId: this._item?.SeasonId || null
+                });
+
                 // ── Re-fetch current page's episode data ─────────────────────
                 // The server may still be processing the scan, but clearing
                 // the cache and re-fetching gives the best chance of showing
@@ -7734,6 +7743,8 @@ class DetailsPage extends Page {
 
             this._item.UserData = this._item.UserData || {};
             this._item.UserData.Played = !isPlayed;
+            // Toggling played state resets resume position on the server
+            this._item.UserData.PlaybackPositionTicks = 0;
 
             this._updateCachedPlayedStatus();
         } catch (error) {
@@ -7767,7 +7778,17 @@ class DetailsPage extends Page {
         // item UserData isn't enough. Force a full refetch on next HomePage visit.
         state.delete('home:pageCache');
 
-        // 4. Re-render the More from Season row if on an Episode page
+        // 4. Broadcast the change so kept-alive Home/Library instances can patch
+        // cards in place and selectively refresh server-filtered rows on resume.
+        eventBus.emit('item:userDataChanged', {
+            itemId,
+            userData: { ...userData },
+            seriesId: this._item?.SeriesId || null,
+            seasonId: this._item?.SeasonId || null,
+            type: this._item?.Type || null
+        });
+
+        // 5. Re-render the More from Season row if on an Episode page
         if (this._item?.Type === 'Episode' && this._item.SeriesId && this._item.SeasonId) {
             this._refreshMoreFromSeason();
         }
