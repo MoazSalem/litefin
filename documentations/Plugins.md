@@ -70,18 +70,18 @@ export default {
                 api.showToast('Button clicked!');
             }
         });
+    },
 
-        // Add a button to the player controls, next to the subtitles button
+    onPlayerStart(item, api) {
+        api.log.info('Playback started:', item.Name);
+
+        // Add a button to the player controls, next to the subtitles button. It is gone after this title.
         api.addOSDButton({
             id: 'my-button',
             label: 'My Button',
             icon: '<svg class="osd-icon" viewBox="0 0 24 24">...</svg>',
             onSelect: () => api.showToast('Button clicked!')
         });
-    },
-
-    onPlayerStart(item, api) {
-        api.log.info('Playback started:', item.Name);
     },
 
     destroy(api) {
@@ -169,7 +169,7 @@ Embeds Litefin directly inside your Jellyfin server web interface:
 Plugins are **sandboxed** via the `PluginAPI`.
 
 - **DO NOT** import internal Litefin modules directly (e.g., `src/core/Router.js`).
-- For a list to browse with the D-pad, pass `list: true` to `api.addOSDWidget()` and show or hide it with `api.setOSDWidgetVisible()`. Up from the controls enters it at the bottom.
 - **DO** use `api.on()` (auto-unsubscribed), `api.showToast()`, `api.getStorage()`, `api.addOSDWidget()`, and `api.serverPlugins` for all operations.
 - This ensures your plugin doesn't break if Litefin's internal directory structure changes.
+- For a list to browse with the D-pad, pass `list: true` to `api.addOSDWidget()` and show or hide it with `api.setOSDWidgetVisible()`. Up from the controls enters it at the bottom.
 

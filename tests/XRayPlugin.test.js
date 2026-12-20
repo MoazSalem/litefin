@@ -32,7 +32,11 @@ const { state } = await import('../src/core/StateManager.js');
 function createElement() {
     const classes = new Set();
     const el = { children: [], style: {}, _text: '' };
-    Object.defineProperty(el, 'className', { set: (v) => v.split(' ').forEach((c) => classes.add(c)) });
+    Object.defineProperty(el, 'className', {
+        set: (v) => {
+            v.split(' ').forEach((c) => classes.add(c));
+        }
+    });
     Object.defineProperty(el, 'textContent', {
         get: () => el._text + el.children.map((c) => c.textContent).join('|'),
         set: (v) => {
@@ -104,7 +108,7 @@ function createApi(answer, { stored = {}, seconds = 0, paused = false, sourceId 
     return api;
 }
 
-const settle = () => new Promise((resolve) => setImmediate(resolve));
+const settle = () => new Promise((resolve) => setTimeout(resolve));
 const film = { Id: 'film', Type: 'Movie' };
 const data = {
     People: [{ Id: 'a', Name: 'Ann', Role: 'Spy' }, { Name: 'Bob' }],

@@ -78,7 +78,13 @@ export default {
         this._stop();
     },
 
-    /** @private */
+    /**
+     * Gets the scenes of the title and adds the list and its button to the player.
+     * @param {Object} item - Jellyfin media item
+     * @param {import('../../PluginAPI.js').default} api
+     * @param {number} playback - Value of _playback when the title started
+     * @private
+     */
     async _load(item, api, playback) {
         // Each version of a title has its own data, and its media source has the version's ID.
         const source = api.getPlayer()?.getCurrentMediaSource?.();
@@ -122,12 +128,12 @@ export default {
         this._update(api);
     },
 
-    /** @private */
+    /** Whether the viewer turned the list off, remembered on this device. @private */
     _isOff(api) {
         return api.getStorage().get('off') === 'true';
     },
 
-    /** @private */
+    /** Brings the list in line with the position, the pause state and the remote. @private */
     _update(api) {
         const player = api.getPlayer();
         if (!player || !this._panel) return;
@@ -167,7 +173,11 @@ export default {
         this._setClass(this._list, 'has-more', rest > 4);
     },
 
-    /** @private */
+    /**
+     * Fills the list with the people of a scene.
+     * @param {{ People: number[] }} scene - People are indexes into _data.People
+     * @private
+     */
     _render(scene) {
         const people = scene.People.map((index) => this._data.People[index]).filter(Boolean);
         this._list.textContent = '';
@@ -191,7 +201,7 @@ export default {
         this._list.scrollTop = 0;
     },
 
-    /** @private */
+    /** Creates an element and appends it to the parent. @private */
     _add(parent, tag, className, text = '') {
         const el = document.createElement(tag);
         el.className = className;

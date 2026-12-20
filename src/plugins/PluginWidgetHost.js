@@ -354,7 +354,11 @@ class PluginWidgetHost {
         return el;
     }
 
-    /** @private */
+    /**
+     * Remove the buttons of one plugin, or of all when none is given.
+     * @param {string} [pluginId]
+     * @private
+     */
     _removeButtons(pluginId) {
         for (const [id, { el, pluginId: owner }] of this._buttons) {
             if (pluginId && owner !== pluginId) continue;
