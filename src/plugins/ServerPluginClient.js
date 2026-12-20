@@ -424,9 +424,10 @@ class ServerPluginClient {
                 log.info(`Plugin '${pluginId}' is AVAILABLE but access is restricted (${err.status})`);
                 return { available: true, data: null };
             } else {
-                // Network error or unexpected status
+                // Network error or unexpected status. This says nothing about the plugin, so ask
+                // again at playback instead of turning it off until the next start.
                 log.warn(`Plugin '${pluginId}' probe failed with unexpected error:`, err.message);
-                return { available: false, data: null };
+                return { available: false, deferred: true, data: null };
             }
         }
     }

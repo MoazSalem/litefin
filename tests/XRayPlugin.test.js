@@ -252,3 +252,23 @@ test('the server plugin is detected for everyone', async () => {
     );
     assert.equal(admin.available, true);
 });
+
+test('a server that does not answer is asked again later, instead of turning the plugin off', async () => {
+    state.set('user:data', { Policy: { IsAdministrator: false } });
+    let online = false;
+    const get = async () => {
+        if (!online) throw new Error('Server unreachable');
+        return {};
+    };
+    const check = () => {
+        serverPluginClient.reset();
+        serverPluginClient.init({ get, getPlugins: get });
+        return serverPluginClient.isPluginAvailable('xray');
+    };
+
+    const result = await check();
+    assert.equal(result.available, false);
+    assert.equal(result.deferred, true);
+    online = true;
+    assert.equal((await check()).available, true);
+});
