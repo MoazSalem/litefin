@@ -9,6 +9,7 @@
 
 import Component from '../core/Component.js';
 import { api } from '../api/index.js';
+import { eventBus } from '../core/EventBus.js';
 import { logger } from '../utils/Logger.js';
 import { detailsIcons } from '../utils/Icons.js';
 
@@ -80,6 +81,13 @@ class FavoriteButton extends Component {
 
             // Notify parent
             this.onChange(this.isFavorite);
+
+            // Broadcast favorite change so kept-alive pages (Home, Library) can
+            // patch the matching card badge in place on resume without refetching.
+            eventBus.emit('item:userDataChanged', {
+                itemId: this.itemId,
+                userData: { IsFavorite: this.isFavorite }
+            });
         } catch (error) {
             log.error('Failed to toggle', error);
         }

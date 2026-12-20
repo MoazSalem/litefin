@@ -104,8 +104,8 @@ const IMAGE_PREWARM_PER_ROW = 10;
 const PAGE_CACHE_TTL = 24 * 60 * 60 * 1000;
 
 /**
- * Whether two row item lists would render the same cards (ids, order and the
- * user data that cards show: progress, played, favourite, unplayed count).
+ * Whether two row item lists would render the same cards (ids, order, user data,
+ * and displayed metadata/image tags).
  * @param {Array} a
  * @param {Array} b
  * @returns {boolean}
@@ -116,6 +116,17 @@ function sameRowItems(a, b) {
         const x = a[i] || {};
         const y = b[i] || {};
         if (x.Id !== y.Id) return false;
+        // Compare visible metadata & primary/backdrop artwork tags so refreshes
+        // and image replacements are never skipped as "unchanged".
+        if (x.Name !== y.Name || x.ProductionYear !== y.ProductionYear) return false;
+        const ix = x.ImageTags || {};
+        const iy = y.ImageTags || {};
+        if (ix.Primary !== iy.Primary || ix.Thumb !== iy.Thumb) return false;
+        const bx = x.BackdropImageTags && x.BackdropImageTags[0];
+        const by = y.BackdropImageTags && y.BackdropImageTags[0];
+        if (bx !== by || x.ParentThumbImageTag !== y.ParentThumbImageTag || x.ParentPrimaryImageTag !== y.ParentPrimaryImageTag) {
+            return false;
+        }
         const ux = x.UserData || {};
         const uy = y.UserData || {};
         if (
@@ -491,16 +502,56 @@ class HomePage extends Page {
 
         // Other pages mark Home out of date by deleting or replacing its page cache
         // (playback stop, played/favourite changes in Details, library scans). Watch
-        // for that while hidden; with no cache to watch, refresh on return anyway.
+        // for both broad invalidations and fine-grained item events while hidden.
         this._staleWhileHidden = !state.get('home:pageCache');
+        this._cacheChangedWhileHidden = false;
+        this._fullRefreshOnResume = false;
+        this._pendingUserDataChanges = new Map();
+        this._pendingMetadataIds = new Set();
+        this._pendingMetadataAll = false;
+        this._pendingImagesChanged = false;
+
         this._onHiddenCacheChange = () => {
-            this._staleWhileHidden = true;
+            this._cacheChangedWhileHidden = true;
         };
         state.subscribe('home:pageCache', this._onHiddenCacheChange);
+
         this._onHiddenPlaybackStop = () => {
-            this._staleWhileHidden = true;
+            this._fullRefreshOnResume = true;
         };
         eventBus.on('player:stopped', this._onHiddenPlaybackStop);
+
+        // Option 1: collect played/favourite updates for instant in-place patching
+        this._onHiddenUserDataChange = (payload) => {
+            if (!payload || !payload.itemId) return;
+            const existing = this._pendingUserDataChanges.get(payload.itemId);
+            const mergedUserData = existing
+                ? { ...existing.userData, ...(payload.userData || {}) }
+                : { ...(payload.userData || {}) };
+            this._pendingUserDataChanges.set(payload.itemId, {
+                userData: mergedUserData,
+                seriesId: payload.seriesId || existing?.seriesId || null,
+                seasonId: payload.seasonId || existing?.seasonId || null,
+                type: payload.type || existing?.type || null
+            });
+        };
+        eventBus.on('item:userDataChanged', this._onHiddenUserDataChange);
+
+        // Option 2: collect metadata/image refreshes for targeted row & hero reloads
+        this._onHiddenMetadataChange = (payload) => {
+            if (!payload) return;
+            if (payload.scope === 'all') {
+                this._pendingMetadataAll = true;
+            } else {
+                if (payload.itemId) this._pendingMetadataIds.add(payload.itemId);
+                if (payload.seriesId) this._pendingMetadataIds.add(payload.seriesId);
+                if (payload.seasonId) this._pendingMetadataIds.add(payload.seasonId);
+            }
+            if (payload.imagesChanged) {
+                this._pendingImagesChanged = true;
+            }
+        };
+        eventBus.on('item:metadataChanged', this._onHiddenMetadataChange);
     }
 
     onResume() {
@@ -514,9 +565,35 @@ class HomePage extends Page {
             return;
         }
 
-        if (this._staleWhileHidden) {
-            this._staleWhileHidden = false;
-            // Show the page at once, then bring changed rows up to date in place
+        const hasUserDataChanges = this._pendingUserDataChanges && this._pendingUserDataChanges.size > 0;
+        const hasMetadataChanges =
+            this._pendingMetadataAll || (this._pendingMetadataIds && this._pendingMetadataIds.size > 0);
+        const needFullRefresh = this._fullRefreshOnResume;
+        const needFallbackRefresh = this._staleWhileHidden || this._cacheChangedWhileHidden;
+
+        // Snapshot and reset pending buffers before kicking off any async work
+        const userDataChanges = hasUserDataChanges ? new Map(this._pendingUserDataChanges) : null;
+        const metadataIds = hasMetadataChanges ? new Set(this._pendingMetadataIds) : null;
+        const metadataAll = this._pendingMetadataAll;
+        const imagesChanged = this._pendingImagesChanged;
+
+        this._staleWhileHidden = false;
+        this._cacheChangedWhileHidden = false;
+        this._fullRefreshOnResume = false;
+        this._pendingUserDataChanges = new Map();
+        this._pendingMetadataIds = new Set();
+        this._pendingMetadataAll = false;
+        this._pendingImagesChanged = false;
+
+        if (needFullRefresh) {
+            // Playback affects Resume, Next Up, unplayed counts, and order globally
+            this._softRefreshRows().catch((err) => log.warn('Home refresh after return failed', err));
+        } else if (userDataChanges || metadataIds || metadataAll) {
+            // Targeted in-place patching (user data) + selective row/hero refetch (metadata/images)
+            this._applyPendingItemChanges(userDataChanges, metadataIds, metadataAll, imagesChanged).catch((err) =>
+                log.warn('Home targeted refresh after return failed', err)
+            );
+        } else if (needFallbackRefresh) {
             this._softRefreshRows().catch((err) => log.warn('Home refresh after return failed', err));
         }
     }
@@ -530,6 +607,161 @@ class HomePage extends Page {
         if (this._onHiddenPlaybackStop) {
             eventBus.off('player:stopped', this._onHiddenPlaybackStop);
             this._onHiddenPlaybackStop = null;
+        }
+        if (this._onHiddenUserDataChange) {
+            eventBus.off('item:userDataChanged', this._onHiddenUserDataChange);
+            this._onHiddenUserDataChange = null;
+        }
+        if (this._onHiddenMetadataChange) {
+            eventBus.off('item:metadataChanged', this._onHiddenMetadataChange);
+            this._onHiddenMetadataChange = null;
+        }
+    }
+
+    /**
+     * Apply targeted item changes collected while Home was suspended:
+     * - UserData updates patch card DOM badges in place with zero extra fetches
+     *   for normal rows, and re-fetch only server-filtered rows (resume, next-up,
+     *   latest when hidePlayedInLatest is active, or parent series rows).
+     * - Metadata/image updates re-fetch only rows (and hero) containing the
+     *   changed item IDs.
+     * @private
+     */
+    async _applyPendingItemChanges(userDataChanges, metadataIds, metadataAll, imagesChanged) {
+        if (this._softRefreshing) return;
+        this._softRefreshing = true;
+        try {
+            const rowsToRefetch = new Set();
+            const forceReplaceIds = new Set();
+            let refreshHero = false;
+
+            // Clear cached card HTML so virtual row window recycles render fresh badges/images
+            CardRenderer.clearCache();
+
+            // ── 1. UserData changes: patch cards in place, queue filtered rows ──
+            if (userDataChanges && userDataChanges.size > 0) {
+                let anyPlayedChanged = false;
+                const changedSeriesIds = new Set();
+                for (const change of userDataChanges.values()) {
+                    if (change.userData && change.userData.Played !== undefined) {
+                        anyPlayedChanged = true;
+                        if (change.seriesId) changedSeriesIds.add(change.seriesId);
+                    }
+                }
+
+                // Server-filtered rows depend on Played/PlaybackPositionTicks for membership
+                if (this._rowRegistry.has('resume')) rowsToRefetch.add('resume');
+                if (this._rowRegistry.has('next-up')) rowsToRefetch.add('next-up');
+
+                const hidePlayedInLatest = this._shouldHidePlayedInLatest();
+                for (const [id, entry] of this._rowRegistry) {
+                    const items = entry.virtualRow && entry.virtualRow.items;
+                    if (!items || !items.length) continue;
+
+                    // Re-fetch Latest rows only when hiding played items and played state changed
+                    if (hidePlayedInLatest && anyPlayedChanged && id.startsWith('latest-')) {
+                        rowsToRefetch.add(id);
+                    }
+
+                    for (let i = 0; i < items.length; i++) {
+                        const item = items[i];
+                        if (!item) continue;
+
+                        // Direct match: patch item UserData and its live DOM card in place
+                        const change = userDataChanges.get(item.Id);
+                        if (change) {
+                            item.UserData = { ...(item.UserData || {}), ...change.userData };
+                            const cards = entry.sectionEl
+                                ? entry.sectionEl.querySelectorAll(`.media-card[data-item-id="${item.Id}"]`)
+                                : [];
+                            for (let c = 0; c < cards.length; c++) {
+                                CardRenderer.patchCardUserData(cards[c], item);
+                            }
+                        }
+
+                        // Episode played change affects its parent Series card's unplayed badge count
+                        if (changedSeriesIds.has(item.Id)) {
+                            rowsToRefetch.add(id);
+                        }
+                    }
+                }
+            }
+
+            // ── 2. Metadata / image changes: queue only matching rows & hero ────
+            if (metadataAll) {
+                for (const id of this._rowRegistry.keys()) {
+                    rowsToRefetch.add(id);
+                    forceReplaceIds.add(id);
+                }
+                refreshHero = true;
+            } else if (metadataIds && metadataIds.size > 0) {
+                for (const [id, entry] of this._rowRegistry) {
+                    const items = entry.virtualRow && entry.virtualRow.items;
+                    if (!items || !items.length) continue;
+                    const hasMatch = items.some(
+                        (item) =>
+                            item &&
+                            (metadataIds.has(item.Id) ||
+                                (item.SeriesId && metadataIds.has(item.SeriesId)) ||
+                                (item.SeasonId && metadataIds.has(item.SeasonId)))
+                    );
+                    if (hasMatch) {
+                        rowsToRefetch.add(id);
+                        // Force replace on explicit metadata/image refreshes so even
+                        // same-tag overwrites pick up the new cached image.
+                        forceReplaceIds.add(id);
+                    }
+                }
+
+                // Refresh hero carousel only if a changed item is currently featured in it
+                if (this._hero && Array.isArray(this._hero._items)) {
+                    refreshHero = this._hero._items.some(
+                        (item) =>
+                            item &&
+                            (metadataIds.has(item.Id) ||
+                                (item.SeriesId && metadataIds.has(item.SeriesId)))
+                    );
+                }
+            }
+
+            // ── 3. Re-fetch only the queued rows ────────────────────────────────
+            if (rowsToRefetch.size > 0) {
+                const descriptors = this._getRowDescriptors();
+                const byId = new Map(descriptors.map((d) => [d.id, d]));
+                for (const id of rowsToRefetch) {
+                    const desc = byId.get(id);
+                    const entry = this._rowRegistry.get(id);
+                    if (!desc || !entry) continue;
+                    let items;
+                    try {
+                        items = await desc.fetchFn();
+                    } catch (err) {
+                        log.warn(`Targeted refresh of row "${id}" failed`, err);
+                        continue;
+                    }
+                    if (!this._isMounted || this._suspended) return;
+                    const current = this._rowRegistry.get(id);
+                    if (!current) continue;
+                    const nextItems = items || [];
+                    if (!forceReplaceIds.has(id) && !imagesChanged && sameRowItems(current.virtualRow.items, nextItems)) {
+                        continue;
+                    }
+                    this._replaceRow(desc, current, nextItems);
+                }
+            }
+
+            // ── 4. Refresh hero carousel if its featured items were mutated ─────
+            if (refreshHero && this._isMounted && !this._suspended) {
+                try {
+                    await this._loadHeroCarousel();
+                } catch (err) {
+                    log.warn('Targeted hero carousel refresh failed', err);
+                }
+            }
+
+            this._savePageCache();
+        } finally {
+            this._softRefreshing = false;
         }
     }
 

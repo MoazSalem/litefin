@@ -445,6 +445,48 @@ class CardRenderer {
     }
 
     /**
+     * Patch a rendered card element's UserData overlays (played badge,
+     * favorite badge, and resume progress bar) in place without rebuilding
+     * the card or triggering image reloads.
+     *
+     * @param {HTMLElement} cardEl - The `.media-card` DOM node
+     * @param {Object} item - Item object with updated UserData
+     */
+    static patchCardUserData(cardEl, item) {
+        if (!cardEl || !item) return;
+
+        // List/meta cards keep badges inside .card-title-row; standard cards
+        // keep overlay badges directly inside .card-image.
+        const host = cardEl.querySelector('.card-title-row') || cardEl.querySelector('.card-image');
+        if (!host) return;
+
+        // Sync played checkmark badge against current UserData.Played state
+        const existingPlayed = host.querySelector('.played-badge');
+        const nextPlayedHtml = CardRenderer.getPlayedBadgeHtml(item);
+        if (nextPlayedHtml && !existingPlayed) {
+            host.insertAdjacentHTML('beforeend', nextPlayedHtml);
+        } else if (!nextPlayedHtml && existingPlayed) {
+            existingPlayed.remove();
+        }
+
+        // Sync favorite heart badge against current UserData.IsFavorite state
+        const existingFav = host.querySelector('.favorite-badge');
+        const nextFavHtml = CardRenderer.getFavoriteBadgeHtml(item);
+        if (nextFavHtml && !existingFav) {
+            host.insertAdjacentHTML('beforeend', nextFavHtml);
+        } else if (!nextFavHtml && existingFav) {
+            existingFav.remove();
+        }
+
+        // Clear progress bar once an item is marked played or its ticks reset
+        const userData = item.UserData || {};
+        if (userData.Played || !userData.PlaybackPositionTicks) {
+            const progressEl = cardEl.querySelector('.card-progress, .progress-bar-container');
+            if (progressEl) progressEl.remove();
+        }
+    }
+
+    /**
      * Generate Quality (Resolution/HDR) Badge HTML
      * @param {Object} item
      * @returns {string} HTML string
