@@ -1,0 +1,76 @@
+/**
+ * ============================================================================
+ * X-Ray — Styles
+ * ============================================================================
+ * Sits on the right, under the clock and above the controls, because the skip
+ * buttons are on the left. Margins instead of flex gaps, for legacy engines.
+ * ============================================================================
+ */
+
+.osd-overlays > .xray-panel {
+    position: absolute;
+    top: 5.2em;
+    right: 1.9em;
+    width: 19em;
+    font-size: 1.25em;
+    opacity: 0;
+    pointer-events: none;
+    -webkit-transition: opacity 0.25s ease;
+    transition: opacity 0.25s ease;
+}
+
+.osd-overlays > .xray-panel.has-people {
+    opacity: 1;
+}
+
+/* When the controls hide, the names stay only if the video is paused. */
+.player-osd.osd-is-hidden .xray-panel.has-people:not(.is-paused) {
+    opacity: 0;
+}
+
+.xray-heading,
+.xray-more {
+    margin-bottom: 0.6em;
+    text-shadow: 0 1px 3px #000;
+}
+
+.xray-person {
+    display: -webkit-box;
+    display: -webkit-flex;
+    display: flex;
+    -webkit-box-align: center;
+    -webkit-align-items: center;
+    align-items: center;
+    margin-bottom: 0.4em;
+    padding: 0.4em;
+    border-radius: 0.5em;
+    background: rgba(0, 0, 0, 0.6);
+}
+
+.xray-photo {
+    -webkit-flex: none;
+    flex: none;
+    width: 3.2em;
+    height: 4em;
+    margin-right: 0.8em;
+    border-radius: 0.35em;
+    background: #333 center / cover no-repeat;
+}
+
+.xray-text {
+    min-width: 0;
+}
+
+.xray-name,
+.xray-role {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.xray-role {
+    margin-top: 0.2em;
+    font-size: 0.85em;
+    font-weight: normal;
+    opacity: 0.75;
+}
