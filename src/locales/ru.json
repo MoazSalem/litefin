@@ -1871,6 +1871,7 @@
     "StarfishAudioTV": "Звук на телевизоре",
     "StarfishAudioChannels": "Каналы звука",
     "StarfishAudioRate": "Частота дискретизации",
+    "StarfishVideoOutputBitrate": "Битрейт видео (ТВ, ~3 с)",
     "StarfishDvConfigured": "Dolby Vision (настройка)",
     "StarfishNetworkReader": "Сетевое чтение",
     "StarfishQueue": "Буфер видео / аудио",
