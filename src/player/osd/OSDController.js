@@ -3109,7 +3109,7 @@ export default class OSDController extends Component {
             this.show(); // Always reset auto-hide if already visible
         }
 
-        if (this._navigatePluginList(direction)) {
+        if (this._navigatePluginList(direction, wasHidden)) {
             this._updateFocus();
             return true;
         }
@@ -3311,10 +3311,13 @@ export default class OSDController extends Component {
      * because it is only there for a moment; the list is then beside it. Moves within the
      * list, and up out of it, are left to _navigate().
      *
+     * @param {string} direction
+     * @param {boolean} wasHidden - This press revealed the controls. It does not go on into the
+     *     list, so the focus starts where it always does.
      * @returns {boolean} Whether the move was handled
      * @private
      */
-    _navigatePluginList(direction) {
+    _navigatePluginList(direction, wasHidden = false) {
         const row = this._cachedOverlayRow || [];
         const first = row.findIndex((el) => this._isInPluginList(el));
         if (first === -1 || this.upNextDialog?.isVisible) return false;
@@ -3326,6 +3329,7 @@ export default class OSDController extends Component {
             if (direction !== 'up' || this._currentFocusRow !== (buttonsBelow ? 2 : 1)) return false;
             // Leave an open panel such as Subtitle Offset to _navigate()
             if (this.activeMenu?.isVisible) return false;
+            if (wasHidden && first === 0) return true;
             this._currentFocusRow = -1;
             this._currentFocusIndex = first > 0 ? first - 1 : last;
             return true;

@@ -60,6 +60,18 @@ test('Up enters the list from the seekbar when the buttons are below it', () => 
     assert.deepEqual(osd.press('up', 'up', 'up', 'down', 'down'), ['seekbar', 'c', 'b', 'c', 'seekbar']);
 });
 
+test('the press that reveals the controls does not go on into the list', () => {
+    const osd = createOsd(people);
+    osd._isOsdVisible = false;
+    osd.show = () => (osd._isOsdVisible = true);
+    assert.deepEqual(osd.press('up', 'up'), ['controls', 'c']);
+    assert.equal(osd._currentFocusIndex, 2);
+
+    const withPrompt = createOsd([skip, ...people]);
+    withPrompt._isOsdVisible = false;
+    assert.deepEqual(withPrompt.press('up'), ['skip']);
+});
+
 test('a prompt comes first, with the list beside it', () => {
     const osd = createOsd([skip, ...people]);
     assert.deepEqual(osd.press('up', 'right', 'right', 'left', 'down'), ['skip', 'c', 'c', 'skip', 'controls']);
