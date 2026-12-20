@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 
 // Polyfill minimal browser DOM globals so PlayerSettings initializes cleanly in Node
 const storageMap = new Map();
@@ -452,5 +453,115 @@ test('CSS rules elevate subtitle overlays above OSD gradients and enforce opacit
     );
 });
 
+test('Modal menus suspend subtitle dodging while open and restore it when closed', () => {
+    const controllerSource = fs
+        .readFileSync(path.resolve('src/player/osd/OSDController.js'), 'utf8')
+        .replace(/^import .*;\r?\n/gm, '')
+        .replace('export default class OSDController', 'class OSDController');
 
+    const createClassList = () => {
+        const classes = new Set();
+        return {
+            add: (...names) => names.forEach((name) => classes.add(name)),
+            remove: (...names) => names.forEach((name) => classes.delete(name)),
+            contains: (name) => classes.has(name)
+        };
+    };
 
+    const pageEl = { classList: createClassList() };
+    const containerEl = { classList: createClassList() };
+    const timers = [];
+
+    const context = vm.createContext({
+        Component: class {},
+        logger: {
+            create: () => ({ info() {}, warn() {}, debug() {}, error() {}, verbose() {} })
+        },
+        document: {
+            querySelector: (selector) => (selector === '.player-page' ? pageEl : null),
+            getElementById: (id) => (id === 'player-container' ? containerEl : null)
+        },
+        platformInfo: { isDesktop: false, isWeb: false },
+        setTimeout: (fn, delay) => {
+            timers.push({ fn, delay });
+            return timers.length;
+        },
+        clearTimeout: () => {}
+    });
+
+    const OSD = vm.runInContext(controllerSource + '\nOSDController;', context);
+    const osd = Object.create(OSD.prototype);
+    Object.assign(osd, {
+        _isExiting: false,
+        _isOsdVisible: false,
+        _activeMenu: null,
+        _focusResetTimer: null,
+        _osdMainEl: null,
+        _osdEl: null,
+        _playerPage: { el: pageEl },
+        lyricsModal: { _isVisible: false },
+        _startUpdates() {},
+        _updateState() {},
+        resetAutoHide() {},
+        _updateNavigationButtons() {},
+        _cacheFocusableElements() {},
+        _updateFocus() {},
+        _clearMagicHover() {}
+    });
+
+    // Showing the OSD raises text subtitles via osd-active.
+    osd.show();
+    assert.equal(pageEl.classList.contains('osd-active'), true);
+    assert.equal(containerEl.classList.contains('osd-active'), true);
+
+    // Opening a modal menu (e.g. Select Subtitles TrackMenu) lowers subtitles.
+    const subtitleMenu = {
+        isModal: true,
+        isVisible: false,
+        show() {
+            this.isVisible = true;
+        },
+        hide() {
+            this.isVisible = false;
+        }
+    };
+    osd.activeMenu = subtitleMenu;
+    subtitleMenu.show();
+    assert.equal(osd.activeMenu, subtitleMenu);
+    assert.equal(pageEl.classList.contains('osd-active'), false);
+    assert.equal(containerEl.classList.contains('osd-active'), false);
+
+    // Calling show() while the modal is still open must not raise subtitles.
+    osd.show();
+    assert.equal(pageEl.classList.contains('osd-active'), false);
+    assert.equal(containerEl.classList.contains('osd-active'), false);
+
+    // Non-modal persistent widgets keep the existing dodging behavior.
+    osd.activeMenu = { isModal: false, isVisible: true };
+    assert.equal(pageEl.classList.contains('osd-active'), true);
+    assert.equal(containerEl.classList.contains('osd-active'), true);
+
+    // LyricsModal is a dialog even though it does not extend BaseMenu.
+    osd.activeMenu = osd.lyricsModal;
+    assert.equal(pageEl.classList.contains('osd-active'), false);
+    assert.equal(containerEl.classList.contains('osd-active'), false);
+    osd.activeMenu = null;
+    assert.equal(pageEl.classList.contains('osd-active'), true);
+    assert.equal(containerEl.classList.contains('osd-active'), true);
+
+    // Closing the modal through closeMenu() restores OSD dodging.
+    osd.activeMenu = subtitleMenu;
+    subtitleMenu.isVisible = true;
+    assert.equal(pageEl.classList.contains('osd-active'), false);
+    osd.closeMenu();
+    assert.equal(osd.activeMenu, null);
+    assert.equal(subtitleMenu.isVisible, false);
+    assert.equal(pageEl.classList.contains('osd-active'), true);
+    assert.equal(containerEl.classList.contains('osd-active'), true);
+
+    // Hiding the OSD always returns subtitles to baseline.
+    osd._isOsdVisible = false;
+    osd._syncSubtitleDodgeState();
+    assert.equal(pageEl.classList.contains('osd-active'), false);
+    assert.equal(containerEl.classList.contains('osd-active'), false);
+});

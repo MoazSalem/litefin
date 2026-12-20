@@ -4,7 +4,8 @@
  * ============================================================================
  * Overlay styles for the two new OSD modals.
  * Updated for Tizen compatibility:
- * - Uses absolute positioning relative to .osd-overlays.
+ * - Uses fixed positioning because modals mount outside .player-osd (root or
+ *   visible local player) so they stay above the subtitle overlay.
  * - Replaces 'inset' with top/left/right/bottom.
  * - Replaces 'gap' with margins.
  * - Adds -webkit- prefixes for older TV engines.
@@ -19,8 +20,9 @@
 
 .chapters-modal-overlay,
 .queue-modal-overlay {
-    /* Full screen absolute positioning within .osd-overlays */
-    position: absolute;
+    /* Full screen fixed overlay mounted outside .player-osd so it stacks
+       above the subtitle overlay (z-index: 150) */
+    position: fixed;
     top: 0;
     left: 0;
     right: 0;
@@ -546,7 +548,7 @@
    ============================================================================ */
 
 .confirm-exit-overlay {
-    position: absolute;
+    position: fixed;
     top: 0;
     left: 0;
     right: 0;

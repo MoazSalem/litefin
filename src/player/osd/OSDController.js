@@ -129,6 +129,7 @@ export default class OSDController extends Component {
 
         // State
         this._isOsdVisible = false;
+        this._activeMenu = null;
         this._autoHideTimer = null;
         this._updateTimer = null;
         this._isDraggingSeekbar = false;
@@ -1604,6 +1605,51 @@ export default class OSDController extends Component {
     // API for Components
     // ===================================
 
+    get activeMenu() {
+        return this._activeMenu;
+    }
+
+    set activeMenu(menu) {
+        this._activeMenu = menu || null;
+        this._syncSubtitleDodgeState();
+    }
+
+    /**
+     * Whether a modal dialog/menu is currently owning the OSD.
+     * While one is open, subtitle dodging is suspended so subtitles rest at
+     * their baseline instead of staying raised behind the dialog.
+     */
+    get _hasOpenDialog() {
+        const menu = this.activeMenu;
+        if (!menu) return false;
+        // LyricsModal is a Component rather than a BaseMenu and has no isModal flag
+        if (menu === this.lyricsModal) return true;
+        return Boolean(menu.isModal);
+    }
+
+    /**
+     * Synchronize the 'osd-active' subtitle dodging class on the player page
+     * and container. Subtitles are elevated only while the OSD is visible and
+     * no dialog is open; opening a dialog lowers them, closing it raises them.
+     */
+    _syncSubtitleDodgeState() {
+        if (typeof document === 'undefined') return;
+        const shouldDodge = this._isOsdVisible && !this._hasOpenDialog;
+        const pageEl =
+            this._playerPage?.el ||
+            (typeof document.querySelector === 'function' ? document.querySelector('.player-page') : null);
+        if (pageEl?.classList) {
+            if (shouldDodge) pageEl.classList.add('osd-active');
+            else pageEl.classList.remove('osd-active');
+        }
+        const playerContainer =
+            typeof document.getElementById === 'function' ? document.getElementById('player-container') : null;
+        if (playerContainer?.classList) {
+            if (shouldDodge) playerContainer.classList.add('osd-active');
+            else playerContainer.classList.remove('osd-active');
+        }
+    }
+
     get isMenuOpen() {
         return this.activeMenu && this.activeMenu.isVisible;
     }
@@ -1648,14 +1694,7 @@ export default class OSDController extends Component {
          * upward above the controls bar and seekbar, avoiding any visual overlap.
          * ====================================================================
          */
-        const pageEl = this._playerPage?.el || document.querySelector('.player-page');
-        if (pageEl) {
-            pageEl.classList.add('osd-active');
-        }
-        const playerContainer = document.getElementById('player-container');
-        if (playerContainer) {
-            playerContainer.classList.add('osd-active');
-        }
+        this._syncSubtitleDodgeState();
 
         // Start background polling when OSD becomes visible
         this._startUpdates();
@@ -2085,14 +2124,7 @@ export default class OSDController extends Component {
          * to their baseline positions using fluid spring easing curves.
          * ====================================================================
          */
-        const pageEl = this._playerPage?.el || document.querySelector('.player-page');
-        if (pageEl) {
-            pageEl.classList.remove('osd-active');
-        }
-        const playerContainer = document.getElementById('player-container');
-        if (playerContainer) {
-            playerContainer.classList.remove('osd-active');
-        }
+        this._syncSubtitleDodgeState();
 
         // Clear Magic Cursor hover when hiding
         this._clearMagicHover();
@@ -4310,7 +4342,7 @@ export default class OSDController extends Component {
      */
     _handleVolumeWheel(e) {
         // Suppress volume scrolling when a modal or dropdown menu is active
-        if (this.isModalOpen || (typeof document !== 'undefined' && document.querySelector('.track-menu.visible, .settings-menu.visible, .modal.visible, .osd-menu.visible'))) {
+        if (this.isModalOpen || (typeof document !== 'undefined' && document.querySelector('.modal-overlay.visible, .track-menu-overlay.visible, .osd-modal.visible, .chapters-modal-overlay.visible, .queue-modal-overlay.visible, .description-modal-overlay.visible, .resume-profiles-overlay.visible, .syncplay-overlay.visible, .track-menu.visible, .settings-menu.visible, .modal.visible, .osd-menu.visible'))) {
             return;
         }
 
