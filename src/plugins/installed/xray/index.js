@@ -6,9 +6,8 @@
  * the video is paused. Needs the X-Ray server plugin, which recognises the
  * cast of films and episodes: https://github.com/jobinlawrance/jellyfin-xray
  *
- * The panel only shows names. It has no buttons and never takes the focus of
- * the remote, so it works out its own visibility and stays out of the
- * auto-focus and stacking that PluginWidgetHost does for the skip buttons.
+ * Up on the remote goes into the list, from the bottom. A button in the player
+ * controls turns the list on and off, which is remembered.
  * ============================================================================
  */
 
@@ -21,8 +20,14 @@ const TICKS_PER_SECOND = 10000000;
 // Also runs while paused, when the player sends no time updates but can still be moved to another scene.
 const REFRESH_MS = 500;
 
-// More would reach the controls, and a TV remote cannot scroll the panel.
-const MAX_PEOPLE = 6;
+// The X-Ray logo in one colour. The line through it only shows while the list is off.
+const ICON = `
+    <svg class="osd-icon xray-icon" viewBox="36 36 440 440" fill="none" stroke="currentColor" stroke-linecap="round">
+        <path stroke-width="26" d="M56 152V116a60 60 0 0 1 60-60h36M360 56h36a60 60 0 0 1 60 60v36M456 360v36a60 60 0 0 1-60 60h-36M152 456h-36a60 60 0 0 1-60-60v-36"/>
+        <path class="xray-blades" fill="currentColor" stroke="none" d="M164 256H88A168 168 0 0 1 172 110.5L210 176.3A92 92 0 0 0 164 256ZM302 176.3L340 110.5A168 168 0 0 1 424 256H348A92 92 0 0 0 302 176.3ZM302 335.7L340 401.5A168 168 0 0 1 172 401.5L210 335.7A92 92 0 0 0 302 335.7Z"/>
+        <circle fill="currentColor" stroke="none" cx="256" cy="256" r="62"/>
+        <path class="xray-slash" stroke-width="34" d="M84 428L428 84"/>
+    </svg>`;
 
 export default {
     id: 'xray',
@@ -41,6 +46,10 @@ export default {
     _scene: null,
     /** @private */
     _panel: null,
+    /** @private */
+    _list: null,
+    /** Whether the remote is in the list. @private */
+    _browsing: false,
     /** @private */
     _timer: null,
     /** Tells a late answer for an earlier title from the current one. @private */
@@ -86,16 +95,36 @@ export default {
         this._data = data;
         api.addOSDWidget({
             id: 'people',
+            list: true,
             render: () => {
                 this._panel = document.createElement('div');
                 this._panel.className = 'xray-panel';
+                this._add(this._panel, 'div', 'xray-heading', api.t('XRayInThisScene'));
+                this._list = this._add(this._panel, 'div', 'xray-list');
+                this._list.addEventListener('scroll', () => this._markMore());
+                // The player changes the volume with the wheel
+                this._list.addEventListener('wheel', (e) => e.stopPropagation());
                 return this._panel;
-            },
-            // See the top of this file
-            shouldShow: () => false
+            }
         });
+        const button = api.addOSDButton({
+            id: 'toggle',
+            label: 'X-Ray',
+            icon: ICON,
+            onSelect: () => {
+                api.getStorage().set('off', !this._isOff(api));
+                this._setClass(button, 'xray-off', this._isOff(api));
+                this._update(api);
+            }
+        });
+        if (button) this._setClass(button, 'xray-off', this._isOff(api));
         this._timer = setInterval(() => this._update(api), REFRESH_MS);
         this._update(api);
+    },
+
+    /** @private */
+    _isOff(api) {
+        return api.getStorage().get('off') === 'true';
     },
 
     /** @private */
@@ -103,59 +132,75 @@ export default {
         const player = api.getPlayer();
         if (!player || !this._panel) return;
         const seconds = player.getCurrentPositionTicks() / TICKS_PER_SECOND;
+        this._setClass(this._panel, 'is-paused', player.isPaused());
+
+        // The list stays as it is while someone is in it, so that nobody moves away under the focus.
+        const browsing = !!this._list.querySelector('.focused');
+        this._setClass(this._panel, 'is-browsing', browsing);
+        if (browsing !== this._browsing) {
+            this._browsing = browsing;
+            if (!browsing) this._list.scrollTop = 0;
+        }
+        if (browsing) return;
+
         const scene = this._data.Scenes.find((s) => seconds >= s.Start && seconds < s.End) || null;
         if (scene !== this._scene) {
             this._scene = scene;
             // Keeps the names while the panel fades out
-            if (scene) this._render(scene, api);
+            if (scene) this._render(scene);
         }
 
-        this._toggle('has-people', !!scene && scene.People.length > 0);
-        this._toggle('is-paused', player.isPaused());
+        api.setOSDWidgetVisible('people', !!scene && scene.People.length > 0 && !this._isOff(api));
+        this._markMore();
     },
 
     /** Legacy engines ignore the second argument of classList.toggle(). @private */
-    _toggle(name, on) {
-        if (on) this._panel.classList.add(name);
-        else this._panel.classList.remove(name);
+    _setClass(el, name, on) {
+        if (on) el.classList.add(name);
+        else el.classList.remove(name);
+    },
+
+    /** Fades the end of a list that goes on. @private */
+    _markMore() {
+        if (!this._list) return;
+        const rest = this._list.scrollHeight - this._list.clientHeight - this._list.scrollTop;
+        this._setClass(this._list, 'has-more', rest > 4);
     },
 
     /** @private */
-    _render(scene, api) {
+    _render(scene) {
         const people = scene.People.map((index) => this._data.People[index]).filter(Boolean);
-        this._panel.textContent = '';
-        this._add(this._panel, 'xray-heading', api.t('XRayInThisScene'));
-        people.slice(0, MAX_PEOPLE).forEach((person) => {
-            const row = this._add(this._panel, 'xray-person');
-            const photo = this._add(row, 'xray-photo');
+        this._list.textContent = '';
+        people.forEach((person) => {
+            const row = this._add(this._list, 'button', 'xray-person');
+            row.addEventListener('focus', () => this._setClass(this._panel, 'is-browsing', true));
+            const photo = this._add(row, 'span', 'xray-photo');
             if (person.Id) {
                 const url = jellyfinApi.getImageUrl(person.Id, 'Primary', {
-                    fillWidth: 120,
-                    fillHeight: 150,
+                    fillWidth: 200,
+                    fillHeight: 250,
                     quality: 90
                 });
                 photo.style.backgroundImage = `url("${url}")`;
             }
 
-            const text = this._add(row, 'xray-text');
-            this._add(text, 'xray-name', person.Name);
-            if (person.Role) this._add(text, 'xray-role', person.Role);
+            const text = this._add(row, 'span', 'xray-text');
+            this._add(text, 'span', 'xray-name', person.Name);
+            if (person.Role) this._add(text, 'span', 'xray-role', person.Role);
         });
-        if (people.length > MAX_PEOPLE) {
-            this._add(this._panel, 'xray-more', api.t('XRayMorePeople', [people.length - MAX_PEOPLE]));
-        }
+        this._list.scrollTop = 0;
     },
 
     /** @private */
-    _add(parent, className, text = '') {
-        const el = document.createElement('div');
+    _add(parent, tag, className, text = '') {
+        const el = document.createElement(tag);
         el.className = className;
         el.textContent = text;
         parent.appendChild(el);
         return el;
     },
 
-    /** The player removes the panel itself. @private */
+    /** The player removes the panel and the button itself. @private */
     _stop() {
         this._playback++;
         clearInterval(this._timer);
@@ -163,5 +208,7 @@ export default {
         this._data = null;
         this._scene = null;
         this._panel = null;
+        this._list = null;
+        this._browsing = false;
     }
 };

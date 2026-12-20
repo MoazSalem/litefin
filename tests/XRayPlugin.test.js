@@ -8,6 +8,7 @@ import test from 'node:test';
  * ============================================================================
  * The panel must follow the scene and the pause state, ask for the version of
  * the title that is playing, and ignore answers for a title played earlier.
+ * The remote must be able to go through the list, and the button to hide it.
  * ============================================================================
  */
 
@@ -40,6 +41,8 @@ function createElement() {
         }
     });
     el.classList = { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) };
+    el.addEventListener = () => {};
+    el.querySelector = (selector) => el.find(selector.slice(1))[0] || null;
     el.appendChild = (child) => el.children.push(child);
     el.find = (name) => [
         ...el.children.filter((c) => c.classList.contains(name)),
@@ -65,7 +68,7 @@ function load() {
     return { plugin, timers, tick: () => timers.forEach((run) => run()) };
 }
 
-function createApi(answer, { seconds = 0, paused = false, sourceId = 'version' } = {}) {
+function createApi(answer, { stored = {}, seconds = 0, paused = false, sourceId = 'version' } = {}) {
     const player = {
         seconds,
         paused,
@@ -77,6 +80,13 @@ function createApi(answer, { seconds = 0, paused = false, sourceId = 'version' }
         player,
         calls: [],
         panels: [],
+        visible: null,
+        getStorage: () => ({ get: (k) => stored[k] ?? null, set: (k, v) => (stored[k] = String(v)) }),
+        setOSDWidgetVisible: (id, visible) => (api.visible = visible),
+        addOSDButton: (button) => {
+            api.button = { ...button, el: createElement() };
+            return api.button.el;
+        },
         log: { info() {}, debug() {} },
         t: (key, args) => [key, ...(args || [])].join(' '),
         getPlayer: () => player,
@@ -114,12 +124,12 @@ test('the panel follows the scene, also while paused', async () => {
     assert.deepEqual(api.calls, ['/XRay/Items/version']);
     assert.equal(panel.textContent, 'XRayInThisScene||Ann|Spy');
     assert.equal(panel.find('xray-photo')[0].style.backgroundImage, 'url("/Items/a/Images/Primary")');
-    assert.equal(panel.classList.contains('has-people'), true);
+    assert.equal(api.visible, true);
     assert.equal(panel.classList.contains('is-paused'), false);
 
     api.player.seconds = 15;
     tick();
-    assert.equal(panel.classList.contains('has-people'), false);
+    assert.equal(api.visible, false);
 
     api.player.seconds = 20;
     api.player.paused = true;
@@ -128,26 +138,60 @@ test('the panel follows the scene, also while paused', async () => {
         panel.find('xray-name').map((e) => e.textContent),
         ['Bob', 'Ann']
     );
-    assert.equal(panel.classList.contains('has-people'), true);
+    assert.equal(api.visible, true);
     assert.equal(panel.classList.contains('is-paused'), true);
 });
 
-test('the panel never joins the focus handling of the skip buttons', async () => {
-    const { plugin } = load();
+test('the list stays as it is while the remote is in it', async () => {
+    const { plugin, tick } = load();
     const api = createApi(async () => data);
     plugin.onPlayerStart(film, api);
     await settle();
-    assert.equal(api.widget.shouldShow(0), false);
+    const [panel] = api.panels;
+    const [ann] = panel.find('xray-person');
+    assert.equal(api.widget.list, true);
+
+    ann.classList.add('focused');
+    api.player.seconds = 20;
+    tick();
+    assert.equal(panel.find('xray-person')[0], ann);
+    assert.equal(panel.classList.contains('is-browsing'), true);
+
+    ann.classList.remove('focused');
+    tick();
+    assert.equal(panel.find('xray-person').length, 2);
+    assert.equal(panel.classList.contains('is-browsing'), false);
 });
 
-test('long lists are cut off with a count', async () => {
+test('everyone in a long scene is listed', async () => {
     const { plugin } = load();
-    const People = Array.from({ length: 9 }, (_, i) => ({ Name: `P${i}` }));
+    const People = Array.from({ length: 19 }, (_, i) => ({ Name: `P${i}` }));
     const api = createApi(async () => ({ People, Scenes: [{ Start: 0, End: 10, People: People.map((_, i) => i) }] }));
     plugin.onPlayerStart(film, api);
     await settle();
-    assert.equal(api.panels[0].find('xray-name').length, 6);
-    assert.equal(api.panels[0].find('xray-more')[0].textContent, 'XRayMorePeople 3');
+    assert.equal(api.panels[0].find('xray-name').length, 19);
+});
+
+test('the button turns the list on and off and is remembered', async () => {
+    const stored = {};
+    const first = load();
+    const api = createApi(async () => data, { stored });
+    first.plugin.onPlayerStart(film, api);
+    await settle();
+    assert.equal(api.visible, true);
+    assert.equal(api.button.el.classList.contains('xray-off'), false);
+
+    api.button.onSelect();
+    assert.equal(api.visible, false);
+    assert.equal(api.button.el.classList.contains('xray-off'), true);
+
+    const later = createApi(async () => data, { stored });
+    load().plugin.onPlayerStart(film, later);
+    await settle();
+    assert.equal(later.visible, false);
+    assert.equal(later.button.el.classList.contains('xray-off'), true);
+    later.button.onSelect();
+    assert.equal(later.visible, true);
 });
 
 test('a late answer for an earlier title is ignored', async () => {
