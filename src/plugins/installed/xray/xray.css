@@ -10,6 +10,13 @@
 .osd-overlays > .xray-panel {
     position: absolute;
     top: 10%;
+    bottom: 27%;
+    display: -webkit-box;
+    display: -webkit-flex;
+    display: flex;
+    -webkit-box-orient: vertical;
+    -webkit-flex-direction: column;
+    flex-direction: column;
     right: 2.4rem;
     width: 26rem;
     color: var(--osd-text-color, #fff);
@@ -37,6 +44,8 @@
 }
 
 .xray-heading {
+    -webkit-flex: none;
+    flex: none;
     margin: 0 0.6rem 1.2rem;
     font-size: 1.25rem;
     font-weight: 600;
@@ -44,8 +53,10 @@
 }
 
 .xray-list {
-    max-height: 58vh;
-    max-height: calc(var(--litefin-app-h, 100vh) * 0.58);
+    /* As high as its people, up to the height of the panel. Not in vh, which the scaling on small screens shrinks. */
+    -webkit-flex: 0 1 auto;
+    flex: 0 1 auto;
+    min-height: 0;
     overflow-x: hidden;
     overflow-y: auto;
     scrollbar-width: none;
@@ -177,4 +188,11 @@ html[data-low-vram='true'] .xray-person.focused .xray-photo {
 
 .xray-off:not(.focused):not(:focus) .xray-icon {
     opacity: 0.6;
+}
+
+/* On an upright phone the controls are already wider than the screen, and the button would push the audio button off it. */
+@media (max-width: 480px) {
+    .player-osd [data-action='plugin:xray:toggle'] {
+        display: none;
+    }
 }
