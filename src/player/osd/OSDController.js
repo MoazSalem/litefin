@@ -2155,8 +2155,10 @@ export default class OSDController extends Component {
         // controls hide — e.g. the skip-intro button floats above the video
         // independently. Resetting focus to play/pause here would cause the NEXT
         // OK/Enter press (intended for the widget) to fire togglePlay instead.
+        // A plugin list is different: it hides with the controls and has nothing to press.
         if (this._currentFocusRow === -1) {
-            return;
+            if (!this._isInPluginList(this._getFocusedOverlayElement())) return;
+            this._resetFocusToPlayPause();
         }
 
         const mode = PlayerSettings.get('osdFocusRestoreMode') || 'always';
@@ -3107,6 +3109,11 @@ export default class OSDController extends Component {
             this.show(); // Always reset auto-hide if already visible
         }
 
+        if (this._navigatePluginList(direction)) {
+            this._updateFocus();
+            return true;
+        }
+
         if (direction === 'up') {
             const buttonsBelow = PlayerSettings.get('osdButtonsLocation') === 'below';
             if (buttonsBelow) {
@@ -3287,6 +3294,99 @@ export default class OSDController extends Component {
 
         this._updateFocus();
         return true;
+    }
+
+    /**
+     * Whether an overlay element belongs to a list added by a plugin (see `list` in PluginWidgetHost).
+     * @private
+     */
+    _isInPluginList(el) {
+        return !!el?.closest?.('.plugin-widget-list');
+    }
+
+    /**
+     * D-pad moves into, out of and beside a plugin list, which is at the end of the overlay row.
+     *
+     * Up from the controls enters it at the bottom. A prompt such as Skip Intro comes first
+     * because it is only there for a moment; the list is then beside it. Moves within the
+     * list, and up out of it, are left to _navigate().
+     *
+     * @returns {boolean} Whether the move was handled
+     * @private
+     */
+    _navigatePluginList(direction) {
+        const row = this._cachedOverlayRow || [];
+        const first = row.findIndex((el) => this._isInPluginList(el));
+        if (first === -1 || this.upNextDialog?.isVisible) return false;
+
+        const last = row.length - 1;
+        const buttonsBelow = PlayerSettings.get('osdButtonsLocation') === 'below';
+
+        if (this._currentFocusRow !== -1) {
+            if (direction !== 'up' || this._currentFocusRow !== (buttonsBelow ? 2 : 1)) return false;
+            // Leave an open panel such as Subtitle Offset to _navigate()
+            if (this.activeMenu?.isVisible) return false;
+            this._currentFocusRow = -1;
+            this._currentFocusIndex = first > 0 ? first - 1 : last;
+            return true;
+        }
+
+        const index = Math.min(this._currentFocusIndex, last);
+        const isRTL = document.documentElement.dir === 'rtl';
+        const towardsList = isRTL ? 'left' : 'right';
+
+        if (index >= first) {
+            if (direction === 'up' || direction === 'down') return false;
+            if (direction !== towardsList && first > 0) this._currentFocusIndex = first - 1;
+            return true;
+        }
+        if (index !== first - 1) return false;
+        if (direction === towardsList) {
+            this._currentFocusIndex = last;
+            return true;
+        }
+        if (direction === 'down') {
+            this._currentFocusRow = buttonsBelow ? 2 : 1;
+            const playIdx = this._findActionIndex('togglePlay');
+            if (playIdx !== -1) this._currentFocusIndex = playIdx;
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Add a plugin's button to the controls, after the subtitles button.
+     * Called by PluginWidgetHost.
+     *
+     * @param {HTMLElement} btn - Its data-action is the action given here
+     * @param {string} action
+     * @param {Function} onSelect
+     */
+    addPluginButton(btn, action, onSelect) {
+        const subtitles = this._osdEl.querySelector('.osd-controls-right [data-action="subtitles"]');
+        if (!subtitles) return;
+        this._pluginActions = this._pluginActions || {};
+        this._pluginActions[action] = onSelect;
+        this._keepControlsFocus(() => subtitles.parentNode.insertBefore(btn, subtitles.nextSibling));
+    }
+
+    /** Remove a button added with addPluginButton(). */
+    removePluginButton(btn, action) {
+        if (this._pluginActions) delete this._pluginActions[action];
+        this._keepControlsFocus(() => btn.parentNode?.removeChild(btn));
+    }
+
+    /**
+     * The focus in the controls is an index, which adding or removing a button shifts.
+     * @private
+     */
+    _keepControlsFocus(change) {
+        const controls = this._getControls();
+        const focused = controls[Math.min(this._currentFocusIndex, controls.length - 1)];
+        change();
+        if (this._currentFocusRow !== 1 || !focused) return;
+        const index = this._getControls().indexOf(focused);
+        this._currentFocusIndex = index !== -1 ? index : Math.max(this._findActionIndex('togglePlay'), 0);
     }
 
     _enterOverlaysFromHeader() {
@@ -3954,6 +4054,8 @@ export default class OSDController extends Component {
                 // Toggle between muted and audible sound presentation
                 this._toggleMute();
                 break;
+            default:
+                this._pluginActions?.[action]?.();
         }
     }
 
