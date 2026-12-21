@@ -146,6 +146,7 @@ class PluginAPI {
      * @param {Function} [widget.shouldShow] - (posTicks) => boolean for visibility
      * @param {Function} [widget.onSelect] - Called when Enter is pressed on widget
      * @param {Function} [widget.handleKey] - Custom key handler, return true to consume
+     * @param {boolean} [widget.list] - A list to browse with the D-pad, see PluginWidgetHost.addWidget()
      */
     addOSDWidget(widget) {
         if (!this._osdWidgetHost) {
@@ -158,6 +159,31 @@ class PluginAPI {
             id: `${this._pluginId}:${widget.id}`
         };
         this._osdWidgetHost.addWidget(namespacedWidget, this);
+    }
+
+    /**
+     * Show or hide an OSD widget that was added with `list: true`.
+     * @param {string} widgetId - The ID passed to addOSDWidget (will be auto-namespaced)
+     * @param {boolean} visible
+     */
+    setOSDWidgetVisible(widgetId, visible) {
+        this._osdWidgetHost?.setWidgetVisible(`${this._pluginId}:${widgetId}`, visible);
+    }
+
+    /**
+     * Add a button to the player controls, next to the subtitles button.
+     * It is removed when playback of the title ends.
+     *
+     * @param {Object} button
+     * @param {string} button.id - Unique button ID
+     * @param {string} button.label - Accessible name
+     * @param {string} button.icon - SVG markup, with the class `osd-icon`
+     * @param {Function} button.onSelect - Called when the button is pressed
+     * @returns {HTMLElement|null} The button, for the plugin to style its state
+     */
+    addOSDButton(button) {
+        if (!this._osdWidgetHost) return null;
+        return this._osdWidgetHost.addButton({ ...button, id: `${this._pluginId}:${button.id}` }, this);
     }
 
     /**

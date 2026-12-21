@@ -13,6 +13,7 @@ import vm from 'node:vm';
  *      no letter keys or shortcuts call preventDefault() or emit media actions.
  *   3. Escape key continues to emit key:back for dialog dismissal.
  *   4. Outside form inputs, standard shortcuts (e.g. K/Space for playPause) function.
+ *   5. Up and Down change the volume, unless the focus is in a list added by a plugin.
  * ============================================================================
  */
 
@@ -21,6 +22,7 @@ function setupAdapterTest(filePath, adapterExportName, keysName) {
 
     let keydownListener = null;
     let activeElement = null;
+    let pluginListFocus = null;
 
     const mockDocument = {
         addEventListener(event, handler) {
@@ -29,6 +31,9 @@ function setupAdapterTest(filePath, adapterExportName, keysName) {
             }
         },
         removeEventListener() {},
+        querySelector(selector) {
+            return selector === '.plugin-widget-list.visible .focused' ? pluginListFocus : null;
+        },
         get activeElement() {
             return activeElement;
         }
@@ -90,6 +95,7 @@ function setupAdapterTest(filePath, adapterExportName, keysName) {
         emittedEvents,
         mockWindow,
         setActiveElement: (elem) => { activeElement = elem; },
+        setPluginListFocus: (elem) => { pluginListFocus = elem; },
         dispatchKey: (key, keyCode) => {
             let prevented = false;
             const event = {
@@ -210,3 +216,24 @@ test('DesktopAdapter: Outside inputs during video playback, media shortcuts stil
     assert.equal(res.prevented, true, "'k' in player outside inputs should call preventDefault");
     assert.equal(harness.emittedEvents.some(e => e.event === 'key:playPause'), true, "'k' should emit key:playPause");
 });
+
+for (const [file, name, keys] of [
+    ['./src/web/WebAdapter.js', 'webAdapter', 'WEB_KEYS'],
+    ['./src/desktop/DesktopAdapter.js', 'desktopAdapter', 'DESKTOP_KEYS']
+]) {
+    test(`${name}: Up and Down go through a plugin list that has the focus, and change the volume otherwise`, () => {
+        const harness = setupAdapterTest(file, name, keys);
+        harness.setActiveElement({ tagName: 'DIV' });
+        harness.mockWindow.location.hash = '#/player';
+        const press = () => {
+            harness.emittedEvents.length = 0;
+            harness.dispatchKey('ArrowUp', 38);
+            harness.dispatchKey('ArrowDown', 40);
+            return harness.emittedEvents.map((e) => e.event);
+        };
+
+        assert.deepEqual(press(), ['remote:volumeup', 'remote:volumedown']);
+        harness.setPluginListFocus({});
+        assert.deepEqual(press(), ['key:up', 'key:down']);
+    });
+}
