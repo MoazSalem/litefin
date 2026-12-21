@@ -85,6 +85,16 @@ test('Down from a prompt beside the list goes to the seekbar when the buttons ar
     assert.equal(osd._currentFocusIndex, 0);
 });
 
+test('a prompt that hides does not move the focus out of the list', () => {
+    const osd = createOsd([skip, ...people]);
+    osd._currentFocusRow = -1;
+    osd._currentFocusIndex = 2;
+    osd._cacheFocusableElements = () => (osd._cachedOverlayRow = people);
+    osd.restoreControlsFocus();
+    assert.equal(osd._currentFocusRow, -1);
+    assert.equal(osd._cachedOverlayRow[osd._currentFocusIndex].id, 'b');
+});
+
 test('Left and Right stay in the list when there is nothing beside it', () => {
     assert.deepEqual(createOsd(people).press('up', 'left', 'right'), ['c', 'c', 'c']);
 });

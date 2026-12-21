@@ -1834,8 +1834,21 @@ export default class OSDController extends Component {
      * and re-enables the normal auto-hide timer.
      */
     restoreControlsFocus() {
+        // Someone browsing a plugin list stays on the same row of it when a prompt beside it hides
+        const focused = this._currentFocusRow === -1 ? this._getFocusedOverlayElement() : null;
+        const inPluginList = this._isInPluginList(focused);
+
         // Rebuild cache so the now-hidden widget buttons are removed
         this._cacheFocusableElements();
+
+        if (inPluginList && !this.upNextDialog?.isVisible) {
+            const idx = this._cachedOverlayRow.indexOf(focused);
+            if (idx !== -1) {
+                this._currentFocusIndex = idx;
+                this._updateFocus();
+                return;
+            }
+        }
 
         /*
          * ========================================================================
