@@ -119,12 +119,15 @@ export function createHomeScreenSectionsProvider({
      */
     const buildDescriptors = (sections, homeRowLimit) => {
         if (!Array.isArray(sections)) return [];
-        return sections.map((section) => {
+        return sections.map((section, index) => {
             const { layout, cardType } = viewModeToLayout(section.viewMode);
             return {
                 id: section.id,
                 title: section.title,
-                priority: 2,
+                // Keep all HSS rows in the priority 2 band while encoding their
+                // server OrderIndex sequence so sorting stays deterministic
+                // even on older JS engines without stable Array.prototype.sort.
+                priority: 2 + index * 0.001,
                 layout,
                 cardType,
                 contextType: 'hss',

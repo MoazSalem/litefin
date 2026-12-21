@@ -81,7 +81,7 @@ import {
 // -----------------------------------------------------------------------------
 import { saveSectionList, isHomeScreenSectionsEnabled } from '../utils/HomeScreenSections.js';
 import { createAppHomeScreenSectionsProvider, isSeerrAvailable } from '../utils/HomeScreenSectionsRuntime.js';
-import { isHssPseudoId } from '../utils/HomeScreenSectionsMapper.js';
+import { isHssPseudoId, isHssRowId } from '../utils/HomeScreenSectionsMapper.js';
 
 const log = logger.create('HomePage');
 
@@ -2150,10 +2150,12 @@ class HomePage extends Page {
             const cache = this._getValidCache();
             this._wasPageCached = !!cache;
 
-            // Track promises for hero carousel and library thumb enrichment
-            // so we can await them alongside P0/P1 rows in Step 6.
+            // Track promises for hero carousel, library thumb enrichment, and
+            // Home Screen Sections so we only await what is needed before reveal.
             let heroPromise = null;
             let enrichPromise = null;
+            let hssPromise = null;
+            let deferredHssPromise = null;
 
             if (cache) {
                 log.info('Restoring homepage from cache');
@@ -2181,9 +2183,11 @@ class HomePage extends Page {
                 // promises via _consumePrefetch().
                 this._fireRowPrefetch();
 
-                // Home Screen Sections list loads in parallel with the Views request
-                // below; it resolves to [] on any failure and never rejects.
-                const hssPromise = this._loadHomeScreenSections();
+                // Kick off the Home Screen Sections list request in parallel with
+                // Views; it resolves to [] on any failure and never rejects.
+                // Whether we block the splash screen on it is decided in Step 3
+                // once we know the user's native row count and saved layout order.
+                hssPromise = this._loadHomeScreenSections();
 
                 // ─── Step 1: Load core dependencies ──────────────────────────────
                 // Libraries are shared across multiple descriptors.
@@ -2199,8 +2203,6 @@ class HomePage extends Page {
                         state.set('home:libraries', this._libraries);
                     }
                 }
-
-                this._hssSections = await hssPromise;
 
                 if (!this._isMounted) return;
 
@@ -2245,7 +2247,30 @@ class HomePage extends Page {
             }
 
             // ─── Step 3: Build descriptors ────────────────────────────────────
-            const descriptors = this._getRowDescriptors();
+            // Build native descriptors first so we can check whether any Home
+            // Screen Sections row can land in the initial eager viewport or
+            // matches the saved focus target before deciding to block on it.
+            let descriptors = this._getRowDescriptors();
+
+            // Validate focus target against the known descriptors (and retain
+            // HSS focus targets until we decide whether to await HSS below).
+            const lastFocusedObj = state.get('home:lastFocusedItem');
+
+            if (!cache && hssPromise) {
+                if (this._needsHssBeforeSplash(descriptors, lastFocusedObj)) {
+                    // An HSS row may appear above the fold, is the saved focus
+                    // target, or we have fewer than EAGER_ROW_COUNT native rows
+                    // — await the section list now so initial layout is stable.
+                    this._hssSections = await hssPromise;
+                    if (!this._isMounted) return;
+                    descriptors = this._getRowDescriptors();
+                } else {
+                    // All HSS rows sit below the eager slice: let Home reveal
+                    // immediately and splice them into the deferred queue once
+                    // the background /HomeScreen/Meta + Sections calls settle.
+                    deferredHssPromise = hssPromise;
+                }
+            }
 
             // If restored from cache, replace fetchFns with cached item arrays
             if (cache) {
@@ -2253,7 +2278,6 @@ class HomePage extends Page {
             }
 
             // Validate focus target exists in the generated descriptors
-            const lastFocusedObj = state.get('home:lastFocusedItem');
             if (lastFocusedObj && lastFocusedObj.rowId) {
                 const rowExists = descriptors.some((d) => d.id === lastFocusedObj.rowId);
                 if (!rowExists) {
@@ -2417,6 +2441,15 @@ class HomePage extends Page {
                 this.restoreScrollFocusWhenReady();
                 this.markReady();
                 this._scheduleDeferredBatchCacheRefresh();
+            }
+
+            // Attach non-blocking Home Screen Sections insertion after Step 5/9
+            // so _deferredDescriptors and observers are already initialized even
+            // if the background request finished during Step 6.
+            if (deferredHssPromise) {
+                deferredHssPromise.then((sections) => {
+                    this._appendDeferredHssSections(sections);
+                });
             }
         } catch (error) {
             log.error('Pipeline failed', error);
@@ -4274,6 +4307,119 @@ class HomePage extends Page {
         } catch (err) {
             log.warn('Home Screen Sections unavailable', err);
             return [];
+        }
+    }
+
+    /**
+     * Decides whether the Home Screen Sections list must be awaited before
+     * hiding the splash screen, or whether it can settle in the background and
+     * splice into the deferred row queue.
+     *
+     * We only block initial reveal when:
+     *   - The saved focus target is an HSS row,
+     *   - Fewer than EAGER_ROW_COUNT native rows exist (so HSS rows could fill
+     *     the initial viewport), or
+     *   - The user's saved layout places a visible HSS row inside the first
+     *     EAGER_ROW_COUNT slots.
+     *
+     * @param {RowDescriptor[]} nativeDescriptors - Descriptors built without HSS
+     * @param {Object|null} lastFocusedObj - Persisted home:lastFocusedItem entry
+     * @returns {boolean}
+     * @private
+     */
+    _needsHssBeforeSplash(nativeDescriptors, lastFocusedObj) {
+        if (!isHomeScreenSectionsEnabled(storage)) return false;
+
+        // Focus restoration targets an HSS row — await so it exists in time.
+        if (lastFocusedObj && lastFocusedObj.rowId && isHssRowId(lastFocusedObj.rowId)) {
+            return true;
+        }
+
+        // Not enough native rows to fill the initial screen — HSS may be above the fold.
+        if (!Array.isArray(nativeDescriptors) || nativeDescriptors.length < EAGER_ROW_COUNT) {
+            return true;
+        }
+
+        // Check whether the saved layout explicitly moved any visible HSS row into
+        // the leading eager slots. Hidden rows never affect the initial viewport.
+        const savedLayout = homeLayoutManager.getSavedLayout();
+        if (Array.isArray(savedLayout) && savedLayout.length > 0) {
+            const visibleSaved = savedLayout
+                .filter((entry) => entry && !entry.hidden && entry.id)
+                .sort((a, b) => (a.order || 0) - (b.order || 0));
+            const topSlice = visibleSaved.slice(0, EAGER_ROW_COUNT);
+            if (topSlice.some((entry) => isHssRowId(entry.id))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Inserts Home Screen Sections rows that resolved after the initial Home
+     * screen reveal into the unconsumed portion of `_deferredDescriptors`,
+     * honoring the user's saved layout order and card overrides.
+     *
+     * @param {Array<Object>} sections - Resolved records from loadSections()
+     * @private
+     */
+    _appendDeferredHssSections(sections) {
+        if (!this._isMounted || !Array.isArray(sections) || sections.length === 0) return;
+
+        // Persist the resolved section list so _getRowDescriptors() and the
+        // next page cache snapshot both see the full set of rows.
+        this._hssSections = sections;
+
+        // Rebuild descriptors once so layout sorting, hidden filtering, and
+        // Modern Posters / Force Expandable Posters overrides match eager loads.
+        const fullDescriptors = this._getRowDescriptors();
+        const knownIds = new Set(this._rowRegistry.keys());
+        for (let i = 0; i < this._deferredDescriptors.length; i++) {
+            knownIds.add(this._deferredDescriptors[i].id);
+        }
+
+        const newHssDescriptors = [];
+        const fullOrder = new Map();
+        for (let i = 0; i < fullDescriptors.length; i++) {
+            const desc = fullDescriptors[i];
+            fullOrder.set(desc.id, i);
+            if (isHssRowId(desc.id) && !knownIds.has(desc.id)) {
+                newHssDescriptors.push(desc);
+            }
+        }
+
+        // All HSS sections were already queued or hidden in the layout editor.
+        if (newHssDescriptors.length === 0) return;
+
+        // Splice each new row into the unconsumed tail of _deferredDescriptors
+        // so rows already being consumed or rendered never shift indices.
+        for (let i = 0; i < newHssDescriptors.length; i++) {
+            const desc = newHssDescriptors[i];
+            const targetPos = fullOrder.get(desc.id);
+            let insertAt = this._deferredDescriptors.length;
+
+            for (let j = this._nextDeferredDescIndex; j < this._deferredDescriptors.length; j++) {
+                const existingPos = fullOrder.get(this._deferredDescriptors[j].id);
+                if (existingPos !== undefined && existingPos > targetPos) {
+                    insertAt = j;
+                    break;
+                }
+            }
+
+            this._deferredDescriptors.splice(insertAt, 0, desc);
+        }
+
+        log.debug(`Appended ${newHssDescriptors.length} deferred Home Screen Sections row(s)`);
+
+        // Ensure the scroll observer and background loaders wake up if the
+        // native queue had already finished or started out empty.
+        if (!this._homeSentinelObserver) {
+            this._setupHomeScrollObserver();
+        }
+        if (!this._isDeferredLoading) {
+            this._scheduleHomeIdlePrefetch(350);
+            this._scheduleDeferredNetworkPrefetch(300);
         }
     }
 
