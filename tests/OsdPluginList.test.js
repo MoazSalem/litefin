@@ -78,6 +78,13 @@ test('a prompt comes first, with the list beside it', () => {
     assert.deepEqual(createOsd([skip, ...people], { dir: 'rtl' }).press('up', 'left', 'right'), ['skip', 'c', 'skip']);
 });
 
+test('Down from a prompt beside the list goes to the seekbar when the buttons are below it', () => {
+    const osd = createOsd([skip, ...people], { below: true });
+    osd._currentFocusRow = 2;
+    assert.deepEqual(osd.press('up', 'down'), ['skip', 'seekbar']);
+    assert.equal(osd._currentFocusIndex, 0);
+});
+
 test('Left and Right stay in the list when there is nothing beside it', () => {
     assert.deepEqual(createOsd(people).press('up', 'left', 'right'), ['c', 'c', 'c']);
 });

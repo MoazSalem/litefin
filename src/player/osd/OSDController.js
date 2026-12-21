@@ -3398,8 +3398,11 @@ export default class OSDController extends Component {
         }
         if (direction === 'down') {
             this._currentFocusRow = buttonsBelow ? 2 : 1;
-            const playIdx = this._findActionIndex('togglePlay');
-            if (playIdx !== -1) this._currentFocusIndex = playIdx;
+            // Row 2 is the seekbar, which has no index
+            if (!buttonsBelow) {
+                const playIdx = this._findActionIndex('togglePlay');
+                if (playIdx !== -1) this._currentFocusIndex = playIdx;
+            }
             return true;
         }
         return false;
