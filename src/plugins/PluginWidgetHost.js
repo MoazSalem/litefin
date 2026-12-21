@@ -343,14 +343,18 @@ class PluginWidgetHost {
         el.setAttribute('aria-label', button.label);
         el.tabIndex = 0;
         el.innerHTML = button.icon;
-        this._buttons.set(button.id, { el, pluginId: button.id.split(':')[0] });
-        this._osd.addPluginButton(el, el.dataset.action, () => {
+        const added = this._osd.addPluginButton(el, el.dataset.action, () => {
             try {
                 button.onSelect(api);
             } catch (err) {
                 log.error(`Button '${button.id}' onSelect() threw:`, err);
             }
         });
+        if (added === false) {
+            log.warn(`Button '${button.id}' was not added: the player controls have no place for it`);
+            return null;
+        }
+        this._buttons.set(button.id, { el, pluginId: button.id.split(':')[0] });
         return el;
     }
 

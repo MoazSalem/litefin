@@ -114,3 +114,24 @@ test('plugin buttons do not move the focus to another button', () => {
     osd._executeActionDirect('plugin:x');
     assert.equal(pressed, 1);
 });
+
+test('a plugin button goes at the end of the controls when there is no subtitles button', () => {
+    const osd = createOsd([]);
+    const right = { children: [], appendChild: (btn) => right.children.push(btn) };
+    osd._osdEl = { querySelector: (s) => (s === '.osd-controls-right' ? right : null) };
+    osd._config = {};
+    osd._findActionIndex = () => 0;
+    osd.controls = [];
+    const button = { id: 'x' };
+    assert.equal(
+        osd.addPluginButton(button, 'plugin:x', () => {}),
+        true
+    );
+    assert.deepEqual(right.children, [button]);
+
+    osd._osdEl = { querySelector: () => null };
+    assert.equal(
+        osd.addPluginButton({ id: 'y' }, 'plugin:y', () => {}),
+        false
+    );
+});

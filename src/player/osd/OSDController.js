@@ -3406,19 +3406,25 @@ export default class OSDController extends Component {
     }
 
     /**
-     * Add a plugin's button to the controls, after the subtitles button.
+     * Add a plugin's button to the controls, after the subtitles button, or at the end of the
+     * right-hand controls when there is none.
      * Called by PluginWidgetHost.
      *
      * @param {HTMLElement} btn - Its data-action is the action given here
      * @param {string} action
      * @param {Function} onSelect
+     * @returns {boolean} Whether the button was added
      */
     addPluginButton(btn, action, onSelect) {
-        const subtitles = this._osdEl.querySelector('.osd-controls-right [data-action="subtitles"]');
-        if (!subtitles) return;
+        const subtitles = this._osdEl?.querySelector('.osd-controls-right [data-action="subtitles"]');
+        const right = subtitles ? null : this._osdEl?.querySelector('.osd-controls-right');
+        if (!subtitles && !right) return false;
         this._pluginActions = this._pluginActions || {};
         this._pluginActions[action] = onSelect;
-        this._keepControlsFocus(() => subtitles.parentNode.insertBefore(btn, subtitles.nextSibling));
+        this._keepControlsFocus(() =>
+            subtitles ? subtitles.parentNode.insertBefore(btn, subtitles.nextSibling) : right.appendChild(btn)
+        );
+        return true;
     }
 
     /** Remove a button added with addPluginButton(). */
