@@ -152,8 +152,8 @@ export default {
         const scene = this._data.Scenes.find((s) => seconds >= s.Start && seconds < s.End) || null;
         if (scene !== this._scene) {
             this._scene = scene;
-            // Keeps the names while the panel fades out
-            if (scene) this._render(scene);
+            // Keeps the names while the panel fades out, also into a scene with nobody in it
+            if (scene?.People?.length) this._render(scene);
         }
 
         api.setOSDWidgetVisible('people', !!scene && scene.People.length > 0 && !this._isOff(api));

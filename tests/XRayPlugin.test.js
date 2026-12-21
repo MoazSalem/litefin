@@ -146,6 +146,19 @@ test('the panel follows the scene, also while paused', async () => {
     assert.equal(panel.classList.contains('is-paused'), true);
 });
 
+test('the names stay while the panel fades out into a scene with nobody in it', async () => {
+    const { plugin, tick } = load();
+    const api = createApi(async () => ({ ...data, Scenes: [data.Scenes[0], { Start: 10, End: 20, People: [] }] }));
+    plugin.onPlayerStart(film, api);
+    await settle();
+    const [panel] = api.panels;
+
+    api.player.seconds = 15;
+    tick();
+    assert.equal(api.visible, false);
+    assert.equal(panel.textContent, 'XRayInThisScene||Ann|Spy');
+});
+
 test('the list stays as it is while the remote is in it', async () => {
     const { plugin, tick } = load();
     const api = createApi(async () => data);
