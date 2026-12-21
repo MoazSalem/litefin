@@ -24,6 +24,13 @@ import { state } from '../core/StateManager.js';
 
 const log = logger.create('ServerPluginClient');
 
+// How many transient probe failures (network error / 5xx) in a row a plugin may
+// collect before we stop re-probing it for the rest of the session. A plugin that
+// answers with a server error every single time should not be asked again on every
+// playback start, while a server that was merely unreachable for a moment still
+// recovers on its own well within these attempts.
+const MAX_TRANSIENT_PROBE_FAILURES = 3;
+
 // ============================================================================
 // Known Probe Registry
 // ============================================================================
@@ -101,14 +108,6 @@ const KNOWN_PROBES = {
         probeEndpoint: () => `/JellyfinHelper/Discovery/My`,
         noItemRequired: true,
         dataEndpoint: () => `/JellyfinHelper/Discovery/My`
-    },
-
-    // X-Ray: https://github.com/jobinlawrance/jellyfin-xray
-    // /XRay/Info (since 0.1.10) only needs an authenticated user.
-    xray: {
-        probeEndpoint: () => `/XRay/Info`,
-        noItemRequired: true,
-        dataEndpoint: (itemId) => `/XRay/Items/${itemId}`
     }
 };
 
@@ -140,6 +139,10 @@ class ServerPluginClient {
         // Per-plugin probe promises (prevent duplicate concurrent probes):
         // Map<pluginId, Promise>
         this._pendingProbes = new Map();
+
+        // Consecutive transient probe failures per plugin (network error / 5xx):
+        // Map<pluginId, number>. Reset by any definitive answer and by reset().
+        this._transientProbeFailures = new Map();
     }
 
     // ========================================================================
@@ -250,6 +253,13 @@ class ServerPluginClient {
 
         try {
             const result = await probePromise;
+
+            // Any definitive answer (available, not installed, forbidden) ends the
+            // streak of transient failures for this plugin.
+            if (!result?.deferred) {
+                this._transientProbeFailures.delete(pluginId);
+            }
+
             this._availabilityCache.set(pluginId, result);
             return result;
         } finally {
@@ -291,12 +301,25 @@ class ServerPluginClient {
         this._isAdmin = false;
         this._availabilityCache.clear();
         this._pendingProbes.clear();
+        this._transientProbeFailures.clear();
         log.debug('ServerPluginClient cache cleared');
     }
 
     // ========================================================================
     // Internal Helpers
     // ========================================================================
+
+    /**
+     * Count a consecutive transient probe failure for a plugin.
+     * @param {string} pluginId - Logical plugin ID
+     * @returns {number} The number of failures in a row, including this one
+     * @private
+     */
+    _countTransientFailure(pluginId) {
+        const failures = (this._transientProbeFailures.get(pluginId) || 0) + 1;
+        this._transientProbeFailures.set(pluginId, failures);
+        return failures;
+    }
 
     /**
      * Resolve plugin availability using whichever strategy is appropriate.
@@ -329,7 +352,6 @@ class ServerPluginClient {
             'mdblist-ratings': ['mdblist', 'mdb list', 'mdblist ratings'],
             'home-screen-sections': ['home screen sections', 'homescreensections'],
             'jellyfin-helper': ['jellyfin helper', 'jellyfinhelper'],
-            xray: ['x-ray'],
             litefin: ['litefin']
         };
 
@@ -423,11 +445,27 @@ class ServerPluginClient {
                 // Endpoint exists but we don't have permission — plugin IS installed
                 log.info(`Plugin '${pluginId}' is AVAILABLE but access is restricted (${err.status})`);
                 return { available: true, data: null };
-            } else {
-                // Network error or unexpected status. This says nothing about the plugin, so ask
-                // again at playback instead of turning it off until the next start.
-                log.warn(`Plugin '${pluginId}' probe failed with unexpected error:`, err.message);
+            } else if (!err.status || err.status >= 500) {
+                // Network error or server-side failure (5xx). This may be transient — for example,
+                // the server still starting up when the app opened — so mark the probe as deferred
+                // and let PluginManager retry at playback instead of disabling the plugin for the session.
+                const failures = this._countTransientFailure(pluginId);
+                if (failures >= MAX_TRANSIENT_PROBE_FAILURES) {
+                    // It failed every time we asked — stop re-probing until the client restarts.
+                    // The non-deferred result is cached and PluginManager will not clear it.
+                    log.warn(
+                        `Plugin '${pluginId}' probe failed ${failures} times in a row — giving up until restart:`,
+                        err.message
+                    );
+                    return { available: false, data: null };
+                }
+                log.warn(`Plugin '${pluginId}' probe failed with transient error (attempt ${failures}):`, err.message);
                 return { available: false, deferred: true, data: null };
+            } else {
+                // Other unexpected 4xx client error — treat as unavailable for this session
+                // rather than re-probing on every playback start.
+                log.warn(`Plugin '${pluginId}' probe failed with unexpected status ${err.status}:`, err.message);
+                return { available: false, data: null };
             }
         }
     }

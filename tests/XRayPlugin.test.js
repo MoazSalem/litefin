@@ -268,20 +268,99 @@ test('the server plugin is detected for everyone', async () => {
 
 test('a server that does not answer is asked again later, instead of turning the plugin off', async () => {
     state.set('user:data', { Policy: { IsAdministrator: false } });
+
+    // Simulate a transient outage followed by recovery without wiping the whole client
     let online = false;
     const get = async () => {
         if (!online) throw new Error('Server unreachable');
         return {};
     };
-    const check = () => {
-        serverPluginClient.reset();
-        serverPluginClient.init({ get, getPlugins: get });
+    serverPluginClient.reset();
+    serverPluginClient.init({ get, getPlugins: get });
+
+    // First probe fails with no HTTP status and should be cached as deferred
+    const result = await serverPluginClient.isPluginAvailable('xray');
+    assert.equal(result.available, false);
+    assert.equal(result.deferred, true);
+
+    // Clear only the deferred cache entry, matching PluginManager's retry flow
+    online = true;
+    const cached = serverPluginClient._availabilityCache.get('xray');
+    assert.equal(cached?.deferred, true);
+    serverPluginClient._availabilityCache.delete('xray');
+    assert.equal((await serverPluginClient.isPluginAvailable('xray')).available, true);
+
+    // Unexpected 4xx errors (other than 401/403/404) should NOT be deferred
+    const badRequest = async () => {
+        throw Object.assign(new Error('Bad Request'), { status: 400 });
+    };
+    serverPluginClient.reset();
+    serverPluginClient.init({ get: badRequest, getPlugins: badRequest });
+    const clientErr = await serverPluginClient.isPluginAvailable('xray');
+    assert.equal(clientErr.available, false);
+    assert.equal(clientErr.deferred, undefined);
+});
+
+test('a server that answers with 5xx is asked again later too', async () => {
+    state.set('user:data', { Policy: { IsAdministrator: false } });
+    const serverError = async () => {
+        throw Object.assign(new Error('Internal Server Error'), { status: 500 });
+    };
+    serverPluginClient.reset();
+    serverPluginClient.init({ get: serverError, getPlugins: serverError });
+
+    const result = await serverPluginClient.isPluginAvailable('xray');
+    assert.equal(result.available, false);
+    assert.equal(result.deferred, true);
+});
+
+test('a server that never recovers is asked a few times, then left alone', async () => {
+    state.set('user:data', { Policy: { IsAdministrator: false } });
+
+    let requests = 0;
+    const serverError = async () => {
+        requests++;
+        throw Object.assign(new Error('Internal Server Error'), { status: 500 });
+    };
+    serverPluginClient.reset();
+    serverPluginClient.init({ get: serverError, getPlugins: serverError });
+
+    // Each playback start clears the deferred placeholder and probes again
+    const probeAtPlayback = async () => {
+        serverPluginClient._availabilityCache.delete('xray');
         return serverPluginClient.isPluginAvailable('xray');
     };
 
-    const result = await check();
-    assert.equal(result.available, false);
-    assert.equal(result.deferred, true);
+    assert.equal((await serverPluginClient.isPluginAvailable('xray')).deferred, true);
+    assert.equal((await probeAtPlayback()).deferred, true);
+
+    // Third failure in a row: stop deferring, so the cached result is kept from now on
+    const last = await probeAtPlayback();
+    assert.equal(last.available, false);
+    assert.equal(last.deferred, undefined);
+    assert.equal(requests, 3);
+
+    // A plain check no longer reaches the server
+    assert.equal((await serverPluginClient.isPluginAvailable('xray')).available, false);
+    assert.equal(requests, 3);
+});
+
+test('a server that comes back within the retry budget is detected again', async () => {
+    state.set('user:data', { Policy: { IsAdministrator: false } });
+
+    let online = false;
+    const get = async () => {
+        if (!online) throw Object.assign(new Error('Bad Gateway'), { status: 502 });
+        return { Version: '0.1.11' };
+    };
+    serverPluginClient.reset();
+    serverPluginClient.init({ get, getPlugins: get });
+
+    assert.equal((await serverPluginClient.isPluginAvailable('xray')).deferred, true);
+
+    // Second attempt succeeds — the failure streak is forgotten
     online = true;
-    assert.equal((await check()).available, true);
+    serverPluginClient._availabilityCache.delete('xray');
+    assert.equal((await serverPluginClient.isPluginAvailable('xray')).available, true);
+    assert.equal(serverPluginClient._transientProbeFailures.get('xray'), undefined);
 });
