@@ -1364,24 +1364,28 @@ class Sidebar extends Component {
              * - Clamps top offset within screen viewport bounds for TV safe areas
              * =================================================================
              */
+            const rootZoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
             const libRect = libBtn.getBoundingClientRect();
             const parentEl = subLibs.offsetParent || this.el;
             const parentRect = parentEl.getBoundingClientRect();
+            // getBoundingClientRect() reports viewport (zoomed) pixels while
+            // subLibs.style.top is interpreted in design-canvas pixels and
+            // zoomed again by the browser — convert the rect delta back to
+            // design space so the popover aligns beside the libraries button.
             const topOffset =
                 libRect && parentRect && libRect.top > 0
-                    ? libRect.top - parentRect.top
+                    ? (libRect.top - parentRect.top) / rootZoom
                     : typeof libBtn.offsetTop === 'number'
                       ? libBtn.offsetTop
                       : 150;
 
             // Keep popover safely within the TV screen viewport bounds.
-            // On Android the document is scaled with CSS zoom (root.style.zoom),
-            // so window.innerHeight is RAW visual px while top/rects here are in
-            // design-canvas px — convert innerHeight into the same design space
-            // (innerHeight / zoom) or the clamp fires far too early and parks
-            // the popover high above the libraries button. Unscaled platforms
-            // (TV, zoom = 1 or unsupported) get exactly the old behavior.
-            const rootZoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+            // On scaled platforms window.innerHeight is RAW visual px while
+            // top/offsets here are in design-canvas px — convert innerHeight
+            // into the same design space (innerHeight / zoom) or the clamp fires
+            // far too early and parks the popover high above the libraries button.
+            // Unscaled platforms (TV, zoom = 1 or unsupported) get exactly the
+            // old behavior.
             const viewportHeight = (window.innerHeight || 1080) / rootZoom;
             const subLibsHeight = subLibs.offsetHeight || 250;
             // Portrait (phone) UX: center the panel vertically against the
