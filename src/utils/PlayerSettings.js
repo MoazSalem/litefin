@@ -733,8 +733,8 @@ const DEFAULTS = {
      * ENABLE REWATCHING IN NEXT UP
      * =========================================================================
      * Controls whether episodes already marked as watched/played are included
-     * in Next Up queries (Home, Details, QuickPlay, and the companion plugin's
-     * merged row). Mirrors Jellyfin Web's enableRewatchingInNextUp option.
+     * in the playback queue and the player's Up Next dialog. Mirrors Jellyfin
+     * Web's enableRewatchingInNextUp option without affecting browse/search rows.
      * =========================================================================
      */
     enableRewatchingInNextUp: true,

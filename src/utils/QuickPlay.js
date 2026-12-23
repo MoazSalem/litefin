@@ -23,7 +23,6 @@ import { logger } from './Logger.js';
 import BackdropManager from './BackdropManager.js';
 import { imageService } from './ImageService.js';
 import { state } from '../core/StateManager.js';
-import { PlayerSettings } from './PlayerSettings.js';
 
 const log = logger.create('QuickPlay');
 
@@ -149,19 +148,16 @@ async function resolveSeries(series) {
     let nextUp;
     if (api.isEmby()) {
         // Emby's /Shows/NextUp ignores SeriesId — fetch oldest unplayed episode instead
-        // (unless rewatching in Next Up is enabled).
         const embyParams = {
             ParentId: series.Id,
             Recursive: true,
             IncludeItemTypes: 'Episode',
             Limit: 1,
             SortBy: 'ParentIndexNumber,IndexNumber',
+            Filters: 'IsUnplayed',
             // Include SeriesPrimaryImageTag for complete artwork resolution across all card layouts
             Fields: 'SeriesPrimaryImageTag,SeriesThumbImageTag,ParentThumbImageTag,BackdropImageTags,ParentBackdropImageTags'
         };
-        if (!PlayerSettings.get('enableRewatchingInNextUp')) {
-            embyParams.Filters = 'IsUnplayed';
-        }
         nextUp = await api.getItems(embyParams);
     } else {
         nextUp = await api.getNextUp({ SeriesId: series.Id, Limit: 1 });
