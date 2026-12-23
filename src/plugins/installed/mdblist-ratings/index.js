@@ -262,13 +262,19 @@ export default {
             // Use the public method to get metadata
             const userWantsAwards = storage.getItem('pref:showMdbAwards') !== 'false';
             const metadata = await this.getItemMetadata(itemId, null, userWantsAwards);
+            if (!metadata) {
+                // Server plugin unavailable/incompatible — nothing to render
+                return;
+            }
 
             const tryRender = () => {
                 const metaRow = pageEl.querySelector('.details-meta-row');
-                if (metaRow) {
-                    // Render Ratings Row (Respect Score Visibility / Mystery Mode)
+                if (!metaRow) return false;
+
+                // Render Ratings Row (Respect Score Visibility / Mystery Mode)
+                try {
                     const item = api.getCurrentItem();
-                    if (metadata.ratings.length > 0 && shouldShowScore(item)) {
+                    if (metadata.ratings && metadata.ratings.length > 0 && shouldShowScore(item)) {
                         this._renderRatingsRow(
                             pageEl,
                             metadata.ratings,
@@ -279,12 +285,13 @@ export default {
                     }
 
                     // Render Awards Row
-                    if (metadata.badges.length > 0) {
+                    if (metadata.badges && metadata.badges.length > 0) {
                         this._renderAwardsRow(pageEl, metadata.badges);
                     }
-                    return true;
+                } catch (renderErr) {
+                    this.log.warn('MDBList metadata render failed:', renderErr);
                 }
-                return false;
+                return true;
             };
 
             if (!tryRender()) {

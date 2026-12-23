@@ -25,7 +25,7 @@ export function shouldShowScore(item) {
 
     if (mode === 'watched') {
         // UserData is typically present on items from library/home queries
-        const played = item.UserData && item.UserData.Played;
+        const played = item && item.UserData && item.UserData.Played;
         return !!played;
     }
 
