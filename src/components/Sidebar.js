@@ -718,7 +718,7 @@ class Sidebar extends Component {
 
                 // Manage dynamic action tooltip for modern-collapsed and floating-buttons layouts
                 let tooltipEl = logoHeader.querySelector('.logo-tooltip');
-                if (!tooltipEl) {
+                if (isClickable && !tooltipEl) {
                     tooltipEl = document.createElement('span');
                     tooltipEl.className = 'item-text logo-tooltip';
                     logoHeader.appendChild(tooltipEl);
@@ -746,8 +746,11 @@ class Sidebar extends Component {
                     try {
                         if (logoHeader.dataset) delete logoHeader.dataset.path;
                     } catch (e) {}
-                    tooltipEl.textContent = '';
-                    tooltipEl.style.display = 'none';
+                    // The logo has no click action: remove the empty tooltip node
+                    // entirely so hover/focus reveal CSS cannot show a blank bubble.
+                    if (tooltipEl && tooltipEl.parentNode) {
+                        tooltipEl.parentNode.removeChild(tooltipEl);
+                    }
                 }
 
                 // Determine whether dedicated Home or Settings button should remain visible
