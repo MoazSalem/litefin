@@ -3393,7 +3393,9 @@ class HomePage extends Page {
         const trackEl = sectionEl.querySelector('.row-items-track');
 
         const cardType = descriptor.cardType || 'poster';
-        const { visibleCount, initialWindow } = this._computeRowSizing(isLandscape, cardType);
+        const rowItemsEl = sectionEl.querySelector('.row-items');
+        const rowWidth = rowItemsEl ? rowItemsEl.clientWidth : 0;
+        const { visibleCount, initialWindow } = this._computeRowSizing(isLandscape, cardType, rowWidth);
 
         const virtualRow = new VirtualCardRow(trackEl, items, {
             isLandscape,
@@ -4507,15 +4509,17 @@ class HomePage extends Page {
      *
      * @param {boolean} isLandscape
      * @param {string} cardType
+     * @param {number} [containerWidth=0] - Measured row container width in
+     *   design-canvas px (already unaffected by root display-scale zoom).
      * @returns {{ visibleCount: number, initialWindow: number }}
      */
-    _computeRowSizing(isLandscape, cardType) {
+    _computeRowSizing(isLandscape, cardType, containerWidth = 0) {
         const mediaLayout = document.documentElement.getAttribute('data-layout-media-rows');
         const isModern = mediaLayout === 'modern';
         const isExpanded = mediaLayout === 'expanded';
         const isModernPosters = mediaLayout === 'modern-posters';
         const isExpanding = mediaLayout === 'expanding';
-        const VIEWPORT_WIDTH = window.innerWidth || 1920;
+        const VIEWPORT_WIDTH = this._getRowSizingWidth(containerWidth);
         const SIDE_PADDING = 60;
         const MAX_VISIBLE = Math.ceil(parseInt(storage.getItem('pref:homeRowsLimit') || 12, 10) * 0.8);
 
@@ -4563,8 +4567,10 @@ class HomePage extends Page {
         }
 
         const totalItemWidth = itemWidth + itemMargin;
-        const usableWidth = VIEWPORT_WIDTH - SIDE_PADDING * 2;
-        const visibleInViewport = Math.max(1, Math.floor(usableWidth / totalItemWidth));
+        const usableWidth = Math.max(1, VIEWPORT_WIDTH - SIDE_PADDING * 2);
+        // Round up so a partially visible card at the right edge is counted as
+        // visible; otherwise the row can stop one card short and leave a gap.
+        const visibleInViewport = Math.max(1, Math.ceil(usableWidth / totalItemWidth));
 
         // Viewport + 2 small buffer, clamped [6, 10]. initialWindow matches visibleCount
         // so the first right-press doesn't trigger a sudden DOM expansion.
@@ -4572,6 +4578,37 @@ class HomePage extends Page {
         const initialWindow = visibleCount;
 
         return { visibleCount, initialWindow };
+    }
+
+    /**
+     * Resolve the row sizing width in design-canvas pixels.
+     *
+     * Uses the measured row container width when available. Falls back to the
+     * viewport width divided by the active root display-scale zoom — CSS zoom
+     * on <html> makes the raw window.innerWidth smaller than the layout canvas,
+     * which otherwise undercounts how many cards fit on auto-scaled displays.
+     *
+     * @param {number} [containerWidth=0] - Measured container width
+     * @returns {number} Width in design-canvas pixels
+     * @private
+     */
+    _getRowSizingWidth(containerWidth = 0) {
+        if (containerWidth > 0) return containerWidth;
+
+        const rawWidth = window.innerWidth || 1920;
+        let zoom = 1;
+        try {
+            if (typeof getComputedStyle === 'function') {
+                zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+            }
+            if (zoom === 1 && document.documentElement?.style) {
+                const inlineZoom = parseFloat(document.documentElement.style.zoom);
+                if (inlineZoom > 0) zoom = inlineZoom;
+            }
+        } catch (_) {
+            // Ignore getComputedStyle failures on restricted platforms
+        }
+        return rawWidth / (zoom > 0 ? zoom : 1);
     }
 
     /**
@@ -4598,7 +4635,9 @@ class HomePage extends Page {
         // VirtualCardRow already eagerly initiates loads for the first visibleCount cards.
         // To avoid duplicate network requests and connection pool starvation on Tizen,
         // pre-warm only the items beyond the visible window (horizontal scroll lookahead).
-        const { visibleCount } = this._computeRowSizing(isLandscape, descriptor.cardType || 'poster');
+        const rowItemsEl = document.getElementById(`row-items-${descriptor.id}`);
+        const rowWidth = rowItemsEl ? rowItemsEl.clientWidth : 0;
+        const { visibleCount } = this._computeRowSizing(isLandscape, descriptor.cardType || 'poster', rowWidth);
         const subset = items.slice(visibleCount, visibleCount + IMAGE_PREWARM_PER_ROW);
         if (subset.length === 0) return;
 
