@@ -116,6 +116,26 @@ const PLAY_RATE_PENDING_TRIES = 20;
 const PLAY_RATE_FAILED_TRIES = 4;
 
 /**
+ * Embedded container subtitles can be rendered natively by LG's media service
+ * (uMediaServer) during DirectPlay, avoiding Jellyfin's full-file ffmpeg
+ * subtitle extraction wait. Falls back to external text rendering whenever
+ * PalmServiceBridge is absent, mediaId never appears, or the TV rejects it.
+ */
+const SUBTITLE_ENABLE_URI = 'luna://com.webos.media/setSubtitleEnable';
+const SUBTITLE_SELECT_TRACK_URI = 'luna://com.webos.media/selectTrack';
+const SUBTITLE_SYNC_URI = 'luna://com.webos.media/setSubtitleSync';
+const SUBTITLE_FONT_SIZE_URI = 'luna://com.webos.media/setSubtitleFontSize';
+const SUBTITLE_COLOR_URI = 'luna://com.webos.media/setSubtitleColor';
+const SUBTITLE_POSITION_URI = 'luna://com.webos.media/setSubtitlePosition';
+const SUBTITLE_CHAR_OPACITY_URI = 'luna://com.webos.media/setSubtitleCharacterOpacity';
+const SUBTITLE_BG_OPACITY_URI = 'luna://com.webos.media/setSubtitleBackgroundOpacity';
+const SUBTITLE_ENCODING_URI = 'luna://com.webos.media/setSubtitleEncoding';
+const NATIVE_SUBTITLE_MEDIA_ID_POLL_MS = 250;
+const NATIVE_SUBTITLE_MEDIA_ID_MAX_TRIES = 16;
+const NATIVE_SUBTITLE_RETRY_MS = 300;
+const NATIVE_SUBTITLE_MAX_TRIES = 3;
+
+/**
  * Load watchdogs: longest wait from load() to 'canplay' while the media
  * pipeline reports no progress at all. 'loadedmetadata' and 'progress' re-arm
  * the timer, so slow but working servers are not cut off.
@@ -331,6 +351,11 @@ export class WebOSPlayer {
         this._subtitleOffset  = 0;
         /** @type {WeakMap<TextTrackCue, number[]>} [start, end] of each native cue without the offset */
         this._cueBaseTimes = new WeakMap();
+        this._nativeSubtitleActive = false;
+        this._nativeSubtitleEnabled = false;
+        this._nativeSubtitleTrackIndex = -1;
+        this._nativeSubtitleRequestId = 0;
+        this._nativeSubtitleTarget = null;
 
         // ---- Bound event handlers (stored so we can removeEventListener cleanly) ----
         this._boundHandlers = {};
@@ -596,6 +621,8 @@ export class WebOSPlayer {
         this._seekWatch = null;
         // A Dolby Vision flush ends with its session (its resume timer is cleared below)
         this._recoveryFlush = null;
+        this._nativeSubtitleRequestId++;
+        this._nativeSubtitleTarget = null;
         const cleanups = this._sessionCleanups;
         this._sessionCleanups = [];
         for (let i = 0; i < cleanups.length; i++) {
@@ -2647,6 +2674,7 @@ export class WebOSPlayer {
      */
     async stop() {
         // Drop the session's listeners/timers; a pending play() rejects with PlaybackAbortedError
+        this._disableNativeSubtitle();
         this._endSession();
         this._cancelResume();
         this._pendingPlayAfterSeek = false;
@@ -3312,6 +3340,12 @@ export class WebOSPlayer {
 
         this._currentSubtitleIndex = index;
 
+        if (index < 0 && (this._nativeSubtitleActive || this._nativeSubtitleEnabled)) {
+            this._nativeSubtitleRequestId++;
+            this._nativeSubtitleTarget = null;
+            this._disableNativeSubtitle();
+        }
+
         // Toggle native text tracks. 'disabled', not 'hidden': a hidden track
         // still loads and fires cue events. JellyfinPlayer only ever passes -1
         // on webOS (SubtitleManager renders), so a non-negative index is a
@@ -3350,6 +3384,271 @@ export class WebOSPlayer {
     }
 
     // ========================================================================
+    // Native Embedded Subtitles (com.webos.media)
+    // ========================================================================
+
+    /**
+     * Select an embedded text subtitle track natively through LG's media
+     * service (luna://com.webos.media) during DirectPlay.
+     *
+     * Returns true once the TV accepts both setSubtitleEnable and selectTrack
+     * so SubtitleManager skips fetching /Subtitles/.../Stream.vtt (which
+     * triggers full-file ffmpeg extraction on Jellyfin). Returns false on any
+     * unsupported environment or rejection so SubtitleManager falls back to
+     * external text rendering automatically.
+     *
+     * @param {Object|null} track - Jellyfin MediaStream object, or null to disable
+     * @returns {Promise<boolean>}
+     */
+    async selectNativeTextTrack(track) {
+        const requestId = ++this._nativeSubtitleRequestId;
+        this._nativeSubtitleTarget = track || null;
+        const session = this._sessionId;
+        const video = this._videoElement;
+        const isCurrent = () =>
+            requestId === this._nativeSubtitleRequestId &&
+            this._isSessionActive(session) &&
+            this._videoElement === video;
+
+        if (!track) {
+            this._disableNativeSubtitle();
+            return false;
+        }
+
+        if (
+            !video ||
+            this._isHls ||
+            this.nativeActive ||
+            this.nativeRequest ||
+            typeof window === 'undefined' ||
+            typeof window.PalmServiceBridge === 'undefined'
+        ) {
+            return false;
+        }
+
+        const streams = this._currentPlayOptions?.mediaSource?.MediaStreams || [];
+        const embeddedSubs = streams.filter((s) => s.Type === 'Subtitle' && !s.IsExternal && !s.IsExternalUrl);
+        const nativeIndex = embeddedSubs.findIndex((s) => s.Index === track.Index);
+        if (nativeIndex < 0) {
+            log.warn('WebOSPlayer: Embedded subtitle stream not found in MediaStreams:', track.Index);
+            return false;
+        }
+
+        // Wait for WebAppMgr to attach video.mediaId to the new pipeline.
+        let mediaId = video.mediaId;
+        for (let tries = 0; !mediaId && tries < NATIVE_SUBTITLE_MEDIA_ID_MAX_TRIES; tries++) {
+            const ok = await this._waitSessionMs(NATIVE_SUBTITLE_MEDIA_ID_POLL_MS);
+            if (!ok || !isCurrent()) return false;
+            mediaId = video.mediaId;
+        }
+        if (!mediaId) {
+            log.warn(
+                'WebOSPlayer: video.mediaId unavailable for native subtitle selection; falling back to external text'
+            );
+            return false;
+        }
+
+        for (let attempt = 0; attempt < NATIVE_SUBTITLE_MAX_TRIES; attempt++) {
+            const enableReply = await this._callLuna(SUBTITLE_ENABLE_URI, { mediaId, enable: true });
+            if (!isCurrent()) {
+                if (enableReply?.returnValue && !this._nativeSubtitleTarget && this._videoElement === video) {
+                    this._callLuna(SUBTITLE_ENABLE_URI, { mediaId, enable: false }).catch(() => {});
+                }
+                return false;
+            }
+
+            if (enableReply && enableReply.returnValue) {
+                this._nativeSubtitleEnabled = true;
+                const selectReply = await this._callLuna(SUBTITLE_SELECT_TRACK_URI, {
+                    mediaId,
+                    type: 'text',
+                    index: nativeIndex
+                });
+                if (!isCurrent()) {
+                    if (!this._nativeSubtitleTarget && this._videoElement === video) {
+                        this._nativeSubtitleEnabled = false;
+                        this._callLuna(SUBTITLE_ENABLE_URI, { mediaId, enable: false }).catch(() => {});
+                    }
+                    return false;
+                }
+
+                if (selectReply && selectReply.returnValue) {
+                    this._nativeSubtitleActive = true;
+                    this._nativeSubtitleTrackIndex = nativeIndex;
+                    this._subtitleOffset = 0;
+                    this._applyNativeSubtitleStyles(mediaId);
+                    log.info(
+                        `WebOSPlayer: Selected native embedded subtitle track ${nativeIndex} (stream ${track.Index}) via com.webos.media`
+                    );
+                    return true;
+                }
+            }
+
+            if (attempt + 1 < NATIVE_SUBTITLE_MAX_TRIES) {
+                const ok = await this._waitSessionMs(NATIVE_SUBTITLE_RETRY_MS);
+                if (!ok || !isCurrent()) return false;
+            }
+        }
+
+        // Clean up any partial enable state before falling back to external text.
+        if (this._nativeSubtitleEnabled) {
+            this._callLuna(SUBTITLE_ENABLE_URI, { mediaId, enable: false }).catch(() => {});
+        }
+        this._nativeSubtitleActive = false;
+        this._nativeSubtitleEnabled = false;
+        this._nativeSubtitleTrackIndex = -1;
+        log.warn('WebOSPlayer: Native subtitle selection rejected by TV media service; falling back to external text');
+        return false;
+    }
+
+    /**
+     * Disable TV-rendered native subtitles if currently active or enabled.
+     * @private
+     */
+    _disableNativeSubtitle() {
+        const shouldDisable = this._nativeSubtitleActive || this._nativeSubtitleEnabled;
+        this._nativeSubtitleActive = false;
+        this._nativeSubtitleEnabled = false;
+        this._nativeSubtitleTrackIndex = -1;
+        const video = this._videoElement;
+        if (!shouldDisable || !video?.mediaId) return;
+        if (typeof window === 'undefined' || typeof window.PalmServiceBridge === 'undefined') return;
+        this._callLuna(SUBTITLE_ENABLE_URI, { mediaId: video.mediaId, enable: false }).catch(() => {});
+    }
+
+    /**
+     * Sleep for `ms` bound to the current playback session; resolves false
+     * immediately if the session ends first so callers abort without leaking.
+     * @private
+     * @param {number} ms
+     * @returns {Promise<boolean>}
+     */
+    _waitSessionMs(ms) {
+        return new Promise((resolve) => {
+            let settled = false;
+            const finish = (ok) => {
+                if (settled) return;
+                settled = true;
+                this._dropSessionCleanup(onEnd);
+                resolve(ok);
+            };
+            const onEnd = () => finish(false);
+            this._sessionCleanups.push(onEnd);
+            this._timer(() => finish(true), ms);
+        });
+    }
+
+    /**
+     * Re-apply user subtitle styling to the TV's native subtitle renderer.
+     */
+    refreshSubtitles() {
+        if (!this._nativeSubtitleActive) return;
+        const mediaId = this._videoElement?.mediaId;
+        if (!mediaId || typeof window === 'undefined' || typeof window.PalmServiceBridge === 'undefined') return;
+        this._applyNativeSubtitleStyles(mediaId);
+    }
+
+    /**
+     * Push best-effort appearance and sync settings to com.webos.media.
+     * @private
+     * @param {string} mediaId
+     */
+    _applyNativeSubtitleStyles(mediaId) {
+        const sizeSetting = PlayerSettings.get('subtitleSize') || 'medium';
+        // LG's native renderer has 5 coarse steps (0=Very Small..4=Very Large)
+        // that run larger than Litefin's DOM presets (LG 0 matches DOM Medium).
+        let fontSize = 0;
+        switch (sizeSetting) {
+            case 'smaller':
+            case 'small':
+            case 'medium':
+                fontSize = 0;
+                break;
+            case 'mediumlarge':
+                fontSize = 1;
+                break;
+            case 'large':
+                fontSize = 2;
+                break;
+            case 'larger':
+                fontSize = 3;
+                break;
+            case 'extralarge':
+                fontSize = 4;
+                break;
+            case 'custom': {
+                const customVal = Number(PlayerSettings.get('subtitleSizeCustomValue') ?? 5);
+                fontSize = customVal <= 5 ? 0 : customVal <= 6 ? 1 : customVal <= 7 ? 2 : customVal <= 8 ? 3 : 4;
+                break;
+            }
+            default:
+                fontSize = 0;
+                break;
+        }
+
+        const videoStream = (this._currentPlayOptions?.mediaSource?.MediaStreams || []).find((s) => s.Type === 'Video');
+        const rangeType = (videoStream?.VideoRangeType || videoStream?.VideoRange || '').toUpperCase();
+        const isHdr = rangeType.includes('HDR') || rangeType.includes('HLG') || rangeType.includes('DOVI');
+
+        const colorHex = String(
+            PlayerSettings.get(isHdr ? 'subtitleTextColorHdr' : 'subtitleTextColor') || '#ffffff'
+        ).toLowerCase();
+        // LG com.webos.media color enum: 0=yellow, 1=red, 2=white, 3=green, 4=blue, 5=gray
+        let color = 2;
+        if (colorHex.includes('ff0') || colorHex.includes('ffd') || colorHex.includes('ffe') || colorHex === '#ffff00') {
+            color = 0;
+        } else if (colorHex === '#ff0000' || colorHex.startsWith('#f00')) {
+            color = 1;
+        } else if (colorHex === '#00ff00' || colorHex === '#008000') {
+            color = 3;
+        } else if (colorHex === '#0000ff' || colorHex === '#00ffff') {
+            color = 4;
+        } else if (
+            colorHex === '#808080' ||
+            colorHex === '#a0a0a0' ||
+            colorHex === '#999999' ||
+            colorHex === '#cccccc'
+        ) {
+            color = 5;
+        }
+
+        const posSetting = PlayerSettings.get('subtitleVerticalPosition');
+        let position = 0;
+        if (posSetting === 'custom') {
+            const pct = Number(PlayerSettings.get('subtitleVerticalPositionCustom') ?? 10);
+            position = Math.max(-3, Math.min(4, Math.round((pct - 10) / 10)));
+        } else {
+            const parsed = parseFloat(posSetting);
+            if (!isNaN(parsed)) {
+                // Default -2 maps to 0; lower (-1) -> -1; higher (-3..-5) -> +1..+3
+                position = parsed < 0 ? Math.max(-3, Math.min(4, Math.round(-2 - parsed))) : 4;
+            }
+        }
+
+        const textOpacityPct = Number(
+            PlayerSettings.get(isHdr ? 'subtitleTextOpacityHdr' : 'subtitleTextOpacity') ?? 100
+        );
+        const charOpacity = Math.max(0, Math.min(255, Math.round((textOpacityPct / 100) * 255)));
+
+        const bgSetting = PlayerSettings.get('subtitleTextBackground') || 'transparent';
+        const bgOpacityPct =
+            bgSetting === 'transparent' || bgSetting === 'none'
+                ? 0
+                : Number(PlayerSettings.get('subtitleBackgroundOpacity') ?? 100);
+        const bgOpacity = Math.max(0, Math.min(255, Math.round((bgOpacityPct / 100) * 255)));
+
+        const sync = Math.round((Number(this._subtitleOffset) || 0) * 1000);
+
+        this._callLuna(SUBTITLE_ENCODING_URI, { mediaId, encoding: 'UTF-8' }).catch(() => {});
+        this._callLuna(SUBTITLE_FONT_SIZE_URI, { mediaId, fontSize }).catch(() => {});
+        this._callLuna(SUBTITLE_COLOR_URI, { mediaId, color }).catch(() => {});
+        this._callLuna(SUBTITLE_POSITION_URI, { mediaId, position }).catch(() => {});
+        this._callLuna(SUBTITLE_CHAR_OPACITY_URI, { mediaId, charOpacity }).catch(() => {});
+        this._callLuna(SUBTITLE_BG_OPACITY_URI, { mediaId, bgOpacity }).catch(() => {});
+        this._callLuna(SUBTITLE_SYNC_URI, { mediaId, sync }).catch(() => {});
+    }
+
+    // ========================================================================
     // Subtitle Offset
     // ========================================================================
 
@@ -3361,6 +3660,17 @@ export class WebOSPlayer {
     setSubtitleOffset(seconds) {
         this._subtitleOffset = seconds;
         this._applySubtitleOffset();
+        if (
+            this._nativeSubtitleActive &&
+            this._videoElement?.mediaId &&
+            typeof window !== 'undefined' &&
+            typeof window.PalmServiceBridge !== 'undefined'
+        ) {
+            this._callLuna(SUBTITLE_SYNC_URI, {
+                mediaId: this._videoElement.mediaId,
+                sync: Math.round((Number(seconds) || 0) * 1000)
+            }).catch(() => {});
+        }
     }
 
     /**

@@ -1847,6 +1847,8 @@
     "WatchTrailerYouTubeHint": "Opens YouTube app",
     "WebosBufferGate": "Buffer Gate",
     "WebosBufferGateDesc": "Threshold in seconds for micro-stall recovery.",
+    "WebosNativeSubtitles": "Native Embedded Subtitles (Experimental)",
+    "WebosNativeSubtitlesDescription": "Render embedded text subtitles natively on webOS during Direct Play without server extraction. Styling options are limited by the TV.",
     "WebosStallRecovery": "Stall Recovery Timeout",
     "WebosStallRecoveryDesc": "Timeout in milliseconds before a recovery kick is applied.",
     "WebOSValue": "webOS {0}",
