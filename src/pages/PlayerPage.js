@@ -2589,12 +2589,10 @@ class PlayerPage extends Page {
     _onEnded() {
         log.info('Ended event received');
 
-        // Mark playback as naturally completed so that any upcoming stopped reports
-        // carry the exact duration ticks rather than a slightly truncated position.
-        this._isPlaybackEnded = true;
-
         // If we're already exiting (e.g., user pressed back which called stop()),
-        // don't call router.back() again - _stopAndExit already handles navigation
+        // don't call router.back() again - _stopAndExit already handles navigation.
+        // Do not mark playback as ended here: a late/duplicate ended event during
+        // exit must not override the user's actual stop position with full duration.
         if (this._isExiting) {
             log.info('Already exiting, skipping duplicate navigation');
             eventBus.emit('player:ended', { item: this._item });
@@ -2605,10 +2603,17 @@ class PlayerPage extends Page {
         // If an in-progress track switch (next/previous/queue-jump) explicitly
         // called stop(), the resulting 'ended' event must NOT trigger navigation.
         // The switching method is responsible for starting the new item.
+        // Also do not mark playback as ended: this ended event belongs to the
+        // outgoing item, and leaving the flag set would mark the NEXT item as
+        // watched if the user exits it early.
         if (this._isSwitching) {
             log.info('Ignoring ended event during in-progress track switch.');
             return;
         }
+
+        // Mark playback as naturally completed so that any upcoming stopped reports
+        // carry the exact duration ticks rather than a slightly truncated position.
+        this._isPlaybackEnded = true;
 
         const repeatMode = playQueue.getRepeatMode();
 
