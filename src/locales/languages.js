@@ -3,7 +3,7 @@ export const availableLanguages = [
     {
         "value": "de",
         "label": "Deutsch",
-        "completeness": 96.72
+        "completeness": 96.73
     },
     {
         "value": "en-us",
@@ -13,17 +13,17 @@ export const availableLanguages = [
     {
         "value": "es",
         "label": "Español",
-        "completeness": 98.23
+        "completeness": 98.15
     },
     {
         "value": "fr",
         "label": "Français",
-        "completeness": 97.37
+        "completeness": 97.36
     },
     {
         "value": "hr",
         "label": "Hrvatski",
-        "completeness": 98.71
+        "completeness": 98.68
     },
     {
         "value": "it",
@@ -33,22 +33,22 @@ export const availableLanguages = [
     {
         "value": "hu",
         "label": "Magyar",
-        "completeness": 98.76
+        "completeness": 98.79
     },
     {
         "value": "nl",
         "label": "Nederlands",
-        "completeness": 96.88
+        "completeness": 96.89
     },
     {
         "value": "pl",
         "label": "Polski",
-        "completeness": 98.82
+        "completeness": 98.84
     },
     {
         "value": "pt-br",
         "label": "Português (Brasil)",
-        "completeness": 98.01
+        "completeness": 98.05
     },
     {
         "value": "ro",
@@ -58,86 +58,86 @@ export const availableLanguages = [
     {
         "value": "sv",
         "label": "Svenska",
-        "completeness": 98.12
+        "completeness": 98.15
     },
     {
         "value": "vi",
         "label": "Tiếng Việt",
-        "completeness": 99.14
+        "completeness": 99.16
     },
     {
         "value": "tr",
         "label": "Türkçe",
-        "completeness": 98.71
+        "completeness": 98.73
     },
     {
         "value": "bg-bg",
         "label": "Български (България)",
-        "completeness": 99.19
+        "completeness": 99.21
     },
     {
         "value": "ru",
         "label": "Русский",
-        "completeness": 99.09
+        "completeness": 99.1
     },
     {
         "value": "sr",
         "label": "Српски",
-        "completeness": 99.25
+        "completeness": 99.26
     },
     {
         "value": "uk",
         "label": "Українська",
-        "completeness": 99.03
+        "completeness": 99.05
     },
     {
         "value": "he",
         "label": "עברית",
-        "completeness": 99.46
+        "completeness": 99.47
     },
     {
         "value": "ar",
         "label": "العربية",
-        "completeness": 99.46
+        "completeness": 99.47
     },
     {
         "value": "hi-in",
         "label": "हिन्दी (भारत)",
-        "completeness": 99.3
+        "completeness": 99.31
     },
     {
         "value": "bn",
         "label": "বাংলা",
-        "completeness": 99.3
+        "completeness": 99.31
     },
     {
         "value": "th",
         "label": "ไทย",
-        "completeness": 98.49
+        "completeness": 98.52
     },
     {
         "value": "ko",
         "label": "한국어",
-        "completeness": 99.25
+        "completeness": 99.26
     },
     {
         "value": "zh-cn",
         "label": "中文（中国）",
-        "completeness": 99.3
+        "completeness": 99.31
     },
     {
         "value": "zh-tw",
         "label": "中文（台灣）",
-        "completeness": 99.35
+        "completeness": 99.37
     },
     {
         "value": "ja",
         "label": "日本語",
-        "completeness": 98.87
+        "completeness": 98.89
     },
     {
         "value": "en-gb",
         "label": "English - British",
-        "completeness": 6.02
+        "completeness": 5.9
     }
 ];
