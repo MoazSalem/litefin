@@ -454,6 +454,24 @@ test('WebOSPlayer: calibrated font sizes, offset sync, refreshSubtitles, and sto
             assert.equal(fontCall?.params.fontSize, expected, `preset ${preset} -> LG ${expected}`);
         }
 
+        // Verify pure red maps to LG color 1 (red) instead of colliding with yellow
+        calls.length = 0;
+        PlayerSettings.set('subtitleTextColor', '#ff0000');
+        player.refreshSubtitles();
+        assert.equal(
+            calls.find((c) => c.uri === 'luna://com.webos.media/setSubtitleColor')?.params.color,
+            1,
+            'pure red (#ff0000) must map to LG color 1'
+        );
+        calls.length = 0;
+        PlayerSettings.set('subtitleTextColor', '#ffff00');
+        player.refreshSubtitles();
+        assert.equal(
+            calls.find((c) => c.uri === 'luna://com.webos.media/setSubtitleColor')?.params.color,
+            0,
+            'yellow (#ffff00) must map to LG color 0'
+        );
+
         // Offset sync in milliseconds
         calls.length = 0;
         player.setSubtitleOffset(1.5);

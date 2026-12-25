@@ -3594,11 +3594,18 @@ export class WebOSPlayer {
             PlayerSettings.get(isHdr ? 'subtitleTextColorHdr' : 'subtitleTextColor') || '#ffffff'
         ).toLowerCase();
         // LG com.webos.media color enum: 0=yellow, 1=red, 2=white, 3=green, 4=blue, 5=gray
+        // Check red first so '#ff0000' does not accidentally match yellow's 'ff0' check.
         let color = 2;
-        if (colorHex.includes('ff0') || colorHex.includes('ffd') || colorHex.includes('ffe') || colorHex === '#ffff00') {
-            color = 0;
-        } else if (colorHex === '#ff0000' || colorHex.startsWith('#f00')) {
+        if (colorHex === '#ff0000' || colorHex.startsWith('#f00')) {
             color = 1;
+        } else if (
+            colorHex === '#ffff00' ||
+            colorHex === '#ff0' ||
+            colorHex.startsWith('#ffd') ||
+            colorHex.startsWith('#ffe') ||
+            colorHex.startsWith('#fff0')
+        ) {
+            color = 0;
         } else if (colorHex === '#00ff00' || colorHex === '#008000') {
             color = 3;
         } else if (colorHex === '#0000ff' || colorHex === '#00ffff') {
