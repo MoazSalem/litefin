@@ -274,10 +274,16 @@ test('WebOSPlayer.selectNativeTextTrack: maps embedded ordinal (skipping externa
         };
 
         // Stream 5 (mov_text) is embedded ordinal 2 (streams 2, 3, [skip ext 4], 5)
+        player._subtitleOffset = 0.75;
         const ok = await player.selectNativeTextTrack(streams[5]);
         assert.equal(ok, true);
         assert.equal(player._nativeSubtitleActive, true);
         assert.equal(player._nativeSubtitleTrackIndex, 2);
+        assert.equal(player._subtitleOffset, 0.75);
+        assert.deepEqual(
+            calls.find((c) => c.uri === 'luna://com.webos.media/setSubtitleSync'),
+            { uri: 'luna://com.webos.media/setSubtitleSync', params: { mediaId: 'media-1', sync: 750 } }
+        );
         assert.deepEqual(calls[0], {
             uri: 'luna://com.webos.media/setSubtitleEnable',
             params: { mediaId: 'media-1', enable: true }

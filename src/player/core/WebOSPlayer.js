@@ -3482,7 +3482,7 @@ export class WebOSPlayer {
                 if (selectReply && selectReply.returnValue) {
                     this._nativeSubtitleActive = true;
                     this._nativeSubtitleTrackIndex = nativeIndex;
-                    this._subtitleOffset = 0;
+                    // Preserve any subtitle offset already set; _applyNativeSubtitleStyles pushes it as sync
                     this._applyNativeSubtitleStyles(mediaId);
                     log.info(
                         `WebOSPlayer: Selected native embedded subtitle track ${nativeIndex} (stream ${track.Index}) via com.webos.media`
