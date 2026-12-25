@@ -130,6 +130,18 @@ test('parseSubtitleMetadata extracts SubBuzz sub-providers, AI/MT tags, and clea
     assert.equal(parsedMt.isMachineTranslated, true);
 });
 
+test('parseSubtitleMetadata does not take Chinese and Hindi subtitles for SDH', () => {
+    const isSdh = (language) =>
+        parseSubtitleMetadata({ Id: 'x', Name: 'Movie.2025.srt', ThreeLetterISOLanguageName: language })
+            .isHearingImpaired;
+    assert.equal(isSdh('chi'), false);
+    assert.equal(isSdh('hin'), false);
+    assert.equal(isSdh('eng'), false);
+    assert.equal(isSdh(undefined), false);
+    assert.equal(isSdh('eng-HI'), true);
+    assert.equal(isSdh('eng_hi'), true);
+});
+
 test('parseSubtitleMetadata does not throw on invalid stored language tags', () => {
     const entry = { Id: 'x', Name: 'Movie.2025.srt', ProviderName: 'Bazarr', Format: 'srt', DownloadCount: 30983 };
     const prevLang = i18n.currentLang;
