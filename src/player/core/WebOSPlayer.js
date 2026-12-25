@@ -621,8 +621,12 @@ export class WebOSPlayer {
         this._seekWatch = null;
         // A Dolby Vision flush ends with its session (its resume timer is cleared below)
         this._recoveryFlush = null;
+        // Clear native subtitle state so stale flags cannot leak into the next session
         this._nativeSubtitleRequestId++;
         this._nativeSubtitleTarget = null;
+        this._nativeSubtitleActive = false;
+        this._nativeSubtitleEnabled = false;
+        this._nativeSubtitleTrackIndex = -1;
         const cleanups = this._sessionCleanups;
         this._sessionCleanups = [];
         for (let i = 0; i < cleanups.length; i++) {

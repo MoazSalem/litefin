@@ -491,6 +491,17 @@ test('WebOSPlayer: calibrated font sizes, offset sync, refreshSubtitles, and sto
         await player.stop();
         assert.equal(player._nativeSubtitleActive, false);
         assert.ok(calls.some((c) => c.uri === 'luna://com.webos.media/setSubtitleEnable' && c.params.enable === false));
+
+        // Direct _endSession() without stop() must also clear native flags so no Luna calls leak
+        assert.equal(await player.selectNativeTextTrack(streams[2]), true);
+        calls.length = 0;
+        player._endSession();
+        assert.equal(player._nativeSubtitleActive, false);
+        assert.equal(player._nativeSubtitleEnabled, false);
+        assert.equal(player._nativeSubtitleTrackIndex, -1);
+        player.refreshSubtitles();
+        player.setSubtitleOffset(2);
+        assert.equal(calls.length, 0, 'no Luna calls should fire after _endSession()');
     } finally {
         globalThis.window.PalmServiceBridge = prevBridge;
         storageMap.clear();
