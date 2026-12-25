@@ -422,6 +422,36 @@ test('WebOSPlayer.selectNativeTextTrack: disabling mid-flight prevents dangling 
     }
 });
 
+test('WebOSPlayer.setSubtitleStreamIndex(-1): cancels an in-flight mediaId poll', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const prevBridge = globalThis.window.PalmServiceBridge;
+    globalThis.window.PalmServiceBridge = class {};
+    try {
+        const streams = createMediaStreams();
+        const player = createWebOSPlayer({ mediaId: '', streams });
+        const calls = [];
+        player._callLuna = async (uri, params) => {
+            calls.push({ uri, params });
+            return { returnValue: true };
+        };
+
+        const pending = player.selectNativeTextTrack(streams[2]);
+        await flush();
+
+        // Disable via setSubtitleStreamIndex(-1) while still polling for video.mediaId
+        player.setSubtitleStreamIndex(-1);
+        player._videoElement.mediaId = 'late-media-id';
+        t.mock.timers.tick(250);
+        await flush();
+
+        assert.equal(await pending, false);
+        assert.equal(player._nativeSubtitleActive, false);
+        assert.equal(calls.length, 0, 'cancelled mediaId poll must not call com.webos.media');
+    } finally {
+        globalThis.window.PalmServiceBridge = prevBridge;
+    }
+});
+
 test('WebOSPlayer: calibrated font sizes, offset sync, refreshSubtitles, and stop() cleanup', async () => {
     const prevBridge = globalThis.window.PalmServiceBridge;
     globalThis.window.PalmServiceBridge = class {};

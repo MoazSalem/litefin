@@ -3344,10 +3344,13 @@ export class WebOSPlayer {
 
         this._currentSubtitleIndex = index;
 
-        if (index < 0 && (this._nativeSubtitleActive || this._nativeSubtitleEnabled)) {
+        if (index < 0) {
+            // Always bump requestId and clear target so an in-flight mediaId poll or Luna call aborts
             this._nativeSubtitleRequestId++;
             this._nativeSubtitleTarget = null;
-            this._disableNativeSubtitle();
+            if (this._nativeSubtitleActive || this._nativeSubtitleEnabled) {
+                this._disableNativeSubtitle();
+            }
         }
 
         // Toggle native text tracks. 'disabled', not 'hidden': a hidden track
