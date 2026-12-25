@@ -239,6 +239,11 @@ const DEFAULTS = {
     // Prefer external subtitle tracks over internal ones
     preferExternalSubtitles: false,
 
+    // Experimental (webOS native player only): render embedded text subtitles
+    // natively via LG's com.webos.media service during DirectPlay, bypassing
+    // server-side ffmpeg subtitle extraction (falls back automatically on error).
+    webosNativeSubtitles: false,
+
     // Subtitle text size ('small', 'medium', 'large', 'larger', 'extralarge', 'custom')
     subtitleSize: 'medium',
 
