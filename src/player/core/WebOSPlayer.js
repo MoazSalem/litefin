@@ -134,6 +134,7 @@ const NATIVE_SUBTITLE_MEDIA_ID_POLL_MS = 250;
 const NATIVE_SUBTITLE_MEDIA_ID_MAX_TRIES = 16;
 const NATIVE_SUBTITLE_RETRY_MS = 300;
 const NATIVE_SUBTITLE_MAX_TRIES = 3;
+const NATIVE_SUBTITLE_LUNA_TIMEOUT_MS = 1500;
 
 /**
  * Load watchdogs: longest wait from load() to 'canplay' while the media
@@ -3456,7 +3457,11 @@ export class WebOSPlayer {
         }
 
         for (let attempt = 0; attempt < NATIVE_SUBTITLE_MAX_TRIES; attempt++) {
-            const enableReply = await this._callLuna(SUBTITLE_ENABLE_URI, { mediaId, enable: true });
+            const enableReply = await this._callLuna(
+                SUBTITLE_ENABLE_URI,
+                { mediaId, enable: true },
+                NATIVE_SUBTITLE_LUNA_TIMEOUT_MS
+            );
             if (!isCurrent()) {
                 if (enableReply?.returnValue && !this._nativeSubtitleTarget && this._videoElement === video) {
                     this._callLuna(SUBTITLE_ENABLE_URI, { mediaId, enable: false }).catch(() => {});
@@ -3466,11 +3471,15 @@ export class WebOSPlayer {
 
             if (enableReply && enableReply.returnValue) {
                 this._nativeSubtitleEnabled = true;
-                const selectReply = await this._callLuna(SUBTITLE_SELECT_TRACK_URI, {
-                    mediaId,
-                    type: 'text',
-                    index: nativeIndex
-                });
+                const selectReply = await this._callLuna(
+                    SUBTITLE_SELECT_TRACK_URI,
+                    {
+                        mediaId,
+                        type: 'text',
+                        index: nativeIndex
+                    },
+                    NATIVE_SUBTITLE_LUNA_TIMEOUT_MS
+                );
                 if (!isCurrent()) {
                     if (!this._nativeSubtitleTarget && this._videoElement === video) {
                         this._nativeSubtitleEnabled = false;
@@ -4148,7 +4157,7 @@ export class WebOSPlayer {
             typeof window.PalmServiceBridge !== 'undefined';
     }
 
-    _callLuna(uri, params) {
+    _callLuna(uri, params, timeoutMs = 5000) {
         return new Promise((resolve) => {
             let bridge = null;
             let timer = null;
@@ -4162,7 +4171,7 @@ export class WebOSPlayer {
                 bridge.onservicecallback = (msg) => {
                     try { done(JSON.parse(msg)); } catch (e) { done({ returnValue: false }); }
                 };
-                timer = setTimeout(() => done({ returnValue: false }), 5000);
+                timer = setTimeout(() => done({ returnValue: false }), timeoutMs);
                 bridge.call(uri, JSON.stringify(params));
             } catch (e) {
                 done({ returnValue: false });

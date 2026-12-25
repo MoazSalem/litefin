@@ -268,8 +268,12 @@ test('WebOSPlayer.selectNativeTextTrack: maps embedded ordinal (skipping externa
         const streams = createMediaStreams();
         const player = createWebOSPlayer({ streams });
         const calls = [];
-        player._callLuna = async (uri, params) => {
+        const timeouts = [];
+        player._callLuna = async (uri, params, timeoutMs) => {
             calls.push({ uri, params });
+            if (uri === 'luna://com.webos.media/setSubtitleEnable' || uri === 'luna://com.webos.media/selectTrack') {
+                timeouts.push(timeoutMs);
+            }
             return { returnValue: true };
         };
 
@@ -277,6 +281,7 @@ test('WebOSPlayer.selectNativeTextTrack: maps embedded ordinal (skipping externa
         player._subtitleOffset = 0.75;
         const ok = await player.selectNativeTextTrack(streams[5]);
         assert.equal(ok, true);
+        assert.deepEqual(timeouts, [1500, 1500]);
         assert.equal(player._nativeSubtitleActive, true);
         assert.equal(player._nativeSubtitleTrackIndex, 2);
         assert.equal(player._subtitleOffset, 0.75);
