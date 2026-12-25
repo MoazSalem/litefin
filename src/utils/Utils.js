@@ -443,7 +443,8 @@ export function parseSubtitleMetadata(r) {
         r.HearingImpaired ||
         r.IsHearingImpaired ||
         bazarrHi ||
-        (r.ThreeLetterISOLanguageName && r.ThreeLetterISOLanguageName.toLowerCase().includes('hi')) ||
+        // A tag after the language, like "eng-HI". The codes "chi" and "hin" are languages.
+        /[^a-z]hi(?![a-z])/i.test(r.ThreeLetterISOLanguageName || '') ||
         /\b(sdh|hearing impaired|hi)\b/i.test(cleanName) ||
         /\b(sdh|hearing impaired|hi)\b/i.test(rawComment)
     );
