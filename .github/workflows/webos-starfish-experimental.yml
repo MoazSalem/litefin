@@ -16,40 +16,10 @@ on:
           - modern
           - normal
         default: all
+  # Only trigger automatically on release and pre-release version tags.
   push:
     tags:
       - 'v*'
-    branches:
-      - feat/webos-starfish-integrated
-    paths:
-      - '.github/workflows/webos-starfish-experimental.yml'
-      - 'webos-starfish/**'
-      - 'src/**'
-      - 'tests/**'
-      - 'gulpfile.mjs'
-      - 'package*.json'
-      - 'webpack.config.cjs'
-      - 'appinfo.json'
-      - 'services/**'
-  pull_request:
-    paths:
-      - '.github/workflows/webos-starfish-experimental.yml'
-      - 'webos-starfish/**'
-      - 'src/webos/**'
-      - 'src/player/core/StarfishPlayer.js'
-      - 'src/player/osd/**'
-      - 'src/components/Sidebar.js'
-      - 'src/styles/player-osd.css'
-      - 'src/styles/usb-playback.css'
-      - 'src/utils/PlayerSettings.js'
-      - 'src/pages/settings/**'
-      - 'tests/Phase4*.test.js'
-      - 'tests/StarfishAvailability.test.js'
-      - 'gulpfile.mjs'
-      - 'package*.json'
-      - 'webpack.config.cjs'
-      - 'appinfo.json'
-      - 'services/**'
 
 permissions:
   contents: write
