@@ -45,6 +45,7 @@ const DESKTOP_KEYS = {
     ESCAPE: 27,
     BACKSPACE: 8,
     TAB: 9,
+    BROWSER_BACK: 166, // Back button of a remote (Linux KEY_BACK, e.key 'BrowserBack')
 
     // Playback control keys
     SPACE: 32,
@@ -213,8 +214,8 @@ class DesktopAdapter {
                     return;
                 }
 
-                // Escape always triggers back navigation / dialog dismissal
-                if (keyCode === DESKTOP_KEYS.ESCAPE || key === 'Escape') {
+                // Escape and a remote's Back button always trigger back navigation / dialog dismissal
+                if (keyCode === DESKTOP_KEYS.ESCAPE || key === 'Escape' || keyCode === DESKTOP_KEYS.BROWSER_BACK) {
                     e.preventDefault();
                     eventBus.emit('key:back', e);
                     return;
@@ -377,8 +378,9 @@ class DesktopAdapter {
                     eventBus.emit('key:enter', e);
                     break;
 
-                // Escape always triggers back navigation
+                // Escape and a remote's Back button always trigger back navigation
                 case DESKTOP_KEYS.ESCAPE:
+                case DESKTOP_KEYS.BROWSER_BACK:
                     e.preventDefault();
                     eventBus.emit('key:back', e);
                     break;
