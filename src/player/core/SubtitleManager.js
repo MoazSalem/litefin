@@ -266,9 +266,20 @@ export default class SubtitleManager {
 
     canTryNativeText(streamIndex) {
         const track = this._findSubtitleTrack(streamIndex);
-        return this._backendType === 'exoplayer' && this._playMethod === 'DirectPlay' &&
-            Boolean(this._selectNativeText && track && !track.IsExternal && !track.IsExternalUrl &&
-                ['subrip', 'srt', 'webvtt', 'vtt', 'mov_text', 'tx3g'].includes(track.Codec?.toLowerCase()));
+        const isNativeTextBackend =
+            this._backendType === 'exoplayer' ||
+            (this._backendType === 'webos' && PlayerSettings.get('webosNativeSubtitles') === true);
+        return (
+            isNativeTextBackend &&
+            this._playMethod === 'DirectPlay' &&
+            Boolean(
+                this._selectNativeText &&
+                    track &&
+                    !track.IsExternal &&
+                    !track.IsExternalUrl &&
+                    ['subrip', 'srt', 'webvtt', 'vtt', 'mov_text', 'tx3g'].includes(track.Codec?.toLowerCase())
+            )
+        );
     }
 
     /**

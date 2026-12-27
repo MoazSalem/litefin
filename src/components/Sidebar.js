@@ -21,6 +21,10 @@ import { sidebarLayoutManager } from '../utils/SidebarLayoutManager.js';
 import { sidebarIcons, getLibraryIcon } from '../utils/Icons.js';
 import { layoutManager } from '../ui/LayoutManager.js';
 import { platformInfo } from '../utils/PlatformInfo.js';
+import { hasIntegratedStarfish } from '../webos/StarfishAvailability.js';
+import { openUsbPlayback } from '../webos/UsbPlayback.js';
+import { PlayerSettings } from '../utils/PlayerSettings.js';
+import { isStarfishEnabled } from '../webos/StarfishMode.js';
 
 const log = logger.create('Sidebar');
 
@@ -161,6 +165,10 @@ class Sidebar extends Component {
                     <!-- Modern Sub-Libraries Container (Hidden by default) -->
                     <div class="sidebar-sub-libraries hidden" id="sidebar-sub-libraries" style="display: none;" hidden></div>
 
+                    ${platformInfo.isWebOS && hasIntegratedStarfish() ? `<button class="sidebar-item" id="sidebar-usb" tabindex="0" ${isStarfishEnabled(PlayerSettings.get('starfishLaunchMode')) ? '' : 'style="display:none"'}>
+                        <div class="item-icon"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V3m-3 3 3-3 3 3M12 14l-5-5V7m5 10 5-5v-2"/><circle cx="12" cy="20" r="2"/><circle cx="7" cy="6" r="1.5"/><path d="M15.5 7h3v3h-3z"/></svg></div>
+                        <span class="item-text">USB</span>
+                    </button>` : ''}
                     <button class="sidebar-item" id="sidebar-settings" tabindex="0" data-path="/settings">
                         <div class="item-icon">
                             ${sidebarIcons.settings}
@@ -188,6 +196,10 @@ class Sidebar extends Component {
 
     onMounted() {
         this._bindEvents();
+        if (platformInfo.isWebOS && hasIntegratedStarfish()) {
+            this._onStarfishModeChanged = () => this._applySidebarLayout();
+            eventBus.on('pref:starfishLaunchMode', this._onStarfishModeChanged);
+        }
         this._loadLibraries().then(() => {
             this._updateSeerrVisibility();
             this._updateJellyfinHelperVisibility();
@@ -201,6 +213,9 @@ class Sidebar extends Component {
         eventBus.on('auth:login', this._onAuthChange.bind(this));
         eventBus.on('auth:logout', this._onAuthChange.bind(this));
         eventBus.on('auth:restored', this._onAuthChange.bind(this));
+
+        // Reload libraries if the server was still booting (HTTP 503) on initial mount
+        eventBus.on('server:ready', () => this._loadLibraries());
 
         // Listen for SyncPlay state changes to update the sidebar button
         this._onSyncPlayEnabled = () => this._updateSyncPlayBtn(true);
@@ -517,6 +532,9 @@ class Sidebar extends Component {
     }
 
     onDestroyed() {
+        if (this._onStarfishModeChanged) {
+            eventBus.off('pref:starfishLaunchMode', this._onStarfishModeChanged);
+        }
         if (this._focusObserver) {
             this._focusObserver.disconnect();
             this._focusObserver = null;
@@ -700,7 +718,7 @@ class Sidebar extends Component {
 
                 // Manage dynamic action tooltip for modern-collapsed and floating-buttons layouts
                 let tooltipEl = logoHeader.querySelector('.logo-tooltip');
-                if (!tooltipEl) {
+                if (isClickable && !tooltipEl) {
                     tooltipEl = document.createElement('span');
                     tooltipEl.className = 'item-text logo-tooltip';
                     logoHeader.appendChild(tooltipEl);
@@ -728,8 +746,11 @@ class Sidebar extends Component {
                     try {
                         if (logoHeader.dataset) delete logoHeader.dataset.path;
                     } catch (e) {}
-                    tooltipEl.textContent = '';
-                    tooltipEl.style.display = 'none';
+                    // The logo has no click action: remove the empty tooltip node
+                    // entirely so hover/focus reveal CSS cannot show a blank bubble.
+                    if (tooltipEl && tooltipEl.parentNode) {
+                        tooltipEl.parentNode.removeChild(tooltipEl);
+                    }
                 }
 
                 // Determine whether dedicated Home or Settings button should remain visible
@@ -921,6 +942,10 @@ class Sidebar extends Component {
                         router.reset(path);
                     } else {
                         router.navigate(path);
+                    }
+                } else if (item.id === 'sidebar-usb') {
+                    if (isStarfishEnabled(PlayerSettings.get('starfishLaunchMode'))) {
+                        openUsbPlayback().catch(err => log.error('USB browser failed',err));
                     }
                 } else if (item.id === 'sidebar-user') {
                     // Clicking the user profile tile opens the "Who's Watching" profiles screen.
@@ -1342,24 +1367,28 @@ class Sidebar extends Component {
              * - Clamps top offset within screen viewport bounds for TV safe areas
              * =================================================================
              */
+            const rootZoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
             const libRect = libBtn.getBoundingClientRect();
             const parentEl = subLibs.offsetParent || this.el;
             const parentRect = parentEl.getBoundingClientRect();
+            // getBoundingClientRect() reports viewport (zoomed) pixels while
+            // subLibs.style.top is interpreted in design-canvas pixels and
+            // zoomed again by the browser — convert the rect delta back to
+            // design space so the popover aligns beside the libraries button.
             const topOffset =
                 libRect && parentRect && libRect.top > 0
-                    ? libRect.top - parentRect.top
+                    ? (libRect.top - parentRect.top) / rootZoom
                     : typeof libBtn.offsetTop === 'number'
                       ? libBtn.offsetTop
                       : 150;
 
             // Keep popover safely within the TV screen viewport bounds.
-            // On Android the document is scaled with CSS zoom (root.style.zoom),
-            // so window.innerHeight is RAW visual px while top/rects here are in
-            // design-canvas px — convert innerHeight into the same design space
-            // (innerHeight / zoom) or the clamp fires far too early and parks
-            // the popover high above the libraries button. Unscaled platforms
-            // (TV, zoom = 1 or unsupported) get exactly the old behavior.
-            const rootZoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+            // On scaled platforms window.innerHeight is RAW visual px while
+            // top/offsets here are in design-canvas px — convert innerHeight
+            // into the same design space (innerHeight / zoom) or the clamp fires
+            // far too early and parks the popover high above the libraries button.
+            // Unscaled platforms (TV, zoom = 1 or unsupported) get exactly the
+            // old behavior.
             const viewportHeight = (window.innerHeight || 1080) / rootZoom;
             const subLibsHeight = subLibs.offsetHeight || 250;
             // Portrait (phone) UX: center the panel vertically against the
@@ -1966,7 +1995,8 @@ class Sidebar extends Component {
                 const jellyfinHelperHidden =
                     isJellyfinHelper &&
                     (!this._jellyfinHelperAvailable || !pluginManager.isEnabled('jellyfin-helper'));
-                const shouldHide = hidden || pluginHidden || seerrHidden || jellyfinHelperHidden;
+                const shouldHide = hidden || pluginHidden || seerrHidden || jellyfinHelperHidden ||
+                    (id === 'usb' && !isStarfishEnabled(PlayerSettings.get('starfishLaunchMode')));
 
                 el.style.display = shouldHide ? 'none' : '';
                 sidebarContent.appendChild(el);
@@ -2017,7 +2047,8 @@ class Sidebar extends Component {
                 // Same seerr-awareness as Modern mode — discover stays hidden until probed
                 const isDiscover = id === 'discover';
                 const seerrHidden = isDiscover && !this._seerrAvailable;
-                const shouldHide = hidden || pluginHidden || seerrHidden;
+                const shouldHide = hidden || pluginHidden || seerrHidden ||
+                    (id === 'usb' && !isStarfishEnabled(PlayerSettings.get('starfishLaunchMode')));
 
                 el.style.display = shouldHide ? 'none' : '';
                 sidebarContent.appendChild(el);
@@ -2028,7 +2059,7 @@ class Sidebar extends Component {
         const defaultFocusId = sidebarLayoutManager.getDefaultFocus();
         const sectionConfig = focusManager.getSectionConfig('sidebar');
         if (sectionConfig) {
-            sectionConfig.defaultFocusSelector = `#sidebar-${defaultFocusId}`;
+            sectionConfig.defaultFocusSelector = `#sidebar-${defaultFocusId === 'usb' && !isStarfishEnabled(PlayerSettings.get('starfishLaunchMode')) ? 'home' : defaultFocusId}`;
         }
 
         // Invalidate the focus cache so the updated DOM structure is re-scanned

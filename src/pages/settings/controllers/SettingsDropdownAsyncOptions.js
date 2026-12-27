@@ -11,6 +11,7 @@
 import { api } from '../../../api/index.js';
 import { toast } from '../../../ui/Toast.js';
 import { i18n } from '../../../utils/i18n.js';
+import { compareText } from '../../../utils/TextCollation.js';
 import { watchProviderRegionName } from '../../../utils/WatchProviders.js';
 import { logger } from '../../../utils/Logger.js';
 
@@ -46,7 +47,7 @@ export async function resolveAsyncDropdownOptions(page, id, btn, options, curren
                     value: c.TwoLetterISORegionName,
                     label: watchProviderRegionName(c.TwoLetterISORegionName, i18n.currentLang)
                 }))
-                .sort((a, b) => a.label.localeCompare(b.label));
+                .sort((a, b) => compareText(a.label, b.label));
 
             // Guard against empty server responses
             if (!loaded.length) throw new Error('No countries returned');

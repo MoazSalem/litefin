@@ -10,6 +10,7 @@
 import Hls from 'hls.js';
 import Screenfull from 'screenfull';
 import { MediaHelper } from './MediaHelper.js';
+import { isAudioOnlyMediaSource } from './StreamUtils.js';
 import { logger } from '../../utils/Logger.js';
 import { PlayerSettings } from '../../utils/PlayerSettings.js';
 import { getDeviceCapabilities } from '../../api/DeviceProfile.js';
@@ -1577,6 +1578,25 @@ export class HtmlVideoPlayer {
                 // any code that queries the container's children.
                 parent.appendChild(video);
                 log.debug('stop(): video element cycled out/in DOM to flush GPU surface');
+
+                // Yield one paint frame (capped at 32ms if the tab is hidden and rAF pauses)
+                // so the embedded compositor gets a tick to reclaim the detached GPU surface
+                // before the next play() attaches a new source.
+                await new Promise((resolve) => {
+                    let settled = false;
+                    const done = () => {
+                        if (settled) return;
+                        settled = true;
+                        resolve();
+                    };
+                    const fallback = setTimeout(done, 32);
+                    if (typeof requestAnimationFrame === 'function') {
+                        requestAnimationFrame(() => {
+                            clearTimeout(fallback);
+                            done();
+                        });
+                    }
+                });
             }
         }
 
@@ -1957,13 +1977,21 @@ export class HtmlVideoPlayer {
         }
 
         // ── Gather Jellyfin audio streams from current media source ──────────
-        const mediaStreams = this._currentPlayOptions?.mediaSource?.MediaStreams || [];
+        const mediaSource = this._currentPlayOptions?.mediaSource;
+        const mediaStreams = mediaSource?.MediaStreams || [];
+        const isAudioOnly = isAudioOnlyMediaSource(mediaSource);
         const jellyfinAudioStreams = mediaStreams.filter(s => {
             if (s.Type !== 'Audio') return false;
             const codec = (s.Codec || '').toLowerCase();
             if (codec === 'truehd' && !isTrueHdSupported()) return false;
             if ((codec.includes('dts') || codec === 'dca') && !isDtsSupported()) return false;
-            if ((codec === 'flac' || codec === 'alac') && !PlayerSettings.get('enableFlacInVideo')) return false;
+            if (
+                (codec === 'flac' || codec === 'alac') &&
+                !(codec === 'flac' && isAudioOnly) &&
+                !PlayerSettings.get('enableFlacInVideo')
+            ) {
+                return false;
+            }
             return true;
         });
 

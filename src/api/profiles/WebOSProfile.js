@@ -364,45 +364,10 @@ function _buildMinimalProfile(caps) {
         ],
         // The size limit still applies: Force Transcode is what users pick when a
         // 4K transcode fails on a 1080p panel
-        CodecProfiles: _buildVideoSizeLimitProfiles(caps),
+        CodecProfiles: BaseProfile.buildVideoSizeLimitProfiles(caps),
         SubtitleProfiles: BaseProfile.getSubtitleProfiles(),
         ResponseProfiles: []
     };
-}
-
-/**
- * Codec profile that limits the video size to caps.maxVideoWidth x caps.maxVideoHeight.
- *
- * The server only scales a transcode down when it has to cut the bitrate. A 4K
- * file whose bitrate is already under MaxStreamingBitrate is otherwise
- * transcoded at full size, which a 1080p panel can't decode (playback error).
- * A Video codec profile with no Codec applies to every codec: the server uses
- * Width / Height as MaxWidth / MaxHeight for transcodes, and transcodes larger
- * sources instead of direct-playing them.
- * @param {Object} caps - Result of getDeviceCapabilities()
- * @returns {Array} One codec profile, or none when there is no known limit
- */
-function _buildVideoSizeLimitProfiles(caps) {
-    if (!caps.maxVideoWidth || !caps.maxVideoHeight) return [];
-    return [
-        {
-            Type: 'Video',
-            Conditions: [
-                {
-                    Condition: 'LessThanEqual',
-                    Property: 'Width',
-                    Value: String(caps.maxVideoWidth),
-                    IsRequired: false
-                },
-                {
-                    Condition: 'LessThanEqual',
-                    Property: 'Height',
-                    Value: String(caps.maxVideoHeight),
-                    IsRequired: false
-                }
-            ]
-        }
-    ];
 }
 
 export function buildJellyfinProfile(options = {}) {
@@ -1192,8 +1157,8 @@ export function buildJellyfinProfile(options = {}) {
         }
     ];
 
-    // Video size limit (see _buildVideoSizeLimitProfiles)
-    codecProfiles.push(..._buildVideoSizeLimitProfiles(caps));
+    // Video size limit (see BaseProfile.buildVideoSizeLimitProfiles)
+    codecProfiles.push(...BaseProfile.buildVideoSizeLimitProfiles(caps));
 
     if (enableHEVC) {
         codecProfiles.push({

@@ -220,10 +220,10 @@ export default class SubtitleDownloadModal extends BaseMenu {
         // Bind interactive elements
         this._bindShellEvents(overlay);
 
-        const overlaysEl = this.osd._osdEl?.querySelector('.osd-overlays') || document.body;
-        overlaysEl.appendChild(overlay);
-
+        // Mount at the root/visible player layer, outside the .player-osd
+        // stacking context, so the dialog paints above the subtitle overlay.
         this.$el = overlay;
+        this.mountMenuOverlay();
 
         // Render appropriate content based on active mode without stealing focus
         if (this._isEditMode) {

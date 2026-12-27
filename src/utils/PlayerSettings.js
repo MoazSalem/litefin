@@ -17,7 +17,9 @@ import { logger } from './Logger.js';
 import { storage } from './StorageService.js';
 import { eventBus } from '../core/EventBus.js';
 import { platformInfo } from './PlatformInfo.js';
+import { hasIntegratedStarfish } from '../webos/StarfishAvailability.js';
 import { state } from '../core/StateManager.js';
+import { normalizeStarfishMode } from '../webos/StarfishMode.js';
 
 const log = logger.create('PlayerSettings');
 
@@ -236,6 +238,11 @@ const DEFAULTS = {
 
     // Prefer external subtitle tracks over internal ones
     preferExternalSubtitles: false,
+
+    // Experimental (webOS native player only): render embedded text subtitles
+    // natively via LG's com.webos.media service during DirectPlay, bypassing
+    // server-side ffmpeg subtitle extraction (falls back automatically on error).
+    webosNativeSubtitles: false,
 
     // Subtitle text size ('small', 'medium', 'large', 'larger', 'extralarge', 'custom')
     subtitleSize: 'medium',
@@ -498,6 +505,7 @@ const DEFAULTS = {
     //  - Web / Desktop     → 'movi' (WebCodecs) or 'html5' (standard browser)
     // Evaluated via getter so platform state is queried accurately at runtime
     // -------------------------------------------------------------------------
+    starfishLaunchMode: 'native', // Separate webOS app: native LG or integrated Starfish.
     get playerBackend() {
         return getRecommendedPlayerBackend();
     },
@@ -561,6 +569,9 @@ const DEFAULTS = {
     //
     // Default: false (DirectPlay MKV as-is, server decides the container)
     remuxMkvToMp4: false,
+
+    // Experimental, selective native webOS Dolby Vision 8.1 MKV workaround.
+    autoDolbyVisionRemux: false,
 
     // -------------------------------------------------------------------------
     // fMP4 HLS CONTAINER PREFERENCES
@@ -727,8 +738,8 @@ const DEFAULTS = {
      * ENABLE REWATCHING IN NEXT UP
      * =========================================================================
      * Controls whether episodes already marked as watched/played are included
-     * in Next Up queries (Home, Details, QuickPlay, and the companion plugin's
-     * merged row). Mirrors Jellyfin Web's enableRewatchingInNextUp option.
+     * in the playback queue and the player's Up Next dialog. Mirrors Jellyfin
+     * Web's enableRewatchingInNextUp option without affecting browse/search rows.
      * =========================================================================
      */
     enableRewatchingInNextUp: true,
@@ -992,6 +1003,7 @@ export const PlayerSettings = {
             return undefined;
         }
 
+        if (key === 'starfishLaunchMode' && (!platformInfo.isWebOS || !hasIntegratedStarfish())) return 'native';
         const stored = storage.getItem(STORAGE_PREFIX + key);
         if (stored === null) {
             // Dynamic resolution: if playerBackend has never been explicitly customized,
@@ -1009,6 +1021,8 @@ export const PlayerSettings = {
 
             return DEFAULTS[key];
         }
+
+        if (key === 'starfishLaunchMode' && platformInfo.isWebOS) return normalizeStarfishMode(stored);
 
         // Parse based on default type
         const defaultValue = DEFAULTS[key];
@@ -1131,7 +1145,7 @@ export const PlayerSettings = {
         }
 
         // Normalize forceDirectPlay values to ensure consistent storage strings
-        let normalizedValue = value;
+        let normalizedValue = key === 'starfishLaunchMode' && platformInfo.isWebOS ? normalizeStarfishMode(value) : value;
         if (key === 'forceDirectPlay') {
             // Map legacy boolean true or explicit 'all' to canonical 'all'
             if (value === true || value === 'true' || value === 'all') {

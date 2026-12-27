@@ -62,7 +62,7 @@ export default class SettingsMenu extends BaseMenu {
         if (!this.$el) {
             this.$el = document.createElement('div');
             this.$el.className = 'track-menu-overlay';
-            document.body.appendChild(this.$el);
+            this.mountMenuOverlay();
 
             this.$el.addEventListener('click', (e) => {
                 if (e.target === this.$el) {
@@ -73,7 +73,7 @@ export default class SettingsMenu extends BaseMenu {
 
         // Settings items configuration containing titles, icons, and event names.
         // Media Info is placed first as requested by the user.
-        const options = [
+        let options = [
             { id: 'mediaInfo', label: i18n.t('MoreMediaInfo') || 'Media Info', key: 'MoreMediaInfo', icon: osdIcons.info },
             { id: 'aspectRatio', label: i18n.t('AspectRatio'), key: 'AspectRatio', icon: osdIcons.aspectRatio },
             { id: 'playbackSpeed', label: i18n.t('PlaybackRate'), key: 'PlaybackRate', icon: osdIcons.speed },
@@ -85,6 +85,16 @@ export default class SettingsMenu extends BaseMenu {
             { id: 'playbackInfo', label: i18n.t('PlaybackData'), key: 'PlaybackData', icon: osdIcons.info }
         ];
 
+        if (this.osd._config.localPlayback) {
+            // Keep server-specific features out of the USB menu. Use the real
+            // OSD track selectors and local repeat/text subtitle settings.
+            options = [
+                { id: 'audio', label: i18n.t('Audio'), key: 'Audio', icon: osdIcons.audiotrack },
+                { id: 'subtitles', label: i18n.t('Subtitles'), key: 'Subtitles', icon: osdIcons.closedCaption },
+                ...options.filter(o => ['repeatMode', 'subtitleAppearance', 'playbackInfo'].includes(o.id))
+            ];
+        }
+        this.focusIndex = Math.max(0, Math.min(this.focusIndex, options.length - 1));
         const optionsHtml = options.map((opt, i) => `
             <button class="track-option track-item" data-id="${opt.id}" data-menu-index="${i}">
                 <span class="track-option-icon">${opt.icon || ''}</span>
@@ -168,6 +178,14 @@ export default class SettingsMenu extends BaseMenu {
         this.osd.closeMenu();
 
         switch (actionId) {
+            case 'audio':
+                this.osd.activeMenu = this.osd.audioMenu;
+                this.osd.audioMenu.open('audio');
+                break;
+            case 'subtitles':
+                this.osd.activeMenu = this.osd.subtitleMenu;
+                this.osd.subtitleMenu.open('subtitles');
+                break;
             case 'mediaInfo':
                 this.osd.toggleMediaInfoModal(true);
                 break;

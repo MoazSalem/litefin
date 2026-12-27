@@ -35,6 +35,15 @@ Smart TV packages come in 4 performance tiers to squeeze maximum performance out
 - **Samsung Tizen**: Sideload `.wgt` using [Apps2Samsung](https://github.com/Apps2Samsung/Apps2Samsung) or Tizen CLI.
 - **LG webOS**: Install `.ipk` via [webOS Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel) or Try [Scoty's lg-dev-manager](https://github.com/Scoty/lg-dev-manager).
 
+#### 🧪 Experimental LG webOS Starfish Builds (Dolby Vision Profile 7)
+
+The `*-webOS-Starfish-Experimental-{Modern,Normal}-ARM32.ipk` packages bundle a native Starfish playback service for direct MKV/MP4 playback, real-time Dolby Vision Profile 7 → 8.1 RPU conversion (enhancement layer discarded), and TV-side DTS/TrueHD → AC-3 conversion.
+
+- **Side-by-side install:** Uses a separate app ID (`org.litefin.starfish`), so it installs alongside standard Litefin (`org.litefin.app`) without overwriting it.
+- **Experimental / ARM32 only:** Built for **ARM32 (`armv7`)** and verified on LG webOS 6.6 (2021 LG B1); newer ARM64 TVs and other webOS versions are untested and may not work.
+- **Network requirement:** Native Starfish playback currently supports **private-LAN `http://`** Jellyfin servers (`10.x`, `172.16–31.x`, `192.168.x`) without custom headers; HTTPS, remote servers, and unsupported modes fall back to the standard webOS player.
+- **Source & licenses:** The matching `*-Corresponding-Source-ARM32.zip` asset contains the GPL-3.0/LGPL-2.1 source code, FFmpeg build configuration, Rust crate sources, and license notices for the native service.
+
 ---
 
 ### 📱 Android (Android TV, Google TV, Fire TV & Mobile)

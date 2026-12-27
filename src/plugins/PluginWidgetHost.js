@@ -67,6 +67,9 @@ class PluginWidgetHost {
         // }
         this._widgets = new Map();
 
+        // Map<buttonId, { el, pluginId }> — buttons added to the player controls
+        this._buttons = new Map();
+
         // The .osd-overlays container from the OSD — set in _attachToOSD()
         this._overlaysContainer = null;
 
@@ -120,6 +123,9 @@ class PluginWidgetHost {
      * @param {Function} [widget.shouldShow] - (positionTicks) => boolean
      * @param {Function} [widget.onSelect] - Called when Enter is pressed while focused
      * @param {Function} [widget.handleKey] - (key) => boolean for custom input handling
+     * @param {boolean} [widget.list] - A list of buttons to browse with the D-pad, entered from the
+     *     controls with Up. Never takes the focus by itself and is not stacked with the prompts.
+     *     Shown and hidden with setWidgetVisible() instead of shouldShow().
      * @param {PluginAPI} api - The owning plugin's API instance
      */
     addWidget(widget, api) {
@@ -158,7 +164,7 @@ class PluginWidgetHost {
 
         // Widgets start hidden — shouldShow() controls visibility on timeupdate
         // If the widget has no shouldShow(), it's always visible once added
-        const alwaysVisible = typeof widget.shouldShow !== 'function';
+        const alwaysVisible = typeof widget.shouldShow !== 'function' && !widget.list;
         if (alwaysVisible) {
             el.classList.add('visible');
         }
@@ -167,8 +173,12 @@ class PluginWidgetHost {
         // Widget IDs follow the pattern '<pluginId>:<widgetId>'
         const pluginId = widget.id.split(':')[0];
 
-        // Mount the element into the OSD overlays container
-        this._overlaysContainer.appendChild(el);
+        // Mount the element into the OSD overlays container. Lists stay last, so that
+        // focusPluginWidget(0) reaches a prompt and not the list.
+        if (widget.list) el.classList.add('plugin-widget-list');
+        const firstList = widget.list ? null : this._overlaysContainer.querySelector?.('.plugin-widget-list');
+        if (firstList) this._overlaysContainer.insertBefore(el, firstList);
+        else this._overlaysContainer.appendChild(el);
 
         // Store full widget entry
         this._widgets.set(widget.id, {
@@ -301,6 +311,67 @@ class PluginWidgetHost {
     }
 
     /**
+     * Show or hide a widget that was added with `list: true`.
+     * @param {string} widgetId - The namespaced widget ID
+     * @param {boolean} visible
+     */
+    setWidgetVisible(widgetId, visible) {
+        const entry = this._widgets.get(widgetId);
+        if (!entry?.widget.list) return;
+        // entry.visible stays false: it drives the auto-focus and stacking of the prompts
+        if (visible) entry.el.classList.add('visible');
+        else entry.el.classList.remove('visible');
+        this._refreshOSDCache();
+    }
+
+    /**
+     * Add a button to the player controls, next to the subtitles button.
+     *
+     * @param {Object} button
+     * @param {string} button.id - Unique namespaced ID
+     * @param {string} button.label - Accessible name
+     * @param {string} button.icon - SVG markup
+     * @param {Function} button.onSelect - Called when the button is pressed
+     * @param {PluginAPI} api - The owning plugin's API instance
+     * @returns {HTMLElement|null} The button, for the plugin to style its state
+     */
+    addButton(button, api) {
+        if (this._buttons.has(button.id) || typeof this._osd?.addPluginButton !== 'function') return null;
+        const el = document.createElement('button');
+        el.className = 'osd-btn';
+        el.dataset.action = `plugin:${button.id}`;
+        el.setAttribute('aria-label', button.label);
+        el.tabIndex = 0;
+        el.innerHTML = button.icon;
+        const added = this._osd.addPluginButton(el, el.dataset.action, () => {
+            try {
+                button.onSelect(api);
+            } catch (err) {
+                log.error(`Button '${button.id}' onSelect() threw:`, err);
+            }
+        });
+        if (added === false) {
+            log.warn(`Button '${button.id}' was not added: the player controls have no place for it`);
+            return null;
+        }
+        this._buttons.set(button.id, { el, pluginId: button.id.split(':')[0] });
+        return el;
+    }
+
+    /**
+     * Remove the buttons of one plugin, or of all when none is given.
+     * @param {string} [pluginId]
+     * @private
+     */
+    _removeButtons(pluginId) {
+        for (const [id, { el, pluginId: owner }] of this._buttons) {
+            if (pluginId && owner !== pluginId) continue;
+            this._osd?.removePluginButton?.(el, el.dataset.action);
+            this._buttons.delete(id);
+        }
+    }
+
+    /**
      * Remove a specific widget from the OSD overlay layer.
      * @param {string} widgetId - The namespaced widget ID
      */
@@ -336,6 +407,7 @@ class PluginWidgetHost {
          * pointing at a now-defunct button — we need to explicitly restore focus.
          */
         let hadVisibleWidget = false;
+        this._removeButtons(pluginId);
 
         for (const [widgetId, entry] of this._widgets) {
             // Widget IDs are namespaced as '<pluginId>:<widgetId>'
@@ -453,8 +525,8 @@ class PluginWidgetHost {
         for (const [, entry] of this._widgets) {
             const { widget, el } = entry;
 
-            // Widgets without shouldShow() are always visible — skip
-            if (typeof widget.shouldShow !== 'function') continue;
+            // Widgets without shouldShow() are always visible, and lists are shown by their plugin — skip
+            if (typeof widget.shouldShow !== 'function' || widget.list) continue;
 
             let shouldShow;
             try {
@@ -677,6 +749,7 @@ class PluginWidgetHost {
             }
         }
         this._widgets.clear();
+        this._removeButtons();
         this._overlaysContainer = null;
         this._osd = null;
         log.debug('PluginWidgetHost destroyed');

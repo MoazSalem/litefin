@@ -440,3 +440,43 @@ test('Ghost Mode playback stop suppresses stop snapshots and prevents client cac
     // Item must remain untouched at 0 position ticks
     assert.equal(itemOnDetailsPage.UserData.PlaybackPositionTicks, 0);
 });
+
+test('UserDataChanged for already-played item with active resume position does not mark isNearComplete or zero ticks', () => {
+    // Reproduces #735: a movie already marked Played: true is partially rewatched
+    // and stopped at 9984210000 ticks. The server emits UserDataChanged with both
+    // Played: true and PlaybackPositionTicks: 9984210000.
+    const match = {
+        ItemId: 'movie-played-1',
+        Played: true,
+        PlaybackPositionTicks: 9984210000
+    };
+
+    const stopSnapshot = {
+        itemId: match.ItemId,
+        positionTicks: match.PlaybackPositionTicks || 0,
+        isNearComplete: Boolean(match.Played) && !(match.PlaybackPositionTicks > 0),
+        timestamp: Date.now()
+    };
+
+    assert.equal(stopSnapshot.isNearComplete, false);
+    assert.equal(stopSnapshot.positionTicks, 9984210000);
+
+    // Reconciliation (PrewarmManager / PlayerPage) must preserve the resume position
+    const item = {
+        Id: 'movie-played-1',
+        UserData: {
+            Played: true,
+            PlaybackPositionTicks: 9984210000
+        }
+    };
+
+    if (stopSnapshot.isNearComplete) {
+        item.UserData.Played = true;
+        item.UserData.PlaybackPositionTicks = 0;
+    } else if (stopSnapshot.positionTicks > 0) {
+        item.UserData.PlaybackPositionTicks = stopSnapshot.positionTicks;
+    }
+
+    assert.equal(item.UserData.Played, true);
+    assert.equal(item.UserData.PlaybackPositionTicks, 9984210000);
+});

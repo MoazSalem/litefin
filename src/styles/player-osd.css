@@ -1680,6 +1680,55 @@ body.webos-cursor-active .osd-btn.focused .osd-icon {
     pointer-events: all;
 }
 
+/* webOS video-plane compositor can briefly paint the backdrop black during
+   opacity fade-out. Hide the whole surface synchronously instead. */
+html[data-platform="webos"] #osdPlaybackInfoOverlay {
+    transition: none;
+    max-height: 680px;
+    max-height: calc(100vh - 100px);
+    overflow: hidden;
+}
+html[data-platform="webos"] #osdPlaybackInfoOverlay .playback-info-header {
+    flex: 0 0 auto;
+}
+html[data-platform="webos"] #osdPlaybackInfoOverlay .playback-info-content {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-right: 8px;
+}
+html[data-platform="webos"] #osdPlaybackInfoOverlay .pi-row {
+    min-height: 20px;
+    line-height: 1.25;
+}
+html[data-platform="webos"] #osdPlaybackInfoOverlay .pi-value {
+    line-height: 1.25;
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+html[data-platform="webos"] #osdPlaybackInfoOverlay .playback-info-scroll {
+    flex: 0 0 auto;
+    margin-inline-start: auto;
+    margin-inline-end: 8px;
+    font-size: 14px;
+    opacity: .8;
+}
+html[data-platform="webos"] #osdPlaybackInfoOverlay .playback-info-content::-webkit-scrollbar {
+    width: 5px;
+}
+html[data-platform="webos"] #osdPlaybackInfoOverlay .playback-info-content::-webkit-scrollbar-thumb {
+    background: var(--osd-accent-color, var(--jf-accent));
+    border-radius: 4px;
+}
+
+html[data-platform="webos"] #osdPlaybackInfoOverlay:not(.visible) {
+    display: none;
+    visibility: hidden;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
 .playback-info-header {
     display: flex;
     justify-content: space-between;
@@ -1898,7 +1947,7 @@ body.webos-cursor-active .osd-btn.focused .osd-icon {
     padding: 40px;
     display: flex;
     flex-direction: column;
-    z-index: 2000;
+    z-index: 10000;
     transform: translateX(100%);
     pointer-events: none;
     -webkit-transition: -webkit-transform 0.4s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.4s ease;
@@ -2485,6 +2534,18 @@ body.hdr-darker-white.dovi-darker-white {
 .player-osd.hdr-darker-white .chapters-modal__count,
 .player-osd.hdr-darker-white .queue-modal__title,
 .player-osd.hdr-darker-white .queue-modal__count,
+body.hdr-darker-white .chapters-modal__title,
+body.hdr-darker-white .chapters-modal__count,
+body.hdr-darker-white .queue-modal__title,
+body.hdr-darker-white .queue-modal__count,
+body.hdr-darker-white .chapter-row__name,
+body.hdr-darker-white .chapter-row__time,
+body.hdr-darker-white .queue-row__name,
+body.hdr-darker-white .queue-row__subtitle,
+body.hdr-darker-white .queue-row__number,
+body.hdr-darker-white .lyrics-modal h2,
+body.hdr-darker-white .lyrics-line,
+body.hdr-darker-white .description-overview,
 .player-osd.hdr-darker-white .chapter-row__name,
 .player-osd.hdr-darker-white .chapter-row__time,
 .player-osd.hdr-darker-white .queue-row__name,
@@ -2976,3 +3037,6 @@ html[data-litefin-touch] .resume-profiles-panel h1 {
     margin-bottom: 24px !important;
 }
 
+
+/* Local USB: keep all supported original OSD controls visible. */
+.phase4-usb-player .osd-btn:not([data-action="exit"]):not([data-action="togglePlay"]):not([data-action="rewind"]):not([data-action="fastForward"]):not([data-action="audio"]):not([data-action="subtitles"]):not([data-action="settings"]) { display:none!important; }

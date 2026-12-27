@@ -443,7 +443,8 @@ export function parseSubtitleMetadata(r) {
         r.HearingImpaired ||
         r.IsHearingImpaired ||
         bazarrHi ||
-        (r.ThreeLetterISOLanguageName && r.ThreeLetterISOLanguageName.toLowerCase().includes('hi')) ||
+        // A tag after the language, like "eng-HI". The codes "chi" and "hin" are languages.
+        /[^a-z]hi(?![a-z])/i.test(r.ThreeLetterISOLanguageName || '') ||
         /\b(sdh|hearing impaired|hi)\b/i.test(cleanName) ||
         /\b(sdh|hearing impaired|hi)\b/i.test(rawComment)
     );
@@ -579,7 +580,19 @@ export function parseSubtitleMetadata(r) {
     // Format & framerate & download counts
     const format = (r.Format || '').toUpperCase();
     const frameRate = r.FrameRate ? `${r.FrameRate} fps` : '';
-    const downloads = r.DownloadCount != null ? `↓ ${r.DownloadCount.toLocaleString()}` : '';
+    // Format with the app language (not the engine default) so grouping is
+    // deterministic per UI locale. Stored app_language can be a legacy or
+    // restored value with an invalid tag (e.g. 'ur_pk'), which makes
+    // toLocaleString throw RangeError — guard like TextCollation and fall
+    // back to en-US grouping instead of breaking subtitle search.
+    let downloads = '';
+    if (r.DownloadCount != null) {
+        try {
+            downloads = `↓ ${r.DownloadCount.toLocaleString(i18n.currentLang || 'en-US')}`;
+        } catch (_) {
+            downloads = `↓ ${r.DownloadCount.toLocaleString('en-US')}`;
+        }
+    }
 
     return {
         id: r.Id,

@@ -16,6 +16,7 @@ import { state } from '../../core/StateManager.js';
 import { PlayerSettings } from '../../utils/PlayerSettings.js';
 import { buildJellyfinProfile } from '../../api/DeviceProfile.js';
 import { BaseProfile } from '../../api/profiles/BaseProfile.js';
+import { shouldAutoRemuxDolbyVision } from './DolbyVisionRemuxPolicy.js';
 import FontLoader from '../../utils/FontLoader.js';
 import SubtitleStyles from '../../utils/SubtitleStyles.js';
 import { platformInfo } from '../../utils/PlatformInfo.js';
@@ -127,6 +128,8 @@ export class PrewarmManager {
         const activeForceDirectPlay = PlayerSettings.get('forceDirectPlay') || 'off';
         const activeForceTranscode = Boolean(PlayerSettings.get('forceTranscode'));
 
+        const autoDvRemuxEnabled = PlayerSettings.get('autoDolbyVisionRemux') === true;
+
         // Check if item is already prewarmed with identical resume position, track, media source, and policy options
         const isSameItem = this._cachedItemId === item.Id;
         const isFresh = Date.now() - this._timestamp < 60000;
@@ -137,7 +140,9 @@ export class PrewarmManager {
         const isSameForceDirectPlay = this._prewarmParams?.forceDirectPlay === activeForceDirectPlay;
         const isSameForceTranscode = this._prewarmParams?.forceTranscode === activeForceTranscode;
 
-        if (isSameItem && isFresh && isSamePosition && isSameSource && isSameAudio && isSameSubtitle && isSameForceDirectPlay && isSameForceTranscode) {
+        const isSameAutoDvRemux = this._prewarmParams?.autoDolbyVisionRemux === autoDvRemuxEnabled;
+
+        if (isSameItem && isFresh && isSamePosition && isSameSource && isSameAudio && isSameSubtitle && isSameForceDirectPlay && isSameForceTranscode && isSameAutoDvRemux) {
             log.debug(`Item "${item.Name}" already pre-warmed with matching parameters, skipping duplicate.`);
             return;
         }
@@ -164,7 +169,8 @@ export class PrewarmManager {
             subtitleStreamIndex: targetSubtitleIndex,
             playbackMode: 'auto',
             forceDirectPlay: activeForceDirectPlay,
-            forceTranscode: activeForceTranscode
+            forceTranscode: activeForceTranscode,
+            autoDolbyVisionRemux: autoDvRemuxEnabled
         };
 
         // 1. Preload subtitle font in background if configured
@@ -244,7 +250,12 @@ export class PrewarmManager {
                 itemContainer === 'matroska' ||
                 itemContainer.includes('mkv') ||
                 itemPath.endsWith('.mkv');
-            if (remuxMkvToMp4 && !needsRemux && isMkvItem) {
+            const autoDvRemux = autoDvRemuxEnabled && !activeForceTranscode && activeForceDirectPlay === 'off' &&
+                (!targetMediaSourceId || targetSource) && shouldAutoRemuxDolbyVision({
+                    backend: backendType, webosVersion: platformInfo.webosVersion,
+                    source: targetSource, item, mode: prewarmPlaybackMode
+                });
+            if ((remuxMkvToMp4 && !needsRemux && isMkvItem) || autoDvRemux) {
                 // Strip MKV from both DirectPlayProfiles and DirectStreamProfiles so
                 // platforms like webOS fall through to HLS remuxing instead of progressive MKV.
                 BaseProfile.stripMkvContainerFromProfiles(deviceProfile);
@@ -503,6 +514,13 @@ export class PrewarmManager {
                     `ForceTranscode setting changed since prewarm ` +
                     `(prewarmed: ${this._prewarmParams.forceTranscode}, active: ${activeForceTranscode}). Discarding prewarm.`
                 );
+                this.clear();
+                return null;
+            }
+
+            if (this._prewarmParams?.autoDolbyVisionRemux !== undefined &&
+                this._prewarmParams.autoDolbyVisionRemux !== (PlayerSettings.get('autoDolbyVisionRemux') === true)) {
+                log.info('Automatic Dolby Vision remux setting changed since prewarm. Discarding prewarm.');
                 this.clear();
                 return null;
             }

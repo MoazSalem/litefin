@@ -90,10 +90,10 @@ export default class PlayerMediaInfoModal extends BaseMenu {
             }
         });
 
-        const overlaysEl = this.osd._osdEl?.querySelector('.osd-overlays') || document.body;
-        overlaysEl.appendChild(overlay);
-
+        // Mount at the root/visible player layer, outside the .player-osd
+        // stacking context, so the dialog paints above the subtitle overlay.
         this.$el = overlay;
+        this.mountMenuOverlay();
     }
 
     /**

@@ -25,6 +25,14 @@ const log = logger.create('DesktopAdapter');
 // ============================================================================
 // Standard Keyboard Key Code Mappings for Desktop
 // ============================================================================
+// Any modal/selection overlay rendered inside the player. Arrow shortcuts must
+// defer to OSD navigation while one of these is visible.
+const PLAYER_MODAL_SELECTOR =
+    '.modal-overlay.visible, .track-menu-overlay.visible, .osd-modal.visible, ' +
+    '.chapters-modal-overlay.visible, .queue-modal-overlay.visible, ' +
+    '.description-modal-overlay.visible, .resume-profiles-overlay.visible, .syncplay-overlay.visible, ' +
+    '.track-menu.visible, .settings-menu.visible, .modal.visible, .osd-menu.visible';
+
 const DESKTOP_KEYS = {
     // Spatial navigation controls (Arrow keys and Enter)
     LEFT: 37,
@@ -302,11 +310,7 @@ class DesktopAdapter {
                     case 'Esc':
                         if (this.isFullscreen()) {
                             // If a modal or menu popup is active, let back close the modal first
-                            if (
-                                document.querySelector(
-                                    '.track-menu.visible, .settings-menu.visible, .modal.visible, .osd-menu.visible'
-                                )
-                            ) {
+                            if (document.querySelector(PLAYER_MODAL_SELECTOR)) {
                                 break;
                             }
                             e.preventDefault();
@@ -318,12 +322,8 @@ class DesktopAdapter {
                     // Volume increase shortcut (ArrowUp)
                     case 'ArrowUp':
                     case 'Up':
-                        // Only intercept when no modal popup or selection menu is open in view
-                        if (
-                            !document.querySelector(
-                                '.track-menu.visible, .settings-menu.visible, .modal.visible, .osd-menu.visible'
-                            )
-                        ) {
+                        // Only intercept when no modal popup or selection menu is open in view, and the focus is not in a plugin list
+                        if (!document.querySelector(PLAYER_MODAL_SELECTOR) && !this._isInPluginList()) {
                             e.preventDefault();
                             eventBus.emit('remote:volumeup');
                             return;
@@ -333,12 +333,8 @@ class DesktopAdapter {
                     // Volume decrease shortcut (ArrowDown)
                     case 'ArrowDown':
                     case 'Down':
-                        // Only intercept when no modal popup or selection menu is open in view
-                        if (
-                            !document.querySelector(
-                                '.track-menu.visible, .settings-menu.visible, .modal.visible, .osd-menu.visible'
-                            )
-                        ) {
+                        // Only intercept when no modal popup or selection menu is open in view, and the focus is not in a plugin list
+                        if (!document.querySelector(PLAYER_MODAL_SELECTOR) && !this._isInPluginList()) {
                             e.preventDefault();
                             eventBus.emit('remote:volumedown');
                             return;
@@ -444,6 +440,16 @@ class DesktopAdapter {
                     break;
             }
         });
+    }
+
+    /**
+     * Whether the focus is in a list that a plugin added to the player, such as the cast of the scene.
+     * Up and Down then go through it instead of changing the volume.
+     * @returns {boolean}
+     * @private
+     */
+    _isInPluginList() {
+        return !!document.querySelector('.plugin-widget-list.visible .focused');
     }
 
     /**

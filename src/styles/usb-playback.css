@@ -1,0 +1,140 @@
+/* webOS USB file browser: use Litefin's active app theme and button tokens.
+   Explicit insets and flex margins are compatible with Chromium 79. */
+.phase4-usb {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2147483646;
+    background: var(--jf-overlay-bg, rgba(0, 0, 0, .85));
+    color: var(--jf-text-primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    padding: 4vh 5vw;
+}
+.phase4-usb-panel {
+    width: 70vw;
+    max-width: 1000px;
+    max-height: 80vh;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    background: var(--jf-background-alt, var(--jf-background));
+    color: var(--jf-text-primary);
+    border: 1px solid var(--jf-border);
+    border-radius: var(--jf-border-radius-lg);
+    padding: 28px;
+}
+.phase4-usb-panel h2 {
+    margin: 0 0 10px;
+    font-size: 1.6rem;
+    font-weight: 700;
+}
+.phase4-usb-note {
+    flex: 0 0 auto;
+    color: var(--jf-text-secondary);
+    font-size: .95rem;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    margin-bottom: 14px;
+}
+.phase4-usb-toolbar {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+}
+.phase4-usb .btn {
+    padding: 10px 22px;
+    margin: 4px;
+    font: inherit;
+    flex: 0 0 auto;
+    color: var(--jf-text-primary);
+    border-radius: var(--jf-border-radius);
+}
+.phase4-usb .btn:focus,
+.phase4-usb .btn.focused {
+    background: var(--jf-btn-primary-focus-bg);
+    color: var(--jf-btn-primary-focus-color);
+    border-color: var(--jf-btn-primary-focus-border);
+    outline: none;
+    transform: none;
+}
+.phase4-usb .btn:disabled { opacity: .45; }
+.phase4-usb-list {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-height: 0;
+    overflow: auto;
+    padding: 4px;
+}
+.phase4-usb .phase4-usb-entry {
+    display: flex;
+    align-items: center;
+    text-align: start;
+    min-width: 0;
+    padding: 12px 16px;
+}
+.phase4-usb-icon {
+    width: 1.4em;
+    height: 1.4em;
+    flex: none;
+    margin-inline-end: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.phase4-usb-icon svg { width: 100%; height: 100%; }
+.phase4-usb-name {
+    flex: 1;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: break-word;
+}
+.phase4-usb-list::-webkit-scrollbar { width: 6px; }
+.phase4-usb-list::-webkit-scrollbar-thumb { background: var(--jf-accent); border-radius: 4px; }
+.phase4-usb [hidden], .phase4-usb.playing { display: none !important; }
+
+/* Keep the proven hardware-plane transparency. Only the local player and
+   its child OSD menus are visible; the Jellyfin page stays hidden. */
+.phase4-usb-active, .phase4-usb-active body,
+html.phase4-usb-active[data-theme-mode], html.phase4-usb-active #app {
+    background: transparent !important;
+    background-color: transparent !important;
+}
+html.phase4-usb-active body #app,
+html.phase4-usb-active body #app *,
+html.phase4-usb-active body > :not(.phase4-usb-player):not(.phase4-usb):not(script):not(style) {
+    visibility: hidden !important;
+}
+html.phase4-usb-active body .phase4-usb-player {
+    visibility: visible !important;
+    background: transparent !important;
+}
+.phase4-usb-player {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2000;
+    background: transparent !important;
+    visibility: visible !important;
+}
+.phase4-usb-player #osd-overlay { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+.phase4-usb-player #player-container { background: transparent !important; background-color: transparent !important; }
+.phase4-usb-player .usb-osd-error {
+    position: absolute;
+    top: 12%;
+    left: 10%;
+    right: 10%;
+    padding: 16px;
+    background: var(--jf-overlay-bg, rgba(0, 0, 0, .85));
+    color: var(--jf-text-primary);
+    z-index: 200;
+    text-align: center;
+}

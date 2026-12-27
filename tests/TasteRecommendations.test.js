@@ -1,18 +1,38 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
+
+// Define global browser shims for Node testing if absent (needed by i18n/Logger via TextCollation)
+if (typeof globalThis.window === 'undefined') {
+    globalThis.window = {
+        location: { hash: '', origin: 'http://localhost' }
+    };
+}
+if (typeof globalThis.localStorage === 'undefined') {
+    const map = new Map();
+    globalThis.localStorage = {
+        getItem: (k) => map.get(k) ?? null,
+        setItem: (k, v) => map.set(k, String(v)),
+        removeItem: (k) => map.delete(k),
+        clear: () => map.clear()
+    };
+}
+if (typeof globalThis.__APP_VERSION__ === 'undefined') {
+    globalThis.__APP_VERSION__ = '1.0.0';
+}
+
+const {
     buildTasteProfile,
     createTasteProfileProvider,
     createTasteRowLoader,
     MIN_SUPPORT
-} from '../src/utils/TasteRecommendations.js';
-import {
+} = await import('../src/utils/TasteRecommendations.js');
+const {
     createSerialQueue,
     createBecauseWatchedLoader,
     isRecommendationRowId,
     recommendationRowOffset,
     clampRowCount
-} from '../src/utils/BecauseYouWatched.js';
+} = await import('../src/utils/BecauseYouWatched.js');
 
 const title = (id, extra = {}) => ({ Id: id, Type: 'Movie', Name: id, People: [], Studios: [], Genres: [], ...extra });
 const actor = (id, name) => ({ Id: id, Name: name, Type: 'Actor' });

@@ -2690,3 +2690,22 @@ html[data-layout-quirks="c26"] .media-fallback {
 
 
 
+
+
+/* Description rows are opt-in (Starfish's three webOS settings). */
+html[data-platform="webos"] .modal-option-btn .phase4-mode-label {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    white-space: normal;
+    text-align: start;
+}
+html[data-platform="webos"] .phase4-mode-description {
+    font-size: .78em;
+    font-weight: 400;
+    opacity: .88;
+    margin-top: 7px;
+    line-height: 1.35;
+    white-space: normal;
+}

@@ -183,6 +183,63 @@ test('WebAdapter: ArrowUp, ArrowDown, and M keyboard shortcuts trigger volume an
     assert.ok(muteEvent, 'M key must emit remote:togglemute');
 });
 
+function selectorMatchesClasses(selector, classes) {
+    return selector.split(',').some((part) => {
+        const required = part
+            .trim()
+            .split('.')
+            .filter(Boolean);
+        return required.length > 0 && required.every((name) => classes.includes(name));
+    });
+}
+
+test('Desktop/Web adapters: ArrowUp and ArrowDown navigate the active OSD modal instead of changing volume', () => {
+    const modalRoots = [
+        ['modal-overlay', 'visible'],
+        ['track-menu-overlay', 'visible'],
+        ['osd-modal', 'visible'],
+        ['chapters-modal-overlay', 'visible'],
+        ['queue-modal-overlay', 'visible'],
+        ['description-modal-overlay', 'visible'],
+        ['resume-profiles-overlay', 'visible'],
+        ['syncplay-overlay', 'visible']
+    ];
+
+    for (const [label, file, exportName] of [
+        ['DesktopAdapter', new URL('../src/desktop/DesktopAdapter.js', import.meta.url), 'desktopAdapter'],
+        ['WebAdapter', new URL('../src/web/WebAdapter.js', import.meta.url), 'webAdapter']
+    ]) {
+        const { adapter, mockDocument, emittedEvents, triggerKeydown } = setupAdapterTest(file, exportName);
+        adapter.init();
+
+        for (const classes of modalRoots) {
+            mockDocument.querySelector = (selector) => (selectorMatchesClasses(selector, classes) ? {} : null);
+            emittedEvents.length = 0;
+
+            triggerKeydown('ArrowDown', 40);
+            assert.ok(
+                emittedEvents.some((e) => e.event === 'key:down'),
+                `${label}: ArrowDown must emit key:down while .${classes.join('.')} is visible`
+            );
+            assert.ok(
+                !emittedEvents.some((e) => e.event === 'remote:volumedown'),
+                `${label}: ArrowDown must not change volume while .${classes.join('.')} is visible`
+            );
+
+            emittedEvents.length = 0;
+            triggerKeydown('ArrowUp', 38);
+            assert.ok(
+                emittedEvents.some((e) => e.event === 'key:up'),
+                `${label}: ArrowUp must emit key:up while .${classes.join('.')} is visible`
+            );
+            assert.ok(
+                !emittedEvents.some((e) => e.event === 'remote:volumeup'),
+                `${label}: ArrowUp must not change volume while .${classes.join('.')} is visible`
+            );
+        }
+    }
+});
+
 test('OSDController: Volume UI updates icon, slider value, fill width, and mute tooltip', () => {
     // Mock DOM elements for volume controls
     const button = {

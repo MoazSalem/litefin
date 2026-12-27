@@ -123,6 +123,9 @@ export class SubtitlesTab {
         const savedSubtitleLang = storage.getItem('pref:subtitleLang') || 'none';
 
         // Dynamic visibility flags based on active PlayerSettings
+        const currentBackend = PlayerSettings.get('playerBackend') || 'auto';
+        const isWebOSNativePlayer =
+            platformInfo.isWebOS && (currentBackend === 'webos' || currentBackend === 'auto');
         const isLibassWasm = PlayerSettings.get('assRenderer') === 'libass-wasm';
         const isCustomSize = PlayerSettings.get('subtitleSize') === 'custom';
         const dropShadowVal = PlayerSettings.get('subtitleDropShadow');
@@ -240,6 +243,21 @@ export class SubtitlesTab {
                 )}
                 ${this._item('LabelRememberTracksForSession', 'Remember Tracks for Session', 'RememberTracksForSessionDescription', 'Automatically carry active audio and subtitle tracks.', this._toggle('subtitle-remember-tracks-toggle', PlayerSettings.get('rememberTracksForSession') !== false, 'rememberTracksForSession'))}
                 ${this._item('PreferExternalSubtitles', 'Prefer External Subtitles', 'PreferExternalSubtitlesDescription', 'Prefer external subtitle tracks over embedded ones.', this._toggle('subtitle-prefer-external-toggle', PlayerSettings.get('preferExternalSubtitles'), 'preferExternalSubtitles'))}
+                ${
+                    isWebOSNativePlayer
+                        ? this._item(
+                              'WebosNativeSubtitles',
+                              'Native Embedded Subtitles (Experimental)',
+                              'WebosNativeSubtitlesDescription',
+                              'Render embedded text subtitles natively on webOS during Direct Play without server extraction. Styling options are limited by the TV.',
+                              this._toggle(
+                                  'subtitle-webos-native-toggle',
+                                  PlayerSettings.get('webosNativeSubtitles') === true,
+                                  'webosNativeSubtitles'
+                              )
+                          )
+                        : ''
+                }
                 ${this._item('DisableAssRendering', 'Disable ASS Styling', 'DisableAssRenderingDescription', 'Force plain text mode.', this._toggle('subtitle-force-text-toggle', PlayerSettings.get('disableAssStyling'), 'disableAssStyling'))}
                 ${this._item(
                     'AssRenderer',
@@ -501,6 +519,15 @@ export class SubtitlesTab {
             PlayerSettings.set('preferExternalSubtitles', next);
             preferExternalBtn?.classList.toggle('active', next);
             log.info(`Prefer External Subtitles set to: ${next}`);
+        });
+
+        // webOS Native Embedded Subtitles Toggle (Experimental)
+        const webosNativeBtn = $('#subtitle-webos-native-toggle');
+        this._addListener(webosNativeBtn, 'click', () => {
+            const next = !(PlayerSettings.get('webosNativeSubtitles') === true);
+            PlayerSettings.set('webosNativeSubtitles', next);
+            webosNativeBtn?.classList.toggle('active', next);
+            log.info(`webOS Native Embedded Subtitles set to: ${next}`);
         });
 
         // Force Text Subtitles Toggle

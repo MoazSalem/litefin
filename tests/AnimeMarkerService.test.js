@@ -416,6 +416,11 @@ test('ApiClient: getResumeItems and getNextUp default fields include SeriesId', 
     await nextUpClient.getNextUp();
     assert.ok(capturedNextUpParams, 'getNextUp must invoke GET');
     assert.ok(capturedNextUpParams.Fields.includes('SeriesId'), 'getNextUp Fields must contain SeriesId');
+    assert.equal(
+        capturedNextUpParams.EnableRewatching,
+        undefined,
+        'getNextUp browse queries must not request already-watched episodes'
+    );
 });
 
 test('AnimeMarkerService: onMarkersLoaded broadcasts updates to subscribers and cleanly unsubscribes', () => {

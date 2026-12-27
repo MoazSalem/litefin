@@ -15,6 +15,7 @@ import { storage } from '../utils/StorageService.js';
 import { platformInfo } from '../utils/PlatformInfo.js';
 import MediaGrid from '../components/MediaGrid.js';
 import { i18n } from '../utils/i18n.js';
+import { compareText } from '../utils/TextCollation.js';
 import { state } from '../core/StateManager.js';
 
 import { eventBus } from '../core/EventBus.js';
@@ -924,7 +925,7 @@ class PersonPage extends Page {
         // Newest-first comparator with alphabetical tie-breaker
         const sortByDateDesc = (a, b) => {
             const diff = getItemDateScore(b) - getItemDateScore(a);
-            return diff !== 0 ? diff : (a.Name || '').localeCompare(b.Name || '');
+            return diff !== 0 ? diff : compareText(a.Name, b.Name);
         };
 
         // Build the final list: filter → sort → annotate with role + media type badge

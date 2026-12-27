@@ -9,6 +9,7 @@
 
 import { PlayerSettings } from '../../../utils/PlayerSettings.js';
 import { platformInfo } from '../../../utils/PlatformInfo.js';
+import { hasIntegratedStarfish } from '../../../webos/StarfishAvailability.js';
 import { i18n } from '../../../utils/i18n.js';
 import { logger } from '../../../utils/Logger.js';
 import { state } from '../../../core/StateManager.js';
@@ -248,6 +249,16 @@ export class PlayerTab {
                     <div class="setting-control">${this._renderBackendDropdown(currentBackend)}</div>
                 </div>
 
+                ${platformInfo.isWebOS && hasIntegratedStarfish() ? `<div class="setting-item">
+                    <div class="setting-label"><span class="setting-name">${i18n.t('StarfishLaunchMode')}</span><span class="setting-description">${i18n.t('StarfishPlaybackDesc')}</span></div>
+                    <div class="setting-control">${this._drop('starfish-launch-mode-select', [
+                        {value:'native', label:i18n.t('StarfishModeNative'), description:i18n.t('StarfishModeNativeDesc')},
+                        {value:'integrated-auto', label:i18n.t('StarfishModeAuto'), description:i18n.t('StarfishModeAutoDesc')},
+                        {value:'integrated', label:i18n.t('StarfishModeAlways'), description:i18n.t('StarfishModeAlwaysDesc')}
+                    ], PlayerSettings.get('starfishLaunchMode'))}</div>
+                </div>` : ''}
+
+
                 <div class="setting-item">
                     <div class="setting-label"><span class="setting-name" data-i18n="LabelInstantPlayback">${i18n.t('LabelInstantPlayback')}</span><span class="setting-description" data-i18n="LabelInstantPlaybackDescription">${i18n.t('LabelInstantPlaybackDescription')}</span></div>
                     <div class="setting-control"><button class="toggle-switch ${PlayerSettings.get('enablePrewarm') !== false ? 'active' : ''}" id="toggle-instant-playback" data-setting="enablePrewarm" tabindex="0"></button></div>
@@ -323,7 +334,7 @@ export class PlayerTab {
                 )}</div></div>
 
                 <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="PlayNextUpDialog">${i18n.t('PlayNextUpDialog') || 'Show Up Next dialog'}</span><span class="setting-description" data-i18n="PlayNextUpDialogDescription">${i18n.t('PlayNextUpDialogDescription') || 'Show the countdown dialog for the next episode before the current one ends'}</span></div><div class="setting-control"><button class="toggle-switch ${PlayerSettings.get('enableNextUpDialog') ? 'active' : ''}" id="toggle-next-up-dialog" data-setting="enableNextUpDialog" tabindex="0"></button></div></div>
-                <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="EnableRewatchingNextUp">${i18n.t('EnableRewatchingNextUp') || 'Enable rewatching in Next Up & Queue'}</span><span class="setting-description" data-i18n="EnableRewatchingNextUpHelp">${i18n.t('EnableRewatchingNextUpHelp') || "Enable showing already watched episodes in 'Next Up' sections and the playback queue."}</span></div><div class="setting-control"><button class="toggle-switch ${PlayerSettings.get('enableRewatchingInNextUp') ? 'active' : ''}" id="toggle-enable-rewatching-nextup" data-setting="enableRewatchingInNextUp" tabindex="0"></button></div></div>
+                <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="EnableRewatchingNextUp">${i18n.t('EnableRewatchingNextUp') || 'Enable rewatching in Up Next & Queue'}</span><span class="setting-description" data-i18n="EnableRewatchingNextUpHelp">${i18n.t('EnableRewatchingNextUpHelp') || "Enable showing already watched episodes in the player's Up Next dialog and the playback queue."}</span></div><div class="setting-control"><button class="toggle-switch ${PlayerSettings.get('enableRewatchingInNextUp') ? 'active' : ''}" id="toggle-enable-rewatching-nextup" data-setting="enableRewatchingInNextUp" tabindex="0"></button></div></div>
                 <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="LabelNextUpTriggerMode">${i18n.t('LabelNextUpTriggerMode') || 'Up Next Trigger Point'}</span><span class="setting-description" data-i18n="NextUpTriggerModeDescription">${i18n.t('NextUpTriggerModeDescription') || 'Choose when the next episode card should appear.'}</span></div><div class="setting-control">${this._drop(
                     'next-up-dialog-trigger-select',
                     [
@@ -469,6 +480,12 @@ export class PlayerTab {
                 <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="ForceFmp4HlsContainer">${i18n.t('ForceFmp4HlsContainer') || 'Force fMP4 HLS Container'}</span><span class="setting-description" data-i18n="ForceFmp4HlsContainerDescription">${i18n.t('ForceFmp4HlsContainerDescription')}</span></div><div class="setting-control"><button class="toggle-switch ${PlayerSettings.get('forceFmp4HlsContainer') ? 'active' : ''}" id="toggle-force-fmp4-hls" data-setting="forceFmp4HlsContainer" tabindex="0"></button></div></div>
                 <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="ForceTranscode">${i18n.t('ForceTranscode')}</span><span class="setting-description" data-i18n="ForceTranscodeDescription">${i18n.t('ForceTranscodeDescription')}</span></div><div class="setting-control"><button class="toggle-switch ${PlayerSettings.get('forceTranscode') ? 'active' : ''}" id="toggle-force-transcode" data-setting="forceTranscode" tabindex="0"></button></div></div>
                 <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="RemuxMkvToMp4">${i18n.t('RemuxMkvToMp4') || 'Remux MKV to MP4'}</span><span class="setting-description" data-i18n="RemuxMkvToMp4Description">${i18n.t('RemuxMkvToMp4Description') || 'Always remux MKV containers to MP4. Streams are copied losslessly.'}</span></div><div class="setting-control"><button class="toggle-switch ${PlayerSettings.get('remuxMkvToMp4') ? 'active' : ''}" id="toggle-remux-mkv-to-mp4" data-setting="remuxMkvToMp4" tabindex="0"></button></div></div>
+                ${platformInfo.isWebOS && platformInfo.webosVersion > 0 && platformInfo.webosVersion < 25 ? `
+                <div class="setting-item">
+                    <div class="setting-label"><span class="setting-name" data-i18n="AutoDolbyVisionRemux">${i18n.t('AutoDolbyVisionRemux')}</span><span class="setting-description" data-i18n="AutoDolbyVisionRemuxDescription">${i18n.t('AutoDolbyVisionRemuxDescription')}</span></div>
+                    <div class="setting-control"><button class="toggle-switch ${PlayerSettings.get('autoDolbyVisionRemux') ? 'active' : ''}" id="toggle-auto-dolby-vision-remux" data-setting="autoDolbyVisionRemux" tabindex="0"></button></div>
+                </div>
+                ` : ''}
                 <div class="setting-item"><div class="setting-label"><span class="setting-name" data-i18n="ForceDirectPlay">${i18n.t('ForceDirectPlay') || 'Force Direct Play'}</span><span class="setting-description" data-i18n="ForceDirectPlayDescription">${i18n.t('ForceDirectPlayDescription') || 'Forces direct play for all media formats.'}</span></div><div class="setting-control">${this._drop(
                     'force-direct-play-select',
                     [
@@ -517,6 +534,7 @@ export class PlayerTab {
         if (!container) return;
         this.destroy();
         const $ = (sel) => container.querySelector(sel);
+
 
         // Wire all data-setting toggle switches
         const toggles = container.querySelectorAll('.toggle-switch[data-setting]');

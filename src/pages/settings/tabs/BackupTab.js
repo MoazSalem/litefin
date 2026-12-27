@@ -38,9 +38,22 @@ const EXCLUDED_BACKUP_KEYS = [
 ];
 
 /**
- * Key prefixes that hold transient runtime caches rather than user preferences.
+ * Key prefixes that hold transient runtime caches rather than user preferences,
+ * plus device-bound secrets that must never leave this device in a cloud backup:
+ * per-user PIN hashes (`pin:<userId>`, see PinManager) and custom proxy header
+ * credentials (`litefin:customHeaders:<serverUrl>`, see CustomHeaders — values
+ * may be Cloudflare Access service-token secrets). Excluding them here also
+ * makes restore skip them in legacy backups and preserves this device's own
+ * secrets when restoring a backup created elsewhere.
  */
-const EXCLUDED_BACKUP_PREFIXES = ['serverPlugin:available:', 'libThumb:', 'session:', 'seerr:session_status'];
+const EXCLUDED_BACKUP_PREFIXES = [
+    'serverPlugin:available:',
+    'libThumb:',
+    'session:',
+    'seerr:session_status',
+    'pin:',
+    'litefin:customHeaders:'
+];
 
 /**
  * Determines whether a storage key should be omitted from backup snapshots.
@@ -52,6 +65,78 @@ function isExcludedBackupKey(key) {
     return EXCLUDED_BACKUP_PREFIXES.some((prefix) => key.startsWith(prefix));
 }
 
+const USER_SETTINGS_KEY_PREFIX = 'litefin:user_settings_';
+const CUSTOM_HEADERS_PREFIX = 'litefin:customHeaders:';
+
+/**
+ * Scrub excluded entries nested inside a per-user settings blob value.
+ * In per-user mode non-global keys (incl. custom-header secrets) live inside
+ * the blob JSON, so top-level key exclusion alone would still upload them
+ * verbatim inside the blob string. Returns the re-serialized blob, or null
+ * when the value is not a plain object (caller drops it rather than leaking).
+ * @param {*} value - Raw blob string from storage
+ * @returns {string|null} Scrubbed blob JSON, or null if unusable
+ */
+function scrubExcludedFromBlobValue(value) {
+    try {
+        const parsed = JSON.parse(value);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+        for (const nestedKey of Object.keys(parsed)) {
+            if (isExcludedBackupKey(nestedKey)) delete parsed[nestedKey];
+        }
+        return JSON.stringify(parsed);
+    } catch (_) {
+        return null;
+    }
+}
+
+/**
+ * Collect this device's local custom-header secrets (top-level or nested in
+ * any per-user blob) so restore can re-apply them after wiping blobs.
+ * MUST be called with per-user routing disabled (settings_per_user removed):
+ * storage.keys()/getItem() in per-user mode parse the active blob unguarded
+ * and would throw on a corrupt blob — exactly the state restore must recover
+ * from. Preference when several blobs hold the same server URL: the active
+ * user's value wins, then other blobs (first wins), then top-level copies.
+ * @returns {Array<[string, string]>} [storageKey, value] pairs
+ */
+function collectLocalCustomHeaders() {
+    const collected = new Map();
+    const activeUserId = storage.getItem('litefin:activeUserId');
+    const activeBlobKey = activeUserId ? `${USER_SETTINGS_KEY_PREFIX}${activeUserId}` : null;
+    const blobKeys = [];
+    const directKeys = [];
+    for (const key of storage.keys()) {
+        if (key.startsWith(CUSTOM_HEADERS_PREFIX)) directKeys.push(key);
+        else if (key.startsWith(USER_SETTINGS_KEY_PREFIX)) blobKeys.push(key);
+    }
+    const collectFromBlob = (blobKey, overwrite) => {
+        try {
+            const parsed = JSON.parse(storage.getItem(blobKey) || '{}');
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                for (const [nestedKey, nestedValue] of Object.entries(parsed)) {
+                    if (nestedKey.startsWith(CUSTOM_HEADERS_PREFIX) && (overwrite || !collected.has(nestedKey))) {
+                        collected.set(nestedKey, nestedValue);
+                    }
+                }
+            }
+        } catch (_) {
+            // Corrupt blob: nothing collectable from it
+        }
+    };
+    for (const blobKey of blobKeys) {
+        if (blobKey !== activeBlobKey) collectFromBlob(blobKey, false);
+    }
+    if (activeBlobKey && blobKeys.includes(activeBlobKey)) collectFromBlob(activeBlobKey, true);
+    for (const key of directKeys) {
+        if (!collected.has(key)) {
+            const value = storage.getItem(key);
+            if (value !== null) collected.set(key, value);
+        }
+    }
+    return [...collected.entries()];
+}
+
 /**
  * Helper to serialize current application preferences into a JSON string.
  * Captures all non-excluded storage keys, per-user profile blobs, plus explicit
@@ -61,10 +146,15 @@ function isExcludedBackupKey(key) {
 function serializeBackupPayload() {
     const backupData = {};
 
-    // Collect every persisted non-excluded key currently in active storage
+    // Collect every persisted non-excluded key currently in active storage.
+    // Per-user profile blobs are scrubbed first: excluded secrets nested
+    // inside them (custom headers in per-user mode) must not ride along.
     for (const key of storage.keys()) {
         if (!isExcludedBackupKey(key)) {
-            const value = storage.getItem(key);
+            let value = storage.getItem(key);
+            if (value !== null && key.startsWith(USER_SETTINGS_KEY_PREFIX)) {
+                value = scrubExcludedFromBlobValue(value);
+            }
             if (value !== null) backupData[key] = value;
         }
     }
@@ -411,8 +501,23 @@ export class BackupTab {
             const restoredData = JSON.parse(backupRecord.Settings);
 
             // Disable per-user routing and clear existing profile blobs first so
-            // subsequent prefix wipes target global storage without stale profile masking
+            // subsequent prefix wipes target global storage without stale profile masking.
+            // Routing is disabled BEFORE collecting local secrets: in per-user
+            // mode keys()/getItem() parse the active blob unguarded, so a
+            // corrupt blob would abort restore — the recovery path — here.
             storage.removeItem('litefin:settings_per_user');
+
+            // Preserve this device's local custom-header secrets before the
+            // blob wipe below destroys ones that only exist inside per-user
+            // blobs; they are re-applied after restore (see below). Collection
+            // failure must never block recovery, so it is guarded.
+            let localCustomHeaders = [];
+            try {
+                localCustomHeaders = collectLocalCustomHeaders();
+            } catch (collectError) {
+                log.warn('Failed to collect local custom headers before restore:', collectError?.message || collectError);
+            }
+
             storage.clearByPrefix('litefin:user_settings_');
 
             // Wipe all application and player preference namespaces prior to restore
@@ -431,10 +536,12 @@ export class BackupTab {
             const keysToClear = storage.keys().filter((k) => k.startsWith('litefin:') && !isExcludedBackupKey(k));
             for (const key of keysToClear) storage.removeItem(key);
 
-            // Restore per-user profile blobs first so multi-profile setups are preserved
+            // Restore per-user profile blobs first so multi-profile setups are preserved.
+            // Blobs are scrubbed so secrets nested by pre-fix backups are never adopted.
             for (const [key, value] of Object.entries(restoredData)) {
                 if (key.startsWith('litefin:user_settings_') && !isExcludedBackupKey(key)) {
-                    storage.setItem(key, value);
+                    const scrubbed = scrubExcludedFromBlobValue(value);
+                    if (scrubbed !== null) storage.setItem(key, scrubbed);
                 }
             }
 
@@ -453,6 +560,14 @@ export class BackupTab {
                 ) {
                     continue;
                 }
+                storage.setItem(key, value);
+            }
+
+            // Re-apply this device's local custom-header secrets (collected
+            // before the blob wipe) so restoring another backup cannot adopt
+            // foreign proxy credentials or destroy this device's own. Routing
+            // follows the restored per-user mode established above.
+            for (const [key, value] of localCustomHeaders) {
                 storage.setItem(key, value);
             }
 

@@ -121,12 +121,10 @@ export default class DescriptionModal extends BaseMenu {
             </div>
         `;
 
-        const overlaysEl = this.osd._osdEl.querySelector('.osd-overlays');
-        if (overlaysEl) {
-            overlaysEl.appendChild(overlay);
-        }
-
+        // Mount at the root/visible player layer, outside the .player-osd
+        // stacking context, so the modal paints above the subtitle overlay.
         this.$el = overlay;
+        this.mountMenuOverlay();
 
         // Load premium ratings in the background
         this._loadMdbRatings();

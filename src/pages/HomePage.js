@@ -81,7 +81,7 @@ import {
 // -----------------------------------------------------------------------------
 import { saveSectionList, isHomeScreenSectionsEnabled } from '../utils/HomeScreenSections.js';
 import { createAppHomeScreenSectionsProvider, isSeerrAvailable } from '../utils/HomeScreenSectionsRuntime.js';
-import { isHssPseudoId } from '../utils/HomeScreenSectionsMapper.js';
+import { isHssPseudoId, isHssRowId } from '../utils/HomeScreenSectionsMapper.js';
 
 const log = logger.create('HomePage');
 
@@ -104,8 +104,8 @@ const IMAGE_PREWARM_PER_ROW = 10;
 const PAGE_CACHE_TTL = 24 * 60 * 60 * 1000;
 
 /**
- * Whether two row item lists would render the same cards (ids, order and the
- * user data that cards show: progress, played, favourite, unplayed count).
+ * Whether two row item lists would render the same cards (ids, order, user data,
+ * and displayed metadata/image tags).
  * @param {Array} a
  * @param {Array} b
  * @returns {boolean}
@@ -116,6 +116,17 @@ function sameRowItems(a, b) {
         const x = a[i] || {};
         const y = b[i] || {};
         if (x.Id !== y.Id) return false;
+        // Compare visible metadata & primary/backdrop artwork tags so refreshes
+        // and image replacements are never skipped as "unchanged".
+        if (x.Name !== y.Name || x.ProductionYear !== y.ProductionYear) return false;
+        const ix = x.ImageTags || {};
+        const iy = y.ImageTags || {};
+        if (ix.Primary !== iy.Primary || ix.Thumb !== iy.Thumb) return false;
+        const bx = x.BackdropImageTags && x.BackdropImageTags[0];
+        const by = y.BackdropImageTags && y.BackdropImageTags[0];
+        if (bx !== by || x.ParentThumbImageTag !== y.ParentThumbImageTag || x.ParentPrimaryImageTag !== y.ParentPrimaryImageTag) {
+            return false;
+        }
         const ux = x.UserData || {};
         const uy = y.UserData || {};
         if (
@@ -365,6 +376,26 @@ class HomePage extends Page {
         this._isAsyncPage = true;
 
         /**
+         * Tracks whether the home pipeline is waiting for a booting server (HTTP 503)
+         * to finish initializing before reloading the home screen.
+         * @type {boolean}
+         */
+        this._waitingForServerReady = false;
+
+        /**
+         * Interval handle for the 5-second server readiness probe loop.
+         * @type {number|null}
+         */
+        this._serverReadyPollInterval = null;
+
+        /**
+         * Re-entrancy guard preventing overlapping server-ready probes if a
+         * check takes longer than the 5-second interval.
+         * @type {boolean}
+         */
+        this._isProbingServerReady = false;
+
+        /**
          * Listen for modal focus trap dismissals (e.g. ExitDialog closed).
          * If homepage focus restoration was deferred because ExitDialog was visible,
          * run the deferred restoration once the modal is dismissed.
@@ -471,23 +502,98 @@ class HomePage extends Page {
 
         // Other pages mark Home out of date by deleting or replacing its page cache
         // (playback stop, played/favourite changes in Details, library scans). Watch
-        // for that while hidden; with no cache to watch, refresh on return anyway.
+        // for both broad invalidations and fine-grained item events while hidden.
         this._staleWhileHidden = !state.get('home:pageCache');
+        this._cacheChangedWhileHidden = false;
+        this._fullRefreshOnResume = false;
+        this._pendingUserDataChanges = new Map();
+        this._pendingMetadataIds = new Set();
+        this._pendingMetadataAll = false;
+        this._pendingImagesChanged = false;
+
         this._onHiddenCacheChange = () => {
-            this._staleWhileHidden = true;
+            this._cacheChangedWhileHidden = true;
         };
         state.subscribe('home:pageCache', this._onHiddenCacheChange);
+
         this._onHiddenPlaybackStop = () => {
-            this._staleWhileHidden = true;
+            this._fullRefreshOnResume = true;
         };
         eventBus.on('player:stopped', this._onHiddenPlaybackStop);
+
+        // Option 1: collect played/favourite updates for instant in-place patching
+        this._onHiddenUserDataChange = (payload) => {
+            if (!payload || !payload.itemId) return;
+            const existing = this._pendingUserDataChanges.get(payload.itemId);
+            const mergedUserData = existing
+                ? { ...existing.userData, ...(payload.userData || {}) }
+                : { ...(payload.userData || {}) };
+            this._pendingUserDataChanges.set(payload.itemId, {
+                userData: mergedUserData,
+                seriesId: payload.seriesId || existing?.seriesId || null,
+                seasonId: payload.seasonId || existing?.seasonId || null,
+                type: payload.type || existing?.type || null
+            });
+        };
+        eventBus.on('item:userDataChanged', this._onHiddenUserDataChange);
+
+        // Option 2: collect metadata/image refreshes for targeted row & hero reloads
+        this._onHiddenMetadataChange = (payload) => {
+            if (!payload) return;
+            if (payload.scope === 'all') {
+                this._pendingMetadataAll = true;
+            } else {
+                if (payload.itemId) this._pendingMetadataIds.add(payload.itemId);
+                if (payload.seriesId) this._pendingMetadataIds.add(payload.seriesId);
+                if (payload.seasonId) this._pendingMetadataIds.add(payload.seasonId);
+            }
+            if (payload.imagesChanged) {
+                this._pendingImagesChanged = true;
+            }
+        };
+        eventBus.on('item:metadataChanged', this._onHiddenMetadataChange);
     }
 
     onResume() {
         this._stopWatchingWhileHidden();
-        if (this._staleWhileHidden) {
-            this._staleWhileHidden = false;
-            // Show the page at once, then bring changed rows up to date in place
+
+        // If the server was still starting up (HTTP 503) when we navigated away,
+        // resume the 5s readiness poll and probe immediately in case it is ready now.
+        if (this._waitingForServerReady) {
+            this._startServerReadyPolling();
+            this._probeServerReadyOnce();
+            return;
+        }
+
+        const hasUserDataChanges = this._pendingUserDataChanges && this._pendingUserDataChanges.size > 0;
+        const hasMetadataChanges =
+            this._pendingMetadataAll || (this._pendingMetadataIds && this._pendingMetadataIds.size > 0);
+        const needFullRefresh = this._fullRefreshOnResume;
+        const needFallbackRefresh = this._staleWhileHidden || this._cacheChangedWhileHidden;
+
+        // Snapshot and reset pending buffers before kicking off any async work
+        const userDataChanges = hasUserDataChanges ? new Map(this._pendingUserDataChanges) : null;
+        const metadataIds = hasMetadataChanges ? new Set(this._pendingMetadataIds) : null;
+        const metadataAll = this._pendingMetadataAll;
+        const imagesChanged = this._pendingImagesChanged;
+
+        this._staleWhileHidden = false;
+        this._cacheChangedWhileHidden = false;
+        this._fullRefreshOnResume = false;
+        this._pendingUserDataChanges = new Map();
+        this._pendingMetadataIds = new Set();
+        this._pendingMetadataAll = false;
+        this._pendingImagesChanged = false;
+
+        if (needFullRefresh) {
+            // Playback affects Resume, Next Up, unplayed counts, and order globally
+            this._softRefreshRows().catch((err) => log.warn('Home refresh after return failed', err));
+        } else if (userDataChanges || metadataIds || metadataAll) {
+            // Targeted in-place patching (user data) + selective row/hero refetch (metadata/images)
+            this._applyPendingItemChanges(userDataChanges, metadataIds, metadataAll, imagesChanged).catch((err) =>
+                log.warn('Home targeted refresh after return failed', err)
+            );
+        } else if (needFallbackRefresh) {
             this._softRefreshRows().catch((err) => log.warn('Home refresh after return failed', err));
         }
     }
@@ -501,6 +607,161 @@ class HomePage extends Page {
         if (this._onHiddenPlaybackStop) {
             eventBus.off('player:stopped', this._onHiddenPlaybackStop);
             this._onHiddenPlaybackStop = null;
+        }
+        if (this._onHiddenUserDataChange) {
+            eventBus.off('item:userDataChanged', this._onHiddenUserDataChange);
+            this._onHiddenUserDataChange = null;
+        }
+        if (this._onHiddenMetadataChange) {
+            eventBus.off('item:metadataChanged', this._onHiddenMetadataChange);
+            this._onHiddenMetadataChange = null;
+        }
+    }
+
+    /**
+     * Apply targeted item changes collected while Home was suspended:
+     * - UserData updates patch card DOM badges in place with zero extra fetches
+     *   for normal rows, and re-fetch only server-filtered rows (resume, next-up,
+     *   latest when hidePlayedInLatest is active, or parent series rows).
+     * - Metadata/image updates re-fetch only rows (and hero) containing the
+     *   changed item IDs.
+     * @private
+     */
+    async _applyPendingItemChanges(userDataChanges, metadataIds, metadataAll, imagesChanged) {
+        if (this._softRefreshing) return;
+        this._softRefreshing = true;
+        try {
+            const rowsToRefetch = new Set();
+            const forceReplaceIds = new Set();
+            let refreshHero = false;
+
+            // Clear cached card HTML so virtual row window recycles render fresh badges/images
+            CardRenderer.clearCache();
+
+            // ── 1. UserData changes: patch cards in place, queue filtered rows ──
+            if (userDataChanges && userDataChanges.size > 0) {
+                let anyPlayedChanged = false;
+                const changedSeriesIds = new Set();
+                for (const change of userDataChanges.values()) {
+                    if (change.userData && change.userData.Played !== undefined) {
+                        anyPlayedChanged = true;
+                        if (change.seriesId) changedSeriesIds.add(change.seriesId);
+                    }
+                }
+
+                // Server-filtered rows depend on Played/PlaybackPositionTicks for membership
+                if (this._rowRegistry.has('resume')) rowsToRefetch.add('resume');
+                if (this._rowRegistry.has('next-up')) rowsToRefetch.add('next-up');
+
+                const hidePlayedInLatest = this._shouldHidePlayedInLatest();
+                for (const [id, entry] of this._rowRegistry) {
+                    const items = entry.virtualRow && entry.virtualRow.items;
+                    if (!items || !items.length) continue;
+
+                    // Re-fetch Latest rows only when hiding played items and played state changed
+                    if (hidePlayedInLatest && anyPlayedChanged && id.startsWith('latest-')) {
+                        rowsToRefetch.add(id);
+                    }
+
+                    for (let i = 0; i < items.length; i++) {
+                        const item = items[i];
+                        if (!item) continue;
+
+                        // Direct match: patch item UserData and its live DOM card in place
+                        const change = userDataChanges.get(item.Id);
+                        if (change) {
+                            item.UserData = { ...(item.UserData || {}), ...change.userData };
+                            const cards = entry.sectionEl
+                                ? entry.sectionEl.querySelectorAll(`.media-card[data-item-id="${item.Id}"]`)
+                                : [];
+                            for (let c = 0; c < cards.length; c++) {
+                                CardRenderer.patchCardUserData(cards[c], item);
+                            }
+                        }
+
+                        // Episode played change affects its parent Series card's unplayed badge count
+                        if (changedSeriesIds.has(item.Id)) {
+                            rowsToRefetch.add(id);
+                        }
+                    }
+                }
+            }
+
+            // ── 2. Metadata / image changes: queue only matching rows & hero ────
+            if (metadataAll) {
+                for (const id of this._rowRegistry.keys()) {
+                    rowsToRefetch.add(id);
+                    forceReplaceIds.add(id);
+                }
+                refreshHero = true;
+            } else if (metadataIds && metadataIds.size > 0) {
+                for (const [id, entry] of this._rowRegistry) {
+                    const items = entry.virtualRow && entry.virtualRow.items;
+                    if (!items || !items.length) continue;
+                    const hasMatch = items.some(
+                        (item) =>
+                            item &&
+                            (metadataIds.has(item.Id) ||
+                                (item.SeriesId && metadataIds.has(item.SeriesId)) ||
+                                (item.SeasonId && metadataIds.has(item.SeasonId)))
+                    );
+                    if (hasMatch) {
+                        rowsToRefetch.add(id);
+                        // Force replace on explicit metadata/image refreshes so even
+                        // same-tag overwrites pick up the new cached image.
+                        forceReplaceIds.add(id);
+                    }
+                }
+
+                // Refresh hero carousel only if a changed item is currently featured in it
+                if (this._hero && Array.isArray(this._hero._items)) {
+                    refreshHero = this._hero._items.some(
+                        (item) =>
+                            item &&
+                            (metadataIds.has(item.Id) ||
+                                (item.SeriesId && metadataIds.has(item.SeriesId)))
+                    );
+                }
+            }
+
+            // ── 3. Re-fetch only the queued rows ────────────────────────────────
+            if (rowsToRefetch.size > 0) {
+                const descriptors = this._getRowDescriptors();
+                const byId = new Map(descriptors.map((d) => [d.id, d]));
+                for (const id of rowsToRefetch) {
+                    const desc = byId.get(id);
+                    const entry = this._rowRegistry.get(id);
+                    if (!desc || !entry) continue;
+                    let items;
+                    try {
+                        items = await desc.fetchFn();
+                    } catch (err) {
+                        log.warn(`Targeted refresh of row "${id}" failed`, err);
+                        continue;
+                    }
+                    if (!this._isMounted || this._suspended) return;
+                    const current = this._rowRegistry.get(id);
+                    if (!current) continue;
+                    const nextItems = items || [];
+                    if (!forceReplaceIds.has(id) && !imagesChanged && sameRowItems(current.virtualRow.items, nextItems)) {
+                        continue;
+                    }
+                    this._replaceRow(desc, current, nextItems);
+                }
+            }
+
+            // ── 4. Refresh hero carousel if its featured items were mutated ─────
+            if (refreshHero && this._isMounted && !this._suspended) {
+                try {
+                    await this._loadHeroCarousel();
+                } catch (err) {
+                    log.warn('Targeted hero carousel refresh failed', err);
+                }
+            }
+
+            this._savePageCache();
+        } finally {
+            this._softRefreshing = false;
         }
     }
 
@@ -620,6 +881,76 @@ class HomePage extends Page {
                 clearTimeout(this._networkPrefetchStaggerTimers[i]);
             }
             this._networkPrefetchStaggerTimers = [];
+        }
+        this._stopServerReadyPolling();
+    }
+
+    /**
+     * Start polling the server every 5 seconds until it finishes starting up
+     * (HTTP 503 -> 200 OK), then reload the home screen.
+     * @private
+     */
+    _startServerReadyPolling() {
+        // Ensure only one polling interval is active at a time
+        this._stopServerReadyPolling();
+
+        log.info('Starting 5s server readiness probe loop...');
+        this._serverReadyPollInterval = setInterval(() => {
+            this._probeServerReadyOnce();
+        }, 5000);
+    }
+
+    /**
+     * Stop the 5-second server readiness polling timer if active.
+     * @private
+     */
+    _stopServerReadyPolling() {
+        if (this._serverReadyPollInterval) {
+            clearInterval(this._serverReadyPollInterval);
+            this._serverReadyPollInterval = null;
+        }
+    }
+
+    /**
+     * Execute a single readiness probe against /System/Info/Public.
+     * When the server responds OK, clears the error banner, notifies the
+     * sidebar to reload libraries, and restarts the home render pipeline.
+     * @private
+     */
+    async _probeServerReadyOnce() {
+        // Skip if unmounted, suspended in background, or a previous probe is still in flight
+        if (!this._isMounted || this._suspended || this._isProbingServerReady) {
+            return;
+        }
+
+        this._isProbingServerReady = true;
+        try {
+            log.debug('Probing server readiness...');
+            const isReady = await auth.checkServerStatus();
+
+            // Bail out if the user navigated away while the probe was in flight
+            if (!this._isMounted || this._suspended) {
+                return;
+            }
+
+            if (isReady) {
+                log.info('Server is ready! Reloading home screen...');
+                this._waitingForServerReady = false;
+                this._stopServerReadyPolling();
+                this.hideError();
+
+                // Notify other shell components (e.g. Sidebar) that the server is up
+                eventBus.emit('server:ready');
+
+                // Reset focus/row counters so the fresh pipeline initializes focus cleanly
+                this._focusInitialized = false;
+                this._renderedRowCount = 0;
+                this._startRenderPipeline();
+            }
+        } catch (probeErr) {
+            log.debug('Server readiness probe failed:', probeErr);
+        } finally {
+            this._isProbingServerReady = false;
         }
     }
 
@@ -1133,13 +1464,9 @@ class HomePage extends Page {
                     // Retrieve configured mark as watched threshold fraction and percentage
                     const thresholdFraction = PlayerSettings.getWatchedThresholdFraction();
                     const watchedThresholdPct = Math.round(thresholdFraction * 100);
-                    const enableRewatching = Boolean(PlayerSettings.get('enableRewatchingInNextUp'));
 
-                    // Pass watched threshold percentage and rewatching preference to companion plugin
+                    // Pass watched threshold percentage to companion plugin
                     mergedParams.watchedThreshold = watchedThresholdPct;
-                    if (enableRewatching) {
-                        mergedParams.enableRewatching = true;
-                    }
 
                     // Calculate cutoff threshold timestamp if a positive limit is enforced
                     let cutoffIso = null;
@@ -1175,8 +1502,8 @@ class HomePage extends Page {
                                 // Reconcile against recent authoritative playback stop state
                                 this._reconcileItemPlaybackState(item);
 
-                                // Exclude items already marked as watched/played unless rewatching in Next Up is enabled
-                                if (item.UserData?.Played && !enableRewatching) {
+                                // Exclude items already marked as watched/played
+                                if (item.UserData?.Played) {
                                     return false;
                                 }
 
@@ -1274,8 +1601,8 @@ class HomePage extends Page {
                             // Reconcile against recent authoritative playback stop state
                             this._reconcileItemPlaybackState(item);
 
-                            // Drop items already watched or completed unless rewatching in Next Up is enabled
-                            if (item.UserData?.Played && !enableRewatching) return false;
+                            // Drop items already watched or completed
+                            if (item.UserData?.Played) return false;
 
                             // Filter out next-up items that have already been partially played,
                             // as those are already accounted for in the continue watching row list.
@@ -1454,7 +1781,6 @@ class HomePage extends Page {
                     const res = await (preflight || api.getNextUp(params));
                     if (!res?.Items?.length) return null;
 
-                    const enableRewatching = Boolean(PlayerSettings.get('enableRewatchingInNextUp'));
                     const filtered = res.Items.filter((item) => {
                         // Defensive guard: Drop non-playable container folders (e.g. Season/Series)
                         if (!item || item.Type === 'Season' || item.Type === 'Series' || item.IsFolder) return false;
@@ -1462,8 +1788,8 @@ class HomePage extends Page {
                         // Reconcile against recent authoritative playback stop state
                         this._reconcileItemPlaybackState(item);
 
-                        // Drop items already watched or completed unless rewatching in Next Up is enabled
-                        if (item.UserData?.Played && !enableRewatching) return false;
+                        // Drop items already watched or completed
+                        if (item.UserData?.Played) return false;
 
                         const position = item.UserData?.PlaybackPositionTicks || 0;
                         return position === 0;
@@ -1797,6 +2123,10 @@ class HomePage extends Page {
      * trickle in one by one as their API calls resolve.
      */
     async _startRenderPipeline() {
+        // Clear any pending server-ready poll before starting a fresh pipeline run
+        this._waitingForServerReady = false;
+        this._stopServerReadyPolling();
+
         this.setLoading(true);
         this.hideError();
 
@@ -1815,10 +2145,12 @@ class HomePage extends Page {
             const cache = this._getValidCache();
             this._wasPageCached = !!cache;
 
-            // Track promises for hero carousel and library thumb enrichment
-            // so we can await them alongside P0/P1 rows in Step 6.
+            // Track promises for hero carousel, library thumb enrichment, and
+            // Home Screen Sections so we only await what is needed before reveal.
             let heroPromise = null;
             let enrichPromise = null;
+            let hssPromise = null;
+            let deferredHssPromise = null;
 
             if (cache) {
                 log.info('Restoring homepage from cache');
@@ -1846,9 +2178,11 @@ class HomePage extends Page {
                 // promises via _consumePrefetch().
                 this._fireRowPrefetch();
 
-                // Home Screen Sections list loads in parallel with the Views request
-                // below; it resolves to [] on any failure and never rejects.
-                const hssPromise = this._loadHomeScreenSections();
+                // Kick off the Home Screen Sections list request in parallel with
+                // Views; it resolves to [] on any failure and never rejects.
+                // Whether we block the splash screen on it is decided in Step 3
+                // once we know the user's native row count and saved layout order.
+                hssPromise = this._loadHomeScreenSections();
 
                 // ─── Step 1: Load core dependencies ──────────────────────────────
                 // Libraries are shared across multiple descriptors.
@@ -1864,8 +2198,6 @@ class HomePage extends Page {
                         state.set('home:libraries', this._libraries);
                     }
                 }
-
-                this._hssSections = await hssPromise;
 
                 if (!this._isMounted) return;
 
@@ -1910,7 +2242,30 @@ class HomePage extends Page {
             }
 
             // ─── Step 3: Build descriptors ────────────────────────────────────
-            const descriptors = this._getRowDescriptors();
+            // Build native descriptors first so we can check whether any Home
+            // Screen Sections row can land in the initial eager viewport or
+            // matches the saved focus target before deciding to block on it.
+            let descriptors = this._getRowDescriptors();
+
+            // Validate focus target against the known descriptors (and retain
+            // HSS focus targets until we decide whether to await HSS below).
+            const lastFocusedObj = state.get('home:lastFocusedItem');
+
+            if (!cache && hssPromise) {
+                if (this._needsHssBeforeSplash(descriptors, lastFocusedObj)) {
+                    // An HSS row may appear above the fold, is the saved focus
+                    // target, or we have fewer than EAGER_ROW_COUNT native rows
+                    // — await the section list now so initial layout is stable.
+                    this._hssSections = await hssPromise;
+                    if (!this._isMounted) return;
+                    descriptors = this._getRowDescriptors();
+                } else {
+                    // All HSS rows sit below the eager slice: let Home reveal
+                    // immediately and splice them into the deferred queue once
+                    // the background /HomeScreen/Meta + Sections calls settle.
+                    deferredHssPromise = hssPromise;
+                }
+            }
 
             // If restored from cache, replace fetchFns with cached item arrays
             if (cache) {
@@ -1918,7 +2273,6 @@ class HomePage extends Page {
             }
 
             // Validate focus target exists in the generated descriptors
-            const lastFocusedObj = state.get('home:lastFocusedItem');
             if (lastFocusedObj && lastFocusedObj.rowId) {
                 const rowExists = descriptors.some((d) => d.id === lastFocusedObj.rowId);
                 if (!rowExists) {
@@ -2083,6 +2437,15 @@ class HomePage extends Page {
                 this.markReady();
                 this._scheduleDeferredBatchCacheRefresh();
             }
+
+            // Attach non-blocking Home Screen Sections insertion after Step 5/9
+            // so _deferredDescriptors and observers are already initialized even
+            // if the background request finished during Step 6.
+            if (deferredHssPromise) {
+                deferredHssPromise.then((sections) => {
+                    this._appendDeferredHssSections(sections);
+                });
+            }
         } catch (error) {
             log.error('Pipeline failed', error);
 
@@ -2093,6 +2456,21 @@ class HomePage extends Page {
                 state.set('server:connected', false);
                 state.set('offline:returnPath', '/home');
                 router.navigate('/offline?returnUrl=%2Fhome', { replace: true });
+                return;
+            }
+
+            // Handle HTTP 503 when Jellyfin is still starting up (e.g. after Wake-on-LAN
+            // or launching the app concurrently with the server). Reveal the UI so navigation
+            // and exit remain responsive, and probe every 5s until the server is ready.
+            if (error && error.status === 503) {
+                log.warn('Server is still loading (HTTP 503). Starting 5s readiness probe...');
+                this._waitingForServerReady = true;
+                const loadingMessage = error.message
+                    ? `Jellyfin Server is loading. Waiting for server... ${error.message}`
+                    : 'Jellyfin Server is loading. Waiting for server...';
+                this.showError(loadingMessage);
+                this._hideSplash();
+                this._startServerReadyPolling();
                 return;
             }
 
@@ -3011,7 +3389,9 @@ class HomePage extends Page {
         const trackEl = sectionEl.querySelector('.row-items-track');
 
         const cardType = descriptor.cardType || 'poster';
-        const { visibleCount, initialWindow } = this._computeRowSizing(isLandscape, cardType);
+        const rowItemsEl = sectionEl.querySelector('.row-items');
+        const rowWidth = rowItemsEl ? rowItemsEl.clientWidth : 0;
+        const { visibleCount, initialWindow } = this._computeRowSizing(isLandscape, cardType, rowWidth);
 
         const virtualRow = new VirtualCardRow(trackEl, items, {
             isLandscape,
@@ -3929,6 +4309,119 @@ class HomePage extends Page {
     }
 
     /**
+     * Decides whether the Home Screen Sections list must be awaited before
+     * hiding the splash screen, or whether it can settle in the background and
+     * splice into the deferred row queue.
+     *
+     * We only block initial reveal when:
+     *   - The saved focus target is an HSS row,
+     *   - Fewer than EAGER_ROW_COUNT native rows exist (so HSS rows could fill
+     *     the initial viewport), or
+     *   - The user's saved layout places a visible HSS row inside the first
+     *     EAGER_ROW_COUNT slots.
+     *
+     * @param {RowDescriptor[]} nativeDescriptors - Descriptors built without HSS
+     * @param {Object|null} lastFocusedObj - Persisted home:lastFocusedItem entry
+     * @returns {boolean}
+     * @private
+     */
+    _needsHssBeforeSplash(nativeDescriptors, lastFocusedObj) {
+        if (!isHomeScreenSectionsEnabled(storage)) return false;
+
+        // Focus restoration targets an HSS row — await so it exists in time.
+        if (lastFocusedObj && lastFocusedObj.rowId && isHssRowId(lastFocusedObj.rowId)) {
+            return true;
+        }
+
+        // Not enough native rows to fill the initial screen — HSS may be above the fold.
+        if (!Array.isArray(nativeDescriptors) || nativeDescriptors.length < EAGER_ROW_COUNT) {
+            return true;
+        }
+
+        // Check whether the saved layout explicitly moved any visible HSS row into
+        // the leading eager slots. Hidden rows never affect the initial viewport.
+        const savedLayout = homeLayoutManager.getSavedLayout();
+        if (Array.isArray(savedLayout) && savedLayout.length > 0) {
+            const visibleSaved = savedLayout
+                .filter((entry) => entry && !entry.hidden && entry.id)
+                .sort((a, b) => (a.order || 0) - (b.order || 0));
+            const topSlice = visibleSaved.slice(0, EAGER_ROW_COUNT);
+            if (topSlice.some((entry) => isHssRowId(entry.id))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Inserts Home Screen Sections rows that resolved after the initial Home
+     * screen reveal into the unconsumed portion of `_deferredDescriptors`,
+     * honoring the user's saved layout order and card overrides.
+     *
+     * @param {Array<Object>} sections - Resolved records from loadSections()
+     * @private
+     */
+    _appendDeferredHssSections(sections) {
+        if (!this._isMounted || !Array.isArray(sections) || sections.length === 0) return;
+
+        // Persist the resolved section list so _getRowDescriptors() and the
+        // next page cache snapshot both see the full set of rows.
+        this._hssSections = sections;
+
+        // Rebuild descriptors once so layout sorting, hidden filtering, and
+        // Modern Posters / Force Expandable Posters overrides match eager loads.
+        const fullDescriptors = this._getRowDescriptors();
+        const knownIds = new Set(this._rowRegistry.keys());
+        for (let i = 0; i < this._deferredDescriptors.length; i++) {
+            knownIds.add(this._deferredDescriptors[i].id);
+        }
+
+        const newHssDescriptors = [];
+        const fullOrder = new Map();
+        for (let i = 0; i < fullDescriptors.length; i++) {
+            const desc = fullDescriptors[i];
+            fullOrder.set(desc.id, i);
+            if (isHssRowId(desc.id) && !knownIds.has(desc.id)) {
+                newHssDescriptors.push(desc);
+            }
+        }
+
+        // All HSS sections were already queued or hidden in the layout editor.
+        if (newHssDescriptors.length === 0) return;
+
+        // Splice each new row into the unconsumed tail of _deferredDescriptors
+        // so rows already being consumed or rendered never shift indices.
+        for (let i = 0; i < newHssDescriptors.length; i++) {
+            const desc = newHssDescriptors[i];
+            const targetPos = fullOrder.get(desc.id);
+            let insertAt = this._deferredDescriptors.length;
+
+            for (let j = this._nextDeferredDescIndex; j < this._deferredDescriptors.length; j++) {
+                const existingPos = fullOrder.get(this._deferredDescriptors[j].id);
+                if (existingPos !== undefined && existingPos > targetPos) {
+                    insertAt = j;
+                    break;
+                }
+            }
+
+            this._deferredDescriptors.splice(insertAt, 0, desc);
+        }
+
+        log.debug(`Appended ${newHssDescriptors.length} deferred Home Screen Sections row(s)`);
+
+        // Ensure the scroll observer and background loaders wake up if the
+        // native queue had already finished or started out empty.
+        if (!this._homeSentinelObserver) {
+            this._setupHomeScrollObserver();
+        }
+        if (!this._isDeferredLoading) {
+            this._scheduleHomeIdlePrefetch(350);
+            this._scheduleDeferredNetworkPrefetch(300);
+        }
+    }
+
+    /**
      * Handles OK / click on a Home Screen Sections pseudo card. Discover cards
      * open the Seerr details page when Seerr is still available; Upcoming cards
      * are display-only. Neither case surfaces an error to the user.
@@ -4012,15 +4505,17 @@ class HomePage extends Page {
      *
      * @param {boolean} isLandscape
      * @param {string} cardType
+     * @param {number} [containerWidth=0] - Measured row container width in
+     *   design-canvas px (already unaffected by root display-scale zoom).
      * @returns {{ visibleCount: number, initialWindow: number }}
      */
-    _computeRowSizing(isLandscape, cardType) {
+    _computeRowSizing(isLandscape, cardType, containerWidth = 0) {
         const mediaLayout = document.documentElement.getAttribute('data-layout-media-rows');
         const isModern = mediaLayout === 'modern';
         const isExpanded = mediaLayout === 'expanded';
         const isModernPosters = mediaLayout === 'modern-posters';
         const isExpanding = mediaLayout === 'expanding';
-        const VIEWPORT_WIDTH = window.innerWidth || 1920;
+        const VIEWPORT_WIDTH = this._getRowSizingWidth(containerWidth);
         const SIDE_PADDING = 60;
         const MAX_VISIBLE = Math.ceil(parseInt(storage.getItem('pref:homeRowsLimit') || 12, 10) * 0.8);
 
@@ -4068,8 +4563,10 @@ class HomePage extends Page {
         }
 
         const totalItemWidth = itemWidth + itemMargin;
-        const usableWidth = VIEWPORT_WIDTH - SIDE_PADDING * 2;
-        const visibleInViewport = Math.max(1, Math.floor(usableWidth / totalItemWidth));
+        const usableWidth = Math.max(1, VIEWPORT_WIDTH - SIDE_PADDING * 2);
+        // Round up so a partially visible card at the right edge is counted as
+        // visible; otherwise the row can stop one card short and leave a gap.
+        const visibleInViewport = Math.max(1, Math.ceil(usableWidth / totalItemWidth));
 
         // Viewport + 2 small buffer, clamped [6, 10]. initialWindow matches visibleCount
         // so the first right-press doesn't trigger a sudden DOM expansion.
@@ -4077,6 +4574,37 @@ class HomePage extends Page {
         const initialWindow = visibleCount;
 
         return { visibleCount, initialWindow };
+    }
+
+    /**
+     * Resolve the row sizing width in design-canvas pixels.
+     *
+     * Uses the measured row container width when available. Falls back to the
+     * viewport width divided by the active root display-scale zoom — CSS zoom
+     * on <html> makes the raw window.innerWidth smaller than the layout canvas,
+     * which otherwise undercounts how many cards fit on auto-scaled displays.
+     *
+     * @param {number} [containerWidth=0] - Measured container width
+     * @returns {number} Width in design-canvas pixels
+     * @private
+     */
+    _getRowSizingWidth(containerWidth = 0) {
+        if (containerWidth > 0) return containerWidth;
+
+        const rawWidth = window.innerWidth || 1920;
+        let zoom = 1;
+        try {
+            if (typeof getComputedStyle === 'function') {
+                zoom = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+            }
+            if (zoom === 1 && document.documentElement?.style) {
+                const inlineZoom = parseFloat(document.documentElement.style.zoom);
+                if (inlineZoom > 0) zoom = inlineZoom;
+            }
+        } catch (_) {
+            // Ignore getComputedStyle failures on restricted platforms
+        }
+        return rawWidth / (zoom > 0 ? zoom : 1);
     }
 
     /**
@@ -4103,7 +4631,9 @@ class HomePage extends Page {
         // VirtualCardRow already eagerly initiates loads for the first visibleCount cards.
         // To avoid duplicate network requests and connection pool starvation on Tizen,
         // pre-warm only the items beyond the visible window (horizontal scroll lookahead).
-        const { visibleCount } = this._computeRowSizing(isLandscape, descriptor.cardType || 'poster');
+        const rowItemsEl = document.getElementById(`row-items-${descriptor.id}`);
+        const rowWidth = rowItemsEl ? rowItemsEl.clientWidth : 0;
+        const { visibleCount } = this._computeRowSizing(isLandscape, descriptor.cardType || 'poster', rowWidth);
         const subset = items.slice(visibleCount, visibleCount + IMAGE_PREWARM_PER_ROW);
         if (subset.length === 0) return;
 

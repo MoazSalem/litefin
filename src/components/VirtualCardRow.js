@@ -6,6 +6,22 @@ import { scrollController } from '../ui/ScrollController.js';
 import { mouseRowScroller } from '../ui/MouseRowScroller.js';
 import { markPerfOperation } from '../utils/PerfMarker.js';
 
+// Register --focused-index as non-inheriting so updating it on .row-items-track
+// does not restyle all descendant card elements on every D-pad focus move.
+// Registered via JS rather than CSS @property to avoid a Chromium 85 Blink crash
+// when CssPruner mutates stylesheets containing CSSPropertyRule.
+if (typeof CSS !== 'undefined' && typeof CSS.registerProperty === 'function') {
+    try {
+        CSS.registerProperty({
+            name: '--focused-index',
+            syntax: '*',
+            inherits: false
+        });
+    } catch (_) {
+        // Ignore if already registered (e.g. HMR reload)
+    }
+}
+
 export class VirtualCardRow {
     /**
      * @param {HTMLElement} trackContainer - The `.row-items-track` wrapper element

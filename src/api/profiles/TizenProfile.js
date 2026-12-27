@@ -83,6 +83,14 @@ export function getDeviceCapabilities() {
         uhd8K = manualRes.width >= 7680;
     }
 
+    // Largest video the server may send (see BaseProfile.buildVideoSizeLimitProfiles).
+    // A manual Max resolution always applies; in auto mode the limit follows the
+    // panel class from the model name, so a 1080p model (e.g. the 32" Frame)
+    // gets 4K sources scaled down instead of sent at full size.
+    const maxVideoSize =
+        manualRes ||
+        (uhd8K ? { width: 7680, height: 4320 } : uhd ? { width: 3840, height: 2160 } : { width: 1920, height: 1080 });
+
     const video = document.createElement('video');
     const browserMpeg2video =
         video.canPlayType('video/mp4; codecs="mp2v.20.2"') !== '' ||
@@ -99,6 +107,8 @@ export function getDeviceCapabilities() {
         screenHeight: uhd8K ? 4320 : uhd ? 2160 : 1080,
         uhd,
         uhd8K,
+        maxVideoWidth: maxVideoSize.width,
+        maxVideoHeight: maxVideoSize.height,
         hdr10,
         hdr10Plus: hdr10 && tizenVersion >= 5,
         hlg: hdr10 && tizenVersion >= 3,
@@ -186,7 +196,9 @@ function _buildMinimalProfile(caps) {
                 Protocol: 'http'
             }
         ],
-        CodecProfiles: [],
+        // The size limit still applies: Force Transcode is what users pick when a
+        // 4K transcode fails on a 1080p panel
+        CodecProfiles: BaseProfile.buildVideoSizeLimitProfiles(caps),
         SubtitleProfiles: BaseProfile.getSubtitleProfiles(),
         ResponseProfiles: []
     };
@@ -1180,6 +1192,9 @@ export function buildJellyfinProfile(options = {}) {
                   }
               ]
             : [];
+
+    // Video size limit (see BaseProfile.buildVideoSizeLimitProfiles)
+    codecProfiles.push(...BaseProfile.buildVideoSizeLimitProfiles(caps));
 
     return {
         Name: `Litefin Tizen ${caps.tizenVersion}${isHtml5 ? ' (HTML5)' : ''}${playbackMode !== 'auto' ? ` (${playbackMode})` : ''}`,

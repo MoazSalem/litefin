@@ -12,7 +12,7 @@ The plugin system is built around three main components:
 
 ## Bundled Plugins
 
-Litefin ships with 5 bundled plugins registered in `PluginManager.js`:
+Litefin ships with these bundled plugins, registered in `PluginManager.js`:
 
 | Plugin ID         | Description                                                                                       |
 | ----------------- | ------------------------------------------------------------------------------------------------- |
@@ -21,6 +21,7 @@ Litefin ships with 5 bundled plugins registered in `PluginManager.js`:
 | `local-intros`    | Play custom local video files before media content                                                |
 | `mdblist-ratings` | Fetch and display IMDb, Rotten Tomatoes, Metacritic, Trakt, TMDB, and Letterboxd ratings on cards |
 | `home-screen-sections` | Add the rows configured in the Home Screen Sections server plugin to the Home screen |
+| `xray`            | Show who is in the current scene, using the X-Ray server plugin                                   |
 
 ## Creating a Plugin
 
@@ -73,6 +74,14 @@ export default {
 
     onPlayerStart(item, api) {
         api.log.info('Playback started:', item.Name);
+
+        // Add a button to the player controls, next to the subtitles button. It is gone after this title.
+        api.addOSDButton({
+            id: 'my-button',
+            label: 'My Button',
+            icon: '<svg class="osd-icon" viewBox="0 0 24 24">...</svg>',
+            onSelect: () => api.showToast('Button clicked!')
+        });
     },
 
     destroy(api) {
@@ -162,4 +171,5 @@ Plugins are **sandboxed** via the `PluginAPI`.
 - **DO NOT** import internal Litefin modules directly (e.g., `src/core/Router.js`).
 - **DO** use `api.on()` (auto-unsubscribed), `api.showToast()`, `api.getStorage()`, `api.addOSDWidget()`, and `api.serverPlugins` for all operations.
 - This ensures your plugin doesn't break if Litefin's internal directory structure changes.
+- For a list to browse with the D-pad, pass `list: true` to `api.addOSDWidget()` and show or hide it with `api.setOSDWidgetVisible()`. Up from the controls enters it at the bottom.
 

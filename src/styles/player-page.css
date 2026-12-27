@@ -1152,3 +1152,7 @@ html[data-layout-tier="ultra-legacy"] .subtitle-line {
     }
 }
 
+
+/* Phase4: leave the native video plane uncovered, without changing the HTML OSD. */
+html[data-platform="webos"] #player-container.starfish-integrated-active { background: transparent !important; background-color: transparent !important; }
+.player-container.starfish-integrated-active video { visibility: hidden !important; opacity: 0 !important; }

@@ -12,6 +12,7 @@
  */
 
 import { pickSources, filterSimilar } from './BecauseYouWatched.js';
+import { compareText } from './TextCollation.js';
 
 export const TASTE_KINDS = ['actor', 'director', 'studio', 'genre'];
 
@@ -144,7 +145,7 @@ export function buildTasteProfile(watched, favorites) {
     for (const kind of TASTE_KINDS) {
         profile[kind] = Array.from(maps[kind].values())
             .map((e) => ({ id: e.id, name: e.name, score: e.score, support: e.items.size }))
-            .sort((a, b) => b.score - a.score || b.support - a.support || a.name.localeCompare(b.name));
+            .sort((a, b) => b.score - a.score || b.support - a.support || compareText(a.name, b.name));
     }
     return profile;
 }

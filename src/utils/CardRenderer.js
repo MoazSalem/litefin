@@ -44,6 +44,17 @@ class CardRenderer {
     static _MAX_ITEM_CACHE_CAPACITY = 500;
 
     /**
+     * Capacity bound for the HTML output cache above. Without a cap, every
+     * distinct card rendered in a prefs epoch retains its full HTML string
+     * for the lifetime of the page (a 10k-item library scroll-through pins
+     * megabytes of markup strings on low-RAM TVs). Mirrors the item cache.
+     *
+     * @type {number}
+     * @private
+     */
+    static _MAX_HTML_CACHE_CAPACITY = 500;
+
+    /**
      * Lazily binds anime marker cache invalidation and live DOM badge patching
      * to prevent TDZ circular evaluation issues.
      */
@@ -431,6 +442,48 @@ class CardRenderer {
                 </svg>
             </div>
         `;
+    }
+
+    /**
+     * Patch a rendered card element's UserData overlays (played badge,
+     * favorite badge, and resume progress bar) in place without rebuilding
+     * the card or triggering image reloads.
+     *
+     * @param {HTMLElement} cardEl - The `.media-card` DOM node
+     * @param {Object} item - Item object with updated UserData
+     */
+    static patchCardUserData(cardEl, item) {
+        if (!cardEl || !item) return;
+
+        // List/meta cards keep badges inside .card-title-row; standard cards
+        // keep overlay badges directly inside .card-image.
+        const host = cardEl.querySelector('.card-title-row') || cardEl.querySelector('.card-image');
+        if (!host) return;
+
+        // Sync played checkmark badge against current UserData.Played state
+        const existingPlayed = host.querySelector('.played-badge');
+        const nextPlayedHtml = CardRenderer.getPlayedBadgeHtml(item);
+        if (nextPlayedHtml && !existingPlayed) {
+            host.insertAdjacentHTML('beforeend', nextPlayedHtml);
+        } else if (!nextPlayedHtml && existingPlayed) {
+            existingPlayed.remove();
+        }
+
+        // Sync favorite heart badge against current UserData.IsFavorite state
+        const existingFav = host.querySelector('.favorite-badge');
+        const nextFavHtml = CardRenderer.getFavoriteBadgeHtml(item);
+        if (nextFavHtml && !existingFav) {
+            host.insertAdjacentHTML('beforeend', nextFavHtml);
+        } else if (!nextFavHtml && existingFav) {
+            existingFav.remove();
+        }
+
+        // Clear progress bar once an item is marked played or its ticks reset
+        const userData = item.UserData || {};
+        if (userData.Played || !userData.PlaybackPositionTicks) {
+            const progressEl = cardEl.querySelector('.card-progress, .progress-bar-container');
+            if (progressEl) progressEl.remove();
+        }
     }
 
     /**
@@ -2096,7 +2149,11 @@ class CardRenderer {
             </button>
         `;
 
-        // Cache the output for reuse during this render context
+        // Cache the output for reuse during this render context (bounded FIFO,
+        // mirroring _itemCache eviction above)
+        if (!hasSeerrDownloads && CardRenderer._htmlCache.size >= CardRenderer._MAX_HTML_CACHE_CAPACITY) {
+            CardRenderer._htmlCache.delete(CardRenderer._htmlCache.keys().next().value);
+        }
         if (!hasSeerrDownloads) CardRenderer._htmlCache.set(itemCacheKey, html);
         return html;
     }

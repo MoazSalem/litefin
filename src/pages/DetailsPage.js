@@ -13,6 +13,7 @@ import '../styles/season.css';
 
 import Page from './Page.js';
 import { api } from '../api/index.js';
+import { getPreferredMediaSource } from '../api/DeviceProfile.js';
 import { router } from '../core/Router.js';
 import { eventBus } from '../core/EventBus.js';
 import { state } from '../core/StateManager.js';
@@ -486,14 +487,17 @@ class DetailsPage extends Page {
                     this._item.UserData.LastPlayedDate = match.LastPlayedDate;
                 }
 
-                // Update stop snapshot so local memory aligns with committed server state
+                // Update stop snapshot so local memory aligns with committed server state.
+                // Only mark as near-complete (position cleared) when Played is true and no
+                // active resume position remains; previously-watched items being rewatched
+                // carry Played: true alongside a non-zero PlaybackPositionTicks.
                 const stopSnapshot = {
                     itemId: this._item.Id,
                     seriesId: this._item.SeriesId || null,
                     seasonId: this._item.SeasonId || null,
                     positionTicks: match.PlaybackPositionTicks || 0,
                     durationTicks: this._item.RunTimeTicks || 0,
-                    isNearComplete: Boolean(match.Played),
+                    isNearComplete: Boolean(match.Played) && !(match.PlaybackPositionTicks > 0),
                     timestamp: Date.now()
                 };
                 state.set(`playback:lastStopped:${this._item.Id}`, stopSnapshot);
@@ -1153,6 +1157,18 @@ class DetailsPage extends Page {
                 state.set(`details:series:${item.Id}`, item);
             }
 
+            // Restore persisted version selection before the hero renders, so its
+            // technical details describe the version Play will use
+            const savedSourceId = storage.getItem(`mediaSource:${this._itemId}`);
+            if (savedSourceId && item.MediaSources?.some((m) => m.Id === savedSourceId)) {
+                this._selectedMediaSourceId = savedSourceId;
+            } else {
+                // Without a saved choice, start on a version this device can decode
+                // (e.g. the 1080p version when a 4K one is listed first on a 1080p panel)
+                const preferred = getPreferredMediaSource(item.MediaSources);
+                this._selectedMediaSourceId = preferred && preferred !== item.MediaSources?.[0] ? preferred.Id : null;
+            }
+
             // Render all text content immediately — only needs this._item
             this._renderHeroText();
             this._setupFavoriteButton();
@@ -1165,14 +1181,6 @@ class DetailsPage extends Page {
                 this._loadAdjacentEpisodes();
             } else {
                 this._updateAdjacentEpisodeButtons();
-            }
-
-            // Restore persisted version selection
-            const savedSourceId = storage.getItem(`mediaSource:${this._itemId}`);
-            if (savedSourceId && item.MediaSources?.some((m) => m.Id === savedSourceId)) {
-                this._selectedMediaSourceId = savedSourceId;
-            } else {
-                this._selectedMediaSourceId = null;
             }
 
             // =========================================================================
@@ -4060,21 +4068,19 @@ class DetailsPage extends Page {
             // on the /Shows/NextUp endpoint, so we fall back to querying the first
             // unplayed episode of the series via /Items, which matches NextUp logic.
             if (api.isEmby()) {
-                // Fetch the oldest unplayed episode of this series, or allow watched episodes when rewatching is enabled.
+                // Fetch the oldest unplayed episode of this series.
                 const embyParams = {
                     ParentId: seriesId,
                     Recursive: true,
                     IncludeItemTypes: 'Episode',
                     Limit: 1,
                     SortBy: 'ParentIndexNumber,IndexNumber',
+                    Filters: 'IsUnplayed',
                     // Request all necessary fields for rendering the next up card.
                     // Include SeriesPrimaryImageTag for reliable fallback to the series poster if thumbnails are missing.
                     // CriticRating is appended when card rating badges are enabled.
                     Fields: `Overview,RunTimeTicks,CommunityRating,PremiereDate,IndexNumber,ParentIndexNumber,SeriesPrimaryImageTag,SeriesThumbImageTag,ParentThumbImageTag,BackdropImageTags,ParentBackdropImageTags${storage.getItem('pref:cardRatingsEnabled') === 'true' ? ',CriticRating' : ''}`
                 };
-                if (!PlayerSettings.get('enableRewatchingInNextUp')) {
-                    embyParams.Filters = 'IsUnplayed';
-                }
                 response = await api.getItems(embyParams);
             } else {
                 // For Jellyfin, use the standard NextUp endpoint which filters by SeriesId correctly.
@@ -5578,6 +5584,8 @@ class DetailsPage extends Page {
 
                 // Ensure each part has clean display indexing if missing from server payload
                 allParts.forEach((part, index) => {
+                    // Match the episode rows: server progress can lag immediately after playback stops.
+                    this._reconcileItemWithLastStopped(part);
                     if (!part.PartIndex) {
                         part.PartIndex = index + 1;
                     }
@@ -5625,14 +5633,35 @@ class DetailsPage extends Page {
                 const targetItemId = card.dataset.itemId || card.dataset.id;
                 if (targetItemId) {
                     log.info('Additional part card selected, launching playback from part ID:', targetItemId);
-                    const partToPlay = parts.find((p) => p.Id === targetItemId) || this._item;
-                    this._play({ targetItem: partToPlay });
+                    const partToPlay = parts.find((p) => String(p.Id) === String(targetItemId));
+                    if (!partToPlay) return;
+                    this._reconcileItemWithLastStopped(partToPlay);
+                    const ticks = Number(partToPlay.UserData?.PlaybackPositionTicks);
+                    this._play({ targetItem: partToPlay, resume: Number.isFinite(ticks) && ticks > 0 });
                 }
             }
         });
     }
 
     async _loadItemCollections() {
+        // =========================================================================
+        // Visibility & Network Request Short-Circuit
+        // =========================================================================
+        // Check if the user enabled "Hide Collections" in Settings -> Details Page.
+        // Returning early here keeps #item-collections-section hidden and skips
+        // the getItemCollections API call entirely (and any session cache lookup).
+        const hideCollections = storage.getItem('pref:hideCollectionsSection') === 'true';
+
+        if (hideCollections) {
+            // Ensure the collections row stays hidden so focus navigation skips it
+            // and no empty section gap appears between overview/cast and More Like This.
+            const section = this.$('#item-collections-section');
+            if (section) {
+                section.classList.add('hidden');
+            }
+            return;
+        }
+
         try {
             const cacheKey = `details:collections:${this._itemId}`;
             let collections = state.get(cacheKey);
@@ -5866,19 +5895,17 @@ class DetailsPage extends Page {
                         let nextUp;
                         if (api.isEmby()) {
                             // On Emby, /Shows/NextUp does not filter by SeriesId.
-                            // Fetch the oldest unplayed episode via /Items, or omit the unplayed filter when rewatching is enabled.
+                            // Fetch the oldest unplayed episode via /Items.
                             const embyParams = {
                                 ParentId: this._item.Id,
                                 Recursive: true,
                                 IncludeItemTypes: 'Episode',
                                 Limit: 1,
                                 SortBy: 'ParentIndexNumber,IndexNumber',
+                                Filters: 'IsUnplayed',
                                 // Include SeriesPrimaryImageTag for complete artwork fallback chains
                                 Fields: 'SeriesPrimaryImageTag,SeriesThumbImageTag,ParentThumbImageTag,BackdropImageTags,ParentBackdropImageTags'
                             };
-                            if (!PlayerSettings.get('enableRewatchingInNextUp')) {
-                                embyParams.Filters = 'IsUnplayed';
-                            }
                             nextUp = await api.getItems(embyParams);
                         } else {
                             // On Jellyfin, query next up directly using SeriesId parameter.
@@ -5964,13 +5991,16 @@ class DetailsPage extends Page {
             startPositionTicks = itemToPlay.UserData?.PlaybackPositionTicks || 0;
         }
 
+        // The primary movie's media source and track indices are not valid for another file.
+        // Let PlayerPage resolve that part's own defaults and saved track preferences.
+        const isOtherPart = targetItem && String(targetItem.Id) !== String(this._item.Id);
         eventBus.emit('player:play', {
             item: itemToPlay,
             resume: ghostMode ? false : resume,
             startPositionTicks,
-            mediaSourceId: this._selectedMediaSourceId,
-            audioStreamIndex: this._selectedAudioIndex,
-            subtitleStreamIndex: this._selectedSubtitleIndex,
+            mediaSourceId: isOtherPart ? null : this._selectedMediaSourceId,
+            audioStreamIndex: isOtherPart ? null : this._selectedAudioIndex,
+            subtitleStreamIndex: isOtherPart ? null : this._selectedSubtitleIndex,
             backdropUrl,
             ghostMode,
             isShufflePlay
@@ -6872,6 +6902,15 @@ class DetailsPage extends Page {
                 // Also clear the rendered-row cache used by the homepage
                 state.delete('home:pageCache');
 
+                // Notify kept-alive pages (Home, Library) so they refresh rows
+                // containing this item when the user navigates back.
+                eventBus.emit('item:metadataChanged', {
+                    itemId,
+                    scope: 'item',
+                    seriesId: this._item?.SeriesId || null,
+                    seasonId: this._item?.SeasonId || null
+                });
+
                 // ── Re-fetch current page's episode data ─────────────────────
                 // The server may still be processing the scan, but clearing
                 // the cache and re-fetching gives the best chance of showing
@@ -7700,6 +7739,8 @@ class DetailsPage extends Page {
 
             this._item.UserData = this._item.UserData || {};
             this._item.UserData.Played = !isPlayed;
+            // Toggling played state resets resume position on the server
+            this._item.UserData.PlaybackPositionTicks = 0;
 
             this._updateCachedPlayedStatus();
         } catch (error) {
@@ -7733,7 +7774,17 @@ class DetailsPage extends Page {
         // item UserData isn't enough. Force a full refetch on next HomePage visit.
         state.delete('home:pageCache');
 
-        // 4. Re-render the More from Season row if on an Episode page
+        // 4. Broadcast the change so kept-alive Home/Library instances can patch
+        // cards in place and selectively refresh server-filtered rows on resume.
+        eventBus.emit('item:userDataChanged', {
+            itemId,
+            userData: { ...userData },
+            seriesId: this._item?.SeriesId || null,
+            seasonId: this._item?.SeasonId || null,
+            type: this._item?.Type || null
+        });
+
+        // 5. Re-render the More from Season row if on an Episode page
         if (this._item?.Type === 'Episode' && this._item.SeriesId && this._item.SeasonId) {
             this._refreshMoreFromSeason();
         }
