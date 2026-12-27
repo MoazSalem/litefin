@@ -10,6 +10,8 @@ const rootDir = path.resolve(__dirname, '..');
 const homePageSrc = fs.readFileSync(path.join(rootDir, 'src/pages/HomePage.js'), 'utf8');
 const authManagerSrc = fs.readFileSync(path.join(rootDir, 'src/api/AuthManager.js'), 'utf8');
 const sidebarSrc = fs.readFileSync(path.join(rootDir, 'src/components/Sidebar.js'), 'utf8');
+const appSrc = fs.readFileSync(path.join(rootDir, 'src/core/App.js'), 'utf8');
+const pluginManagerSrc = fs.readFileSync(path.join(rootDir, 'src/plugins/PluginManager.js'), 'utf8');
 
 test('AuthManager: checkServerStatus uses silent and suppressOfflineEvent options', () => {
     assert.match(
@@ -38,4 +40,15 @@ test('HomePage: handles HTTP 503 by starting 5s server readiness polling and rel
 
 test('Sidebar: reloads libraries when server:ready is emitted', () => {
     assert.match(sidebarSrc, /eventBus\.on\('server:ready',\s*\(\)\s*=>\s*this\._loadLibraries\(\)\)/);
+});
+
+test('PluginManager & App: restarts all plugins after server:ready', () => {
+    assert.match(
+        pluginManagerSrc,
+        /async\s+restart\(\)\s*\{[\s\S]*?this\.destroy\(\);[\s\S]*?this\._currentPage\s*=\s*currentPage;[\s\S]*?await\s+this\.init\(deps\);/
+    );
+    assert.match(
+        appSrc,
+        /eventBus\.on\('server:ready',\s*\(\)\s*=>\s*\{[\s\S]*?pluginManager[\s\S]*?\.restart\(\)/
+    );
 });

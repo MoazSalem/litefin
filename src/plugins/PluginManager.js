@@ -133,6 +133,10 @@ class PluginManager {
         // Whether the manager has been initialized
         this._initialized = false;
 
+        // Tracks any active init() / restart() promise to prevent overlapping runs
+        this._initPromise = null;
+        this._restartPromise = null;
+
         // The page currently mounted ({ pageId, pageEl }), so plugins that finish loading
         // after it mounted still get its onPageLoad (see _replayCurrentPage)
         this._currentPage = null;
@@ -162,22 +166,82 @@ class PluginManager {
             log.warn('PluginManager.init() called more than once — ignoring');
             return;
         }
+        if (this._initPromise) {
+            return this._initPromise;
+        }
 
         this._deps = deps;
 
-        // Give the server plugin client access to the API
-        serverPluginClient.init(deps.api);
+        this._initPromise = (async () => {
+            try {
+                // Give the server plugin client access to the API
+                serverPluginClient.init(deps.api);
 
-        log.info(`Loading ${BUNDLED_PLUGINS.length} bundled plugin(s)...`);
+                log.info(`Loading ${BUNDLED_PLUGINS.length} bundled plugin(s)...`);
 
-        // Load all bundled plugins concurrently
-        await Promise.all(BUNDLED_PLUGINS.map((entry) => this._loadPlugin(entry)));
+                // Load all bundled plugins concurrently
+                await Promise.all(BUNDLED_PLUGINS.map((entry) => this._loadPlugin(entry)));
 
-        this._initialized = true;
-        log.info(`Plugin system ready. ${this._plugins.size} plugin(s) active.`);
-        this._resolveReady();
+                this._initialized = true;
+                log.info(`Plugin system ready. ${this._plugins.size} plugin(s) active.`);
+                this._resolveReady();
 
-        this._replayCurrentPage();
+                this._replayCurrentPage();
+            } finally {
+                this._initPromise = null;
+            }
+        })();
+
+        return this._initPromise;
+    }
+
+    /**
+     * Tear down and re-initialize all bundled plugins with fresh server probes.
+     * Useful when the server finishes starting up (HTTP 503 -> 200 OK) after
+     * initial app boot so plugins that failed or deferred probes recover cleanly.
+     *
+     * @returns {Promise<void>}
+     */
+    async restart() {
+        // Coalesce concurrent restart triggers onto a single cycle
+        if (this._restartPromise) {
+            return this._restartPromise;
+        }
+
+        // Wait for any in-flight initial boot before tearing plugins down
+        if (this._initPromise) {
+            try {
+                await this._initPromise;
+            } catch (_) {
+                // Continue with restart even if the prior init failed
+            }
+        }
+
+        // If plugins were never initialized (e.g. still on login/profiles), skip
+        if (!this._initialized || !this._deps || !this._deps.api) {
+            log.debug('PluginManager.restart() skipped — not yet initialized');
+            return;
+        }
+
+        const deps = this._deps;
+        const currentPage = this._currentPage;
+
+        log.info('Restarting all plugins after server became ready...');
+        this._restartPromise = (async () => {
+            try {
+                // Destroy active plugins and reset cached server plugin probes
+                this.destroy();
+
+                // Restore the mounted page reference so init() replays onPageLoad
+                this._currentPage = currentPage;
+
+                await this.init(deps);
+            } finally {
+                this._restartPromise = null;
+            }
+        })();
+
+        return this._restartPromise;
     }
 
     /**

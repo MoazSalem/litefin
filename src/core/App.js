@@ -1835,6 +1835,16 @@ class App {
      * @private
      */
     _setupEventHandlers() {
+        // Restart bundled plugins and clear cached server plugin probes once a
+        // previously booting server (HTTP 503) finishes starting up.
+        eventBus.on('server:ready', () => {
+            if (!state.get('user:authenticated')) return;
+            log.info('Server reported ready — restarting plugins');
+            pluginManager
+                .restart()
+                .catch((err) => log.error('pluginManager.restart() failed after server:ready:', err));
+        });
+
         // Listen for OSD track menu bg opacity changes
         eventBus.on('pref:osdTrackMenuBgOpacity', (value) => {
             document.documentElement.style.setProperty('--osd-track-menu-bg-opacity', (value / 100).toFixed(2));

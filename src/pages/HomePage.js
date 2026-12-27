@@ -2465,9 +2465,10 @@ class HomePage extends Page {
             if (error && error.status === 503) {
                 log.warn('Server is still loading (HTTP 503). Starting 5s readiness probe...');
                 this._waitingForServerReady = true;
-                this.showError(
-                    `${error.message || 'Jellyfin Server is loading.'} (Waiting for server...)`
-                );
+                const loadingMessage = error.message
+                    ? `Jellyfin Server is loading. Waiting for server... ${error.message}`
+                    : 'Jellyfin Server is loading. Waiting for server...';
+                this.showError(loadingMessage);
                 this._hideSplash();
                 this._startServerReadyPolling();
                 return;
