@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "YouTube uygulamasını açar",
     "WebosBufferGate": "Tampon Kapısı",
     "WebosBufferGateDesc": "Mikro takılma kurtarma için saniye cinsinden eşik.",
+    "WebosNativeSubtitles": "Yerel Gömülü Altyazılar (Deneysel)",
+    "WebosNativeSubtitlesDescription": "Doğrudan Oynatma sırasında sunucu ayıklaması olmadan gömülü metin altyazılarını webOS üzerinde yerel olarak işleyin. Stil seçenekleri TV tarafından sınırlanır.",
     "WebosStallRecovery": "Duraklama Kurtarma Zaman Aşımı",
     "WebosStallRecoveryDesc": "Bir kurtarma hamlesi uygulanmadan önceki milisaniye cinsinden zaman aşımı.",
     "WebOSValue": "webOS {0}",

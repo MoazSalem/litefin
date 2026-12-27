@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "Відкриває додаток YouTube",
     "WebosBufferGate": "Поріг буфера",
     "WebosBufferGateDesc": "Поріг у секундах для відновлення після мікро-зависань.",
+    "WebosNativeSubtitles": "Нативні вбудовані субтитри (експериментально)",
+    "WebosNativeSubtitlesDescription": "Відображати вбудовані текстові субтитри засобами webOS під час прямого відтворення без видобування сервером. Параметри стилю обмежені телевізором.",
     "WebosStallRecovery": "Таймаут відновлення",
     "WebosStallRecoveryDesc": "Таймаут у мілісекундах перед застосуванням спроби відновлення.",
     "WebOSValue": "webOS {0}",

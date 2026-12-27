@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "YouTube অ্যাপ খোলে",
     "WebosBufferGate": "বাফার গেট",
     "WebosBufferGateDesc": "মাইক্রো-স্টল রিকভারির জন্য সেকেন্ডে থ্রেশহোল্ড।",
+    "WebosNativeSubtitles": "নেটিভ এমবেডেড সাবটাইটেল (পরীক্ষামূলক)",
+    "WebosNativeSubtitlesDescription": "সার্ভার থেকে এক্সট্র্যাক্ট না করেই ডাইরেক্ট প্লে চলাকালীন webOS-এ নেটিভভাবে এমবেডেড টেক্সট সাবটাইটেল রেন্ডার করুন। টিভি দ্বারা স্টাইলিং বিকল্পগুলি সীমিত।",
     "WebosStallRecovery": "স্টল রিকভারি টাইমআউট",
     "WebosStallRecoveryDesc": "রিকভারি কিক প্রয়োগের আগে মিলিসেকেন্ডে টাইমআউট।",
     "WebOSValue": "webOS {0}",

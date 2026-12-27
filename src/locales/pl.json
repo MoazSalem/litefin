@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "Otwiera aplikację YouTube",
     "WebosBufferGate": "Brama bufora",
     "WebosBufferGateDesc": "Próg w sekundach dla odzyskiwania po mikro-zacięciach.",
+    "WebosNativeSubtitles": "Natywne wbudowane napisy (Eksperymentalne)",
+    "WebosNativeSubtitlesDescription": "Renderuj wbudowane napisy tekstowe natywnie na webOS podczas odtwarzania bezpośredniego bez wyodrębniania na serwerze. Opcje stylu są ograniczone przez telewizor.",
     "WebosStallRecovery": "Limit czasu odzyskiwania po zacięciu",
     "WebosStallRecoveryDesc": "Limit czasu w milisekundach przed zastosowaniem próby odzyskania sprawności.",
     "WebOSValue": "webOS {0}",

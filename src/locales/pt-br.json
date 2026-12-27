@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "Abre o aplicativo do YouTube",
     "WebosBufferGate": "Porta de buffer",
     "WebosBufferGateDesc": "Limite em segundos para recuperação de micro-travamentos.",
+    "WebosNativeSubtitles": "Legendas incorporadas nativas (Experimental)",
+    "WebosNativeSubtitlesDescription": "Renderizar legendas de texto incorporadas nativamente no webOS durante a Reprodução Direta sem extração pelo servidor. As opções de estilo são limitadas pela TV.",
     "WebosStallRecovery": "Tempo limite de recuperação",
     "WebosStallRecoveryDesc": "Tempo limite em milissegundos antes que um chute de recuperação seja aplicado.",
     "WebOSValue": "webOS {0}",

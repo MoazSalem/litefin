@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "Öppnar YouTube-appen",
     "WebosBufferGate": "Buffertgrind",
     "WebosBufferGateDesc": "Tröskel i sekunder för mikrostopp-återhämtning.",
+    "WebosNativeSubtitles": "Inbyggda systemundertexter (Experimentell)",
+    "WebosNativeSubtitlesDescription": "Rendera inbäddade textundertexter direkt i webOS vid direktuppspelning utan serverextrahering. Stilalternativen begränsas av tv:n.",
     "WebosStallRecovery": "Stopp-återhämtningstimer",
     "WebosStallRecoveryDesc": "Timeout i millisekunder innan en återhämtningsspark tillämpas.",
     "WebOSValue": "webOS {0}",

@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "Deschide aplicația YouTube",
     "WebosBufferGate": "Prag de tampon",
     "WebosBufferGateDesc": "Pragul în secunde pentru recuperarea din micro-întreruperi.",
+    "WebosNativeSubtitles": "Subtitrări încorporate native (Experimental)",
+    "WebosNativeSubtitlesDescription": "Redă nativ subtitrările text încorporate pe webOS în timpul redării directe fără extragere pe server. Opțiunile de stilizare sunt limitate de televizor.",
     "WebosStallRecovery": "Timp expirare recuperare blocaj",
     "WebosStallRecoveryDesc": "Timpul de așteptare în milisecunde înainte de aplicarea unei reporniri a redării.",
     "WebOSValue": "webOS {0}",

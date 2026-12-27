@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "Otvara YouTube aplikaciju",
     "WebosBufferGate": "Баферска капија",
     "WebosBufferGateDesc": "Праг у секундама за опоравак од микро-стала.",
+    "WebosNativeSubtitles": "Изворни уграђени титлови (експериментално)",
+    "WebosNativeSubtitlesDescription": "Изворно приказуј уграђене текстуалне титлове на webOS-у током директне репродукције без издвајања на серверу. Опције стилизовања су ограничене телевизором.",
     "WebosStallRecovery": "Тајмер опоравка од стала",
     "WebosStallRecoveryDesc": "Тајм-аут у милисекундама пре примене удара за опоравак.",
     "WebOSValue": "webOS {0}",

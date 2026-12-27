@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "Opent de YouTube-app",
     "WebosBufferGate": "Bufferpoort",
     "WebosBufferGateDesc": "Drempelwaarde in seconden voor micro-stall herstel.",
+    "WebosNativeSubtitles": "Systeemeigen ingesloten ondertitels (Experimenteel)",
+    "WebosNativeSubtitlesDescription": "Render ingesloten tekstondertitels systeemeigen op webOS tijdens Direct Play zonder extractie door de server. Stijlopties worden beperkt door de tv.",
     "WebosStallRecovery": "Herstel-timeout bij vastlopen",
     "WebosStallRecoveryDesc": "Timeout in milliseconden voordat een herstelpoging wordt toegepast.",
     "WebOSValue": "webOS {0}",

@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "يفتح تطبيق YouTube",
     "WebosBufferGate": "بوابة التخزين",
     "WebosBufferGateDesc": "العتبة بالثواني لاستعادة التوقفات الصغيرة.",
+    "WebosNativeSubtitles": "الترجمات المدمجة الأصلية (تجريبي)",
+    "WebosNativeSubtitlesDescription": "عرض الترجمات النصية المدمجة أصلياً على نظام webOS أثناء التشغيل المباشر دون استخراج من الخادم. خيارات التنسيق محدودة بواسطة التلفاز.",
     "WebosStallRecovery": "مهلة استعادة التوقف",
     "WebosStallRecoveryDesc": "المهلة بالملي ثانية قبل تطبيق ركلة الاستعادة.",
     "WebOSValue": "webOS {0}",

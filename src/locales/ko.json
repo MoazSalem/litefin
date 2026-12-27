@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "YouTube 앱 열기",
     "WebosBufferGate": "버퍼 게이트",
     "WebosBufferGateDesc": "마이크로 스톨 복구를 위한 임계값(초)입니다.",
+    "WebosNativeSubtitles": "네이티브 내장 자막 (실험적)",
+    "WebosNativeSubtitlesDescription": "직접 재생 중 서버 추출 없이 webOS에서 내장 텍스트 자막을 기본 렌더링합니다. 스타일 옵션은 TV에 의해 제한됩니다.",
     "WebosStallRecovery": "스톨 복구 시간 제한",
     "WebosStallRecoveryDesc": "복구 킥이 적용되기 전의 시간 제한(밀리초)입니다.",
     "WebOSValue": "webOS {0}",

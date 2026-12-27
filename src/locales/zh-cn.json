@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "打开 YouTube 应用",
     "WebosBufferGate": "缓冲门限",
     "WebosBufferGateDesc": "微停滞恢复的阈值（秒）。",
+    "WebosNativeSubtitles": "原生内嵌字幕 (实验性)",
+    "WebosNativeSubtitlesDescription": "在直接播放期间直接在 webOS 上原生渲染内嵌文本字幕，无需服务器提取。样式选项受限于电视设备。",
     "WebosStallRecovery": "停滞恢复超时",
     "WebosStallRecoveryDesc": "应用恢复 kick 之前的超时时间（毫秒）。",
     "WebOSValue": "webOS {0}",

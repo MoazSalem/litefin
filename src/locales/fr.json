@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "Ouvre l'application YouTube",
     "WebosBufferGate": "Porte de tampon",
     "WebosBufferGateDesc": "Seuil en secondes pour la récupération des micro-arrêts.",
+    "WebosNativeSubtitles": "Sous-titres intégrés natifs (Expérimental)",
+    "WebosNativeSubtitlesDescription": "Afficher les sous-titres texte intégrés nativement sur webOS pendant la lecture directe sans extraction par le serveur. Les options de style sont limitées par le téléviseur.",
     "WebosStallRecovery": "Délai de récupération de calage",
     "WebosStallRecoveryDesc": "Délai en millisecondes avant l'application d'une relance de récupération.",
     "WebOSValue": "webOS {0}",

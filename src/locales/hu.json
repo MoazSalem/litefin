@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "A YouTube alkalmazást nyitja meg",
     "WebosBufferGate": "Pufferküszöb",
     "WebosBufferGateDesc": "Küszöb másodpercben a rövid megakadások helyreállításához.",
+    "WebosNativeSubtitles": "Natív beágyazott feliratok (Kísérleti)",
+    "WebosNativeSubtitlesDescription": "A beágyazott szöveges feliratok natív megjelenítése webOS-en közvetlen lejátszás során, szerveroldali kinyerés nélkül. A stílusbeállításokat a TV korlátozza.",
     "WebosStallRecovery": "Megakadás helyreállításának ideje",
     "WebosStallRecoveryDesc": "Ennyi ezredmásodperc után próbálja újraéleszteni a lejátszást.",
     "WebOSValue": "webOS {0}",

@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "Öffnet die YouTube-App",
     "WebosBufferGate": "Puffer-Gate",
     "WebosBufferGateDesc": "Schwellenwert in Sekunden für die Wiederherstellung von Mikro-Stalls.",
+    "WebosNativeSubtitles": "Native eingebettete Untertitel (Experimentell)",
+    "WebosNativeSubtitlesDescription": "Eingebettete Textuntertitel bei der direkten Wiedergabe nativ auf webOS ohne Server-Extraktion darstellen. Stiloptionen sind durch den Fernseher begrenzt.",
     "WebosStallRecovery": "Stall-Wiederherstellungs-Timeout",
     "WebosStallRecoveryDesc": "Timeout in Millisekunden, bevor ein Wiederherstellungs-Kick angewendet wird.",
     "WebOSValue": "webOS {0}",

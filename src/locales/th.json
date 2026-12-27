@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "เปิดแอป YouTube",
     "WebosBufferGate": "เกณฑ์บัฟเฟอร์ (Buffer Gate)",
     "WebosBufferGateDesc": "เกณฑ์เวลาเป็นวินาทีสำหรับการกู้คืนจากอาการกระตุกเล็กน้อย (Micro-stall)",
+    "WebosNativeSubtitles": "คำบรรยายแบบฝังดั้งเดิม (ทดลอง)",
+    "WebosNativeSubtitlesDescription": "แสดงผลคำบรรยายข้อความแบบฝังบน webOS โดยตรงระหว่างการเล่นโดยตรง (Direct Play) โดยไม่ต้องดึงข้อมูลจากเซิร์ฟเวอร์ ตัวเลือกการจัดรูปแบบจะถูกจำกัดโดยทีวี",
     "WebosStallRecovery": "หมดเวลาการกู้คืนจากการค้าง (Stall Recovery)",
     "WebosStallRecoveryDesc": "ระยะเวลาหมดเวลาเป็นมิลลิวินาทีก่อนเริ่มการกู้คืนการเล่น",
     "WebOSValue": "webOS {0}",

@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "YouTubeアプリを開きます",
     "WebosBufferGate": "バッファゲート",
     "WebosBufferGateDesc": "マイクロストール回復のしきい値（秒）。",
+    "WebosNativeSubtitles": "ネイティブ埋め込み字幕 (試験的)",
+    "WebosNativeSubtitlesDescription": "ダイレクト再生中にサーバーからの抽出なしで webOS 上で埋め込みテキスト字幕をネイティブに描画します。スタイル設定はテレビ側の仕様に制限されます。",
     "WebosStallRecovery": "ストール回復タイムアウト",
     "WebosStallRecoveryDesc": "回復キックが適用されるまでのタイムアウト（ミリ秒）。",
     "WebOSValue": "webOS {0}",

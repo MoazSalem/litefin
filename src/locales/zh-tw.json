@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "開啟 YouTube 應用程式",
     "WebosBufferGate": "緩衝門檻",
     "WebosBufferGateDesc": "短暫卡頓後恢復播放的門檻（秒）。",
+    "WebosNativeSubtitles": "原生內嵌字幕 (實驗性)",
+    "WebosNativeSubtitlesDescription": "在直接播放期間於 webOS 上原生算繪內嵌文字字幕，無需伺服器擷取。樣式選項受限於電視裝置。",
     "WebosStallRecovery": "卡頓恢復逾時",
     "WebosStallRecoveryDesc": "執行恢復動作前的逾時時間（毫秒）。",
     "WebOSValue": "webOS {0}",

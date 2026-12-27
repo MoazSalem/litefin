@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "YouTube ऐप खोलता है",
     "WebosBufferGate": "बफर गेट",
     "WebosBufferGateDesc": "माइक्रो-स्टॉल रिकवरी के लिए सेकंड में थ्रेशोल्ड।",
+    "WebosNativeSubtitles": "मूल एम्बेडेड उपशीर्षक (प्रयोगात्मक)",
+    "WebosNativeSubtitlesDescription": "सर्वर एक्सट्रैक्शन के बिना डायरेक्ट प्ले के दौरान webOS पर एम्बेडेड टेक्स्ट उपशीर्षक मूल रूप से रेंडर करें। स्टाइलिंग विकल्प टीवी द्वारा सीमित हैं।",
     "WebosStallRecovery": "स्टॉल रिकवरी टाइमआउट",
     "WebosStallRecoveryDesc": "रिकवरी किक लागू होने से पहले मिलीसेकंड में टाइमआउट।",
     "WebOSValue": "webOS {0}",

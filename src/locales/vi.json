@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "Mở ứng dụng YouTube",
     "WebosBufferGate": "Cổng bộ đệm",
     "WebosBufferGateDesc": "Ngưỡng tính bằng giây để phục hồi sau các sự cố dừng nhỏ.",
+    "WebosNativeSubtitles": "Phụ đề nhúng gốc (Thử nghiệm)",
+    "WebosNativeSubtitlesDescription": "Hiển thị trực tiếp phụ đề văn bản nhúng trên webOS khi Phát trực tiếp (Direct Play) mà không cần máy chủ trích xuất. Tùy chọn kiểu dáng bị giới hạn bởi TV.",
     "WebosStallRecovery": "Thời gian chờ phục hồi",
     "WebosStallRecoveryDesc": "Thời gian chờ tính bằng mili giây trước khi áp dụng lệnh phục hồi.",
     "WebOSValue": "webOS {0}",

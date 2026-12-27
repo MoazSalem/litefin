@@ -1878,6 +1878,8 @@
     "WatchTrailerYouTubeHint": "נפתח באפליקציית יוטיוב",
     "WebosBufferGate": "סף הטעינה מראש",
     "WebosBufferGateDesc": "הסף בשניות להתאוששות מעצירות קצרות.",
+    "WebosNativeSubtitles": "כתוביות מוטמעות מובנות (ניסיוני)",
+    "WebosNativeSubtitlesDescription": "הצג כתוביות טקסט מוטמעות באופן מובנה ב-webOS במהלך ניגון ישיר ללא חילוץ מהשרת. אפשרויות העיצוב מוגבלות על ידי הטלוויזיה.",
     "WebosStallRecovery": "זמן ההמתנה להתאוששות מתקיעה",
     "WebosStallRecoveryDesc": "כמה אלפיות שנייה לחכות לפני שמופעלת התאוששות.",
     "WebOSValue": "webOS {0}",
