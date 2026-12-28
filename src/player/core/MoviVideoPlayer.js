@@ -652,6 +652,7 @@ export class MoviVideoPlayer {
 
             playing: () => {
                 log.info('movi-player: playing');
+                this._syncOutputVolume();
                 // Playback has successfully engaged; disarm startup timeout
                 this._started = true;
                 this._isPaused = false;
@@ -1295,6 +1296,28 @@ export class MoviVideoPlayer {
     // Audio and Volume Controls
     // ========================================================================
 
+    _syncOutputVolume() {
+        const element = this._moviElement;
+        const player = element?.player;
+        if (!player || element.muted) return;
+
+        // The element can receive a volume before the audio backend is ready.
+        if (player.getVolume?.() !== element.volume) {
+            player.setVolume?.(element.volume);
+        }
+
+        // Movi 0.4.1 writes gain.value directly. Scheduled Web Audio ramps can
+        // override that write. Use Movi's own ramp and loudness curve only
+        // when the live gain is stale, leaving native streams and fades alone.
+        const renderer = player.audioRenderer;
+        if (!renderer?.gainNode || player.usesNativeAudio?.() || renderer._muted ||
+            renderer._stableAudio || renderer._fadingOut || !renderer.rampGain || !renderer.perceptualGain) return;
+        const target = renderer.perceptualGain(element.volume);
+        if (Math.abs(renderer.gainNode.gain.value - target) > 1e-6) {
+            renderer.rampGain(target);
+        }
+    }
+
     /**
      * Set playback volume (0 to 100 scale).
      *
@@ -1304,6 +1327,7 @@ export class MoviVideoPlayer {
         if (!this._moviElement) return;
         const clamped = Math.max(0, Math.min(100, volume));
         this._moviElement.volume = clamped / 100;
+        this._syncOutputVolume();
         MediaHelper.saveVolume(clamped / 100);
     }
 
@@ -1333,7 +1357,7 @@ export class MoviVideoPlayer {
      */
     toggleMute() {
         if (!this._moviElement) return;
-        this._moviElement.muted = !this._moviElement.muted;
+        this.setMuted(!this._moviElement.muted);
     }
 
     /**
@@ -1344,6 +1368,7 @@ export class MoviVideoPlayer {
     setMuted(muted) {
         if (!this._moviElement) return;
         this._moviElement.muted = Boolean(muted);
+        if (!muted) this._syncOutputVolume();
     }
 
     /**
