@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop",
-  "description": "Desktop-only capabilities for window state persistence",
+  "description": "Desktop capabilities for window state persistence and opening web links",
   "platforms": [
     "linux",
     "macOS",
@@ -11,6 +11,13 @@
     "main*"
   ],
   "permissions": [
-    "window-state:default"
+    "window-state:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "http://*" },
+        { "url": "https://*" }
+      ]
+    }
   ]
 }

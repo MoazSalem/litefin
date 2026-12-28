@@ -9,6 +9,7 @@
 
 import { api } from '../../../api/index.js';
 import { seerr } from '../../../api/seerrClient.js';
+import { state } from '../../../core/StateManager.js';
 import { pluginManager } from '../../../plugins/PluginManager.js';
 import { focusManager } from '../../../ui/FocusManager.js';
 import { i18n } from '../../../utils/i18n.js';
@@ -136,8 +137,14 @@ export class PluginsTab {
             addManagedListener(btnOpenDashboard, 'click', (e) => {
                 e.preventDefault();
                 const rawUrl = api.serverUrl || (typeof window !== 'undefined' ? window.location.origin : '');
-                const serverUrl = rawUrl.replace(/\/+$/, '');
-                const dashboardUrl = `${serverUrl}/web/index.html#!/dashboard.html`;
+                const serverUrl = rawUrl
+                    .replace(/^(https?)\\?:(?=\/\/)/i, (_, scheme) => `${scheme.toLowerCase()}:`)
+                    .replace(/\/+$/, '');
+                const version = state.get('server:info')?.Version || '';
+                // Jellyfin 10.9 switched to the #/dashboard route.
+                const legacyDashboard = api.isEmby() || /^10\.[0-8](?:\.|$)/.test(version);
+                const dashboardRoute = legacyDashboard ? '#!/dashboard.html' : '#/dashboard';
+                const dashboardUrl = `${serverUrl}/web/index.html${dashboardRoute}`;
                 openExternalUrl(dashboardUrl);
             });
         }
