@@ -618,6 +618,7 @@ export class WebOSPlayer {
      * @private
      */
     _endSession() {
+        this._currentPlayOptions?.timing?.cancelFrame();
         this._loadPending = false;
         this._seekWatch = null;
         // A Dolby Vision flush ends with its session (its resume timer is cleared below)
@@ -847,7 +848,7 @@ export class WebOSPlayer {
      * @returns {Promise<void>}
      */
     async play(options) {
-        log.info('WebOSPlayer: Starting playback', options.url);
+        log.info('WebOSPlayer: Starting playback');
 
         log.debug('WebOSPlayer: audio stream', options.audioStreamIndex, '/ list index', options.audioTrackListIndex);
 
@@ -1367,6 +1368,7 @@ export class WebOSPlayer {
         const source = document.createElement('source');
         source.src  = url;
         source.type = 'application/vnd.apple.mpegURL';
+        options.timing?.source(video);
         video.appendChild(source);
 
         video.load();
@@ -1504,6 +1506,7 @@ export class WebOSPlayer {
 
         // The <source> element of the DoVi hint path (its load errors fire on it)
         let sourceElement = null;
+        options.timing?.source(video);
 
         if (isDoVi && isHevc) {
             // The 'dvh1' codec string tells WebOS to activate the DV hardware
@@ -1584,7 +1587,7 @@ export class WebOSPlayer {
      */
     _playWithHlsJs(video, options) {
         return new Promise((resolve, reject) => {
-            log.info('WebOSPlayer: Hls.js loading', options.url);
+            log.info('WebOSPlayer: Hls.js loading');
 
             // A native HLS attempt leaves its <source>. With it in place, the error
             // the element fires when Hls.js gives up and detaches passed the cleanup
@@ -1885,6 +1888,7 @@ export class WebOSPlayer {
             hls.on(Hls.Events.BUFFER_APPENDED, onMediaLoaded);
             armLoadWatchdog();
 
+            options.timing?.source(video);
             hls.loadSource(options.url);
             hls.attachMedia(video);
             this._hlsPlayer = hls;
@@ -4798,6 +4802,7 @@ export class WebOSPlayer {
 
     /** @private */
     _onLoadedMetadata() {
+        this._currentPlayOptions?.timing?.mark('metadata');
         log.debug('WebOSPlayer: Metadata loaded, duration:', this.getDuration());
         this._fitVideoBox();
         this._reapplyPlayRate();

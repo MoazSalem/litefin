@@ -109,7 +109,8 @@ function createPage({ repeatMode = 'RepeatNone', live = false, confirmExit = fal
         state: { get: () => null, delete() {}, getAll: () => ({}) },
         pluginManager: { notifyPlayerStop() {} },
         // Prewarm subsystem mock for playback info prefetching
-        prewarmManager: { clear() {}, getPrewarmedItem: () => null },
+        PlaybackTiming: class { mark() {} },
+        prewarmManager: { cancelNext() {}, clear() {}, getPrewarmedItem: () => null },
         eventBus: { emit() {} },
         platformInfo: { isWeb: false, isAndroid: false },
         router: {

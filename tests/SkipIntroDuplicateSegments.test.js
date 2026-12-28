@@ -16,7 +16,7 @@ const pluginSource = readFileSync(
 
 const TICKS_PER_SECOND = 10_000_000;
 
-function createPlugin(mediaSegmentsItems, chapters = []) {
+function createPlugin(mediaSegmentsItems, chapters = [], outroAction = 'AskToSkip') {
     const registeredWidgets = [];
 
     const context = vm.createContext({
@@ -27,6 +27,7 @@ function createPlugin(mediaSegmentsItems, chapters = []) {
         PlayerSettings: {
             get: (key) => {
                 if (key === 'skipSegmentSource') return 'server';
+                if (key === 'skipActionOutro') return outroAction;
                 return 'AskToSkip';
             }
         },
@@ -97,3 +98,17 @@ test('Preserves distinct non-overlapping Intro segments while keeping Recap + In
     assert.equal(introWidgets[0].shouldShow(50 * TICKS_PER_SECOND), true);
     assert.equal(introWidgets[1].shouldShow(50 * TICKS_PER_SECOND), false);
 });
+
+for (const action of ['AskToSkip', 'Skip', 'None']) {
+    test(`Prewarm uses the active episode's merged outro markers with action ${action}`, async () => {
+        const { plugin, api } = createPlugin([
+            { Type: 'Outro', StartTicks: 1350 * TICKS_PER_SECOND, EndTicks: 1440 * TICKS_PER_SECOND },
+            { Type: 'Outro', StartTicks: 1351 * TICKS_PER_SECOND, EndTicks: 1439 * TICKS_PER_SECOND }
+        ], [], action);
+        await plugin.onPlayerStart({ Id: 'ep-1', Type: 'Episode', Chapters: [] }, api);
+        const markers = plugin.getSkippableOutros('ep-1');
+        assert.equal(markers.length, action === 'None' ? 0 : 1);
+        if (markers.length) assert.equal(markers[0].start, 1350 * TICKS_PER_SECOND);
+        assert.equal(plugin.getSkippableOutros('ep-2').length, 0);
+    });
+}

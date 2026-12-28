@@ -105,7 +105,8 @@ function createPage({ handOver = {} } = {}) {
         SubtitleStyles: { getCurrentFontId: () => null },
         FontLoader: { loadFont: () => Promise.resolve() },
         // Prewarm cache manager mock providing query and invalidation hooks
-        prewarmManager: { getPrewarmedItem: () => null, clear() {} },
+        PlaybackTiming: class { mark() {} },
+        prewarmManager: { cancelNext() {}, getPrewarmedItem: () => null, clear() {} },
         PlayerSettings: { get: () => null, getAdjustedResumePositionTicks: (ticks) => ticks },
         storage: { getItem: () => null },
         imageService: { getParams: () => ({}) },

@@ -130,6 +130,15 @@ const skipIntroPlugin = {
      */
     _skippedSegments: new Set(),
 
+    // Read the same item-specific segments as the skip widgets without issuing
+    // another request or exposing the previous episode's markers during a switch.
+    getSkippableOutros(itemId) {
+        const action = PlayerSettings.get('skipActionOutro');
+        if (action !== 'Skip' && action !== 'AskToSkip') return [];
+        const source = PlayerSettings.get('skipSegmentSource') || 'both';
+        return this._cache.get(`${itemId}:${source}`)?.outro || [];
+    },
+
     /** Saved PluginAPI reference (set in init) @private */
     _api: null,
 

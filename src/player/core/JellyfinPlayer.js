@@ -2010,8 +2010,10 @@ export class JellyfinPlayer extends EventEmitter {
             }
 
             // Get playback info from server
+            options.timing?.mark('infoStart');
             const playbackInfo = await this._getPlaybackInfo(options, deviceProfile, this._manualBitrate);
             if (isSuperseded()) return abandon('PlaybackInfo');
+            options.timing?.mark('infoReady');
             log.debug('PlaybackInfo keys:', Object.keys(playbackInfo));
             if (playbackInfo.MediaSources && playbackInfo.MediaSources.length > 0) {
                 log.debug('MediaSource[0] keys:', Object.keys(playbackInfo.MediaSources[0]));
@@ -2453,6 +2455,7 @@ export class JellyfinPlayer extends EventEmitter {
 
             const backendOptions = {
                 ...streamInfo,
+                timing: options.timing,
                 headers: streamHeaders,
                 item: this._currentItem,
                 mediaSource,
@@ -2568,6 +2571,7 @@ export class JellyfinPlayer extends EventEmitter {
 
             // Instruct the resolved backend (TizenAVPlayer, WebOSPlayer, or HTML5) to initialize
             try {
+                options.timing?.mark(`backend:${this._backendType}:${playMethod}`);
                 await this._backend.play(backendOptions);
             } catch (backendErr) {
                 // ------------------------------------------------------------------
@@ -4944,6 +4948,7 @@ export class JellyfinPlayer extends EventEmitter {
                             '[Prewarm] Prewarmed progressive transcode starts at another position (e.g. "start from beginning"). Discarding in favor of a fresh request.'
                         );
                     } else {
+                        options.timing?.mark('infoCacheHit');
                         return prewarmedData;
                     }
                 }

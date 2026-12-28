@@ -1001,6 +1001,7 @@ export class HtmlVideoPlayer {
             video.autoplay = false;
 
             log.debug('HLS Loading source:', options.url);
+            options.timing?.source(video);
             hls.loadSource(options.url);
             hls.attachMedia(video);
 
@@ -1216,6 +1217,7 @@ export class HtmlVideoPlayer {
         } else {
             video.autoplay = options.autoPlay !== false;
         }
+        options.timing?.source(video);
         video.src = url;
 
         return new Promise((resolve, reject) => {
@@ -1610,6 +1612,7 @@ export class HtmlVideoPlayer {
         }
 
         this._currentSrc = null;
+        this._currentPlayOptions?.timing?.cancelFrame();
         this._currentPlayOptions = null;
         this._started = false;
         this._timeUpdated = false;
@@ -2909,6 +2912,7 @@ export class HtmlVideoPlayer {
 
     /** @private */
     _onLoadedMetadata() {
+        this._currentPlayOptions?.timing?.mark('metadata');
         log.debug('Metadata loaded');
         this._applyDisplayGeometry();
         this.onEvent({ type: 'loadedmetadata', data: { duration: this.getDuration() } });

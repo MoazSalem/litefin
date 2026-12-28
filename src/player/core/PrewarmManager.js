@@ -10,6 +10,7 @@
  */
 
 import { logger } from '../../utils/Logger.js';
+import { warmStaticStream } from './EpisodePrewarm.js';
 import { eventBus } from '../../core/EventBus.js';
 import { api } from '../../api/index.js';
 import { state } from '../../core/StateManager.js';
@@ -26,6 +27,61 @@ import { resolveBestAudioStream, doesAudioTrackRequireDirectStream, resolveSubti
 const log = logger.create('PrewarmManager');
 
 export class PrewarmManager {
+    isWarmingNext(id) {
+        // Leave time to renew PlaybackInfo if a long outro plays through.
+        return this._next?.id === id && Date.now() - this._timestamp < this._ttlMs - 30000;
+    }
+
+    // The ordinary PlaybackInfo cache still validates source, tracks, mode and
+    // bitrate at playback. Never make a real start wait on speculative work.
+    prewarmNext(item, backendType, tracks = {}) {
+        if (this.isWarmingNext(item.Id)) return;
+        const warmedSourceId = this._next?.id === item.Id ? this._next.warmedSourceId : null;
+        this.cancelNext();
+        const started = Date.now();
+        this.prewarm({ ...item, UserData: { ...item.UserData } }, {
+            ...tracks, backendType, startPositionTicks: 0, nextEpisode: true
+        });
+        if (this._cachedItemId !== item.Id || !this._playbackInfoPromise) return;
+        const job = { id: item.Id, ready: false, xhr: null, warmedSourceId };
+        this._next = job;
+        const params = this._prewarmParams;
+        this._playbackInfoPromise.then((info) => {
+            if (this._next !== job || !info?.MediaSources?.length) return;
+            job.ready = true;
+            log.info(`[Prewarm] next=${item.Id} PlaybackInfo=${Date.now() - started}ms`);
+            if (!params.allowMediaWarm || PlayerSettings.get('enablePrewarm') === false) return;
+            const mediaSource = params.mediaSourceId
+                ? info.MediaSources.find((source) => source.Id === params.mediaSourceId)
+                : info.MediaSources[0];
+            // A new play session for the same file doesn't need another 4 MiB read.
+            if (job.warmedSourceId && job.warmedSourceId === mediaSource?.Id) return;
+            const rangeStart = Date.now();
+            job.xhr = warmStaticStream({
+                serverUrl: api.serverUrl,
+                authToken: api.accessToken,
+                itemId: item.Id,
+                mediaSource,
+                playSessionId: info.PlaySessionId,
+                startPositionTicks: 0,
+                audioStreamIndex: params.audioStreamIndex,
+                backendType
+            }, (bytes) => {
+                job.xhr = null;
+                if (bytes > 0) job.warmedSourceId = mediaSource.Id;
+                log.info(`[Prewarm] next=${item.Id} range=${Date.now() - rangeStart}ms bytes=${bytes}`);
+            });
+        }).catch(() => log.debug('Next episode media prewarm unavailable'));
+    }
+
+    cancelNext(keepReady = false) {
+        const job = this._next;
+        if (!job) return;
+        this._next = null;
+        job.xhr?.abort();
+        if (!keepReady || !job.ready) this.clear();
+    }
+
     constructor() {
         // ID of the currently cached item
         this._cachedItemId = null;
@@ -142,7 +198,7 @@ export class PrewarmManager {
 
         const isSameAutoDvRemux = this._prewarmParams?.autoDolbyVisionRemux === autoDvRemuxEnabled;
 
-        if (isSameItem && isFresh && isSamePosition && isSameSource && isSameAudio && isSameSubtitle && isSameForceDirectPlay && isSameForceTranscode && isSameAutoDvRemux) {
+        if (!prewarmOptions.nextEpisode && isSameItem && isFresh && isSamePosition && isSameSource && isSameAudio && isSameSubtitle && isSameForceDirectPlay && isSameForceTranscode && isSameAutoDvRemux) {
             log.debug(`Item "${item.Name}" already pre-warmed with matching parameters, skipping duplicate.`);
             return;
         }
@@ -184,7 +240,7 @@ export class PrewarmManager {
         // 2. Pre-fetch PlaybackInfo from Jellyfin server using ApiClient
         try {
             // Determine video player backend configuration based on user setting or platform recommendation
-            const playerBackendSetting = PlayerSettings.get('playerBackend') || 'html5';
+            const playerBackendSetting = prewarmOptions.backendType || PlayerSettings.get('playerBackend') || 'html5';
             let backendType = 'html5';
             if (playerBackendSetting === 'exoplayer') {
                 backendType = 'exoplayer';
@@ -395,6 +451,9 @@ export class PrewarmManager {
 
             // consumePlaybackInfo() reuses the response only for the same bitrate limit
             this._prewarmParams.maxStreamingBitrate = requestBody.MaxStreamingBitrate;
+            this._prewarmParams.allowMediaWarm = requestBody.EnableDirectPlay && !needsRemux &&
+                !autoDvRemux && !(remuxMkvToMp4 && isMkvItem);
+            if (prewarmOptions.nextEpisode) requestBody.AutoOpenLiveStream = false;
 
             // Attach MediaSourceId if specifically resolved and not a dynamic Live TV channel
             const isLiveChannel = item.Type === 'TvChannel';
@@ -646,6 +705,9 @@ export class PrewarmManager {
      * Abort any ongoing network operations and clear memory references.
      */
     clear() {
+        const next = this._next;
+        this._next = null;
+        next?.xhr?.abort();
         // Abort in-flight network request if active
         if (this._abortController) {
             try {

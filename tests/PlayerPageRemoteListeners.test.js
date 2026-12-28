@@ -79,7 +79,8 @@ function createSession() {
         SubtitleStyles: { getCurrentFontId: () => null },
         FontLoader: { loadFont: async () => {} },
         // Prewarm cache manager mock providing query and invalidation hooks
-        prewarmManager: { getPrewarmedItem: () => null, clear() {} },
+        PlaybackTiming: class { mark() {} },
+        prewarmManager: { cancelNext() {}, getPrewarmedItem: () => null, clear() {} },
         PlayerSettings: { get: () => null },
         storage: { getItem: () => null },
         // Samsung: without a player, the volume keys change the TV volume

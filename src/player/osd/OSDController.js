@@ -5951,6 +5951,11 @@ export default class OSDController extends Component {
         }
     }
 
+    get upNextTriggerTicks() {
+        if (this._upNextHiddenByUser || !PlayerSettings.get('enableNextUpDialog')) return null;
+        return this._upNextShowAtTicks ?? null;
+    }
+
     /**
      * Hide the Up Next dialog and mark it as user-dismissed.
      * Called by UpNextDialog itself (Hide button / Back key) and by PlayerPage

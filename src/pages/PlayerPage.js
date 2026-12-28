@@ -53,6 +53,8 @@ import { globalClock } from '../ui/GlobalClock.js';
 import { osdIcons } from '../utils/Icons.js';
 import { sanitizeSubtitleText } from '../utils/Utils.js';
 import { prewarmManager } from '../player/core/PrewarmManager.js';
+import { PlaybackTiming } from '../player/core/PlaybackTiming.js';
+import { episodePrewarmAt } from '../player/core/EpisodePrewarm.js';
 import BackdropManager from '../utils/BackdropManager.js';
 import { imageService } from '../utils/ImageService.js';
 import { customHeaders } from '../utils/CustomHeaders.js';
@@ -330,6 +332,12 @@ class PlayerPage extends Page {
 
         const itemId = this.params.id;
         const resume = this.params.resume === 'true';
+        const request = state.get('player:timingRequest');
+        state.set('player:timingRequest', null);
+        this._timing = new PlaybackTiming(
+            itemId, resume ? 'resume' : 'open', request?.id === itemId ? request.requestedAt : undefined
+        );
+        this._timing.mark('page');
         const startPositionTicks = this.params.startPositionTicks ? parseInt(this.params.startPositionTicks, 10) : null;
 
         // Take the play request's hand-over state now, before anything waits:
@@ -403,6 +411,7 @@ class PlayerPage extends Page {
 
             // Load item details (and wait for font if needed)
             const [itemResult] = await Promise.all(fetchTasks);
+            this._timing.mark('itemReady');
 
             // Back during the loading spinner: the page is gone, don't start
             // the queue or the player for it
@@ -481,6 +490,7 @@ class PlayerPage extends Page {
 
             log.debug('Initializing PlayQueue with context:', { contextType, contextId, boxsetSortBy });
             await playQueue.init(this._item, contextType, contextId, boxsetSortBy);
+            this._timing.mark('queueInitReturned');
 
             // Back while the queue was loading (up to 2 s)
             if (this._isDestroyed || this._isExiting) {
@@ -1380,6 +1390,7 @@ class PlayerPage extends Page {
 
         this._player.on('playing', () => {
             if (this._isExiting || this._isDestroyed) return;
+            if (this._timing?.itemId === this._item?.Id) this._timing?.mark('playing');
             this._clearPlaybackStallWatchdog();
             this._showLoading(false);
             this._onPlaying();
@@ -1886,6 +1897,7 @@ class PlayerPage extends Page {
         // This handles PlaybackInfo fetching, media source selection, and stream URL building
         // play() resolves false when stop() (Back, next item) superseded the load
         let superseded = false;
+        const timing = this._timing?.itemId === item.Id ? this._timing : undefined;
         try {
             // Reset player error latch for the new playback attempt
             this._hasPlayerError = false;
@@ -1896,6 +1908,7 @@ class PlayerPage extends Page {
             // did not resolve (for example if the media sources array was empty or lost
             // during page transitions).
             const playOptions = {
+                timing,
                 item: item, // Pass full item which might have Chapters
                 itemId: item.Id,
                 userId: api.userId, // Required for playback info
@@ -1930,6 +1943,7 @@ class PlayerPage extends Page {
                 this._player.setMuted(true);
                 superseded =
                     (await this._player.play({
+                        timing,
                         item: item,
                         itemId: item.Id,
                         userId: api.userId,
@@ -2591,6 +2605,7 @@ class PlayerPage extends Page {
     }
 
     async _onEnded() {
+        const endedAt = Date.now();
         log.info('Ended event received');
 
         // If we're already exiting (e.g., user pressed back which called stop()),
@@ -2685,6 +2700,7 @@ class PlayerPage extends Page {
         }
         if (playQueue.hasNext() && isAutoPlayEnabled) {
             log.info('Item ended, auto-advancing to next item');
+            this._autoAdvanceAt = endedAt;
             this._playNextItem();
             eventBus.emit('player:ended', { item: this._item });
             return;
@@ -2702,6 +2718,9 @@ class PlayerPage extends Page {
      */
     async _playNextItem() {
         if (this._isSwitching || this._isExiting || this._isDestroyed) return;
+        const endedAt = this._autoAdvanceAt;
+        this._autoAdvanceAt = null;
+        const startedAt = endedAt || Date.now();
 
         // No next item in the queue — check whether we are in an auto-chain
         // trailer sequence. If the 'details:autoChainRemote' flag is set in
@@ -2756,6 +2775,8 @@ class PlayerPage extends Page {
                 return;
             }
             log.info('Advancing to next item:', nextItem.Name);
+            this._timing = new PlaybackTiming(nextItem.Id, endedAt ? 'auto' : 'next', startedAt);
+            this._timing.mark('advanced');
 
             // In-place switch
             this._item = nextItem;
@@ -3293,6 +3314,7 @@ class PlayerPage extends Page {
      * @private
      */
     _onPlayerWaiting() {
+        prewarmManager.cancelNext();
         if (this._isAutoRecovering || this._isPaused || this._isExiting) return;
 
         // Clear any active stall timer
@@ -3641,9 +3663,67 @@ class PlayerPage extends Page {
         this._showReconnectHUD(false);
     }
 
+    _prewarmNextEpisode(ticks) {
+        if (this._item?.Type !== 'Episode' || !this._hasReportedStart || this._isExiting ||
+            this._isSwitching || this._isDestroyed || this._isGhostMode || this._isAutoRecovering ||
+            this._isPaused || this._playbackStallTimer || this._player?.isSeeking || !ticks) return;
+        const duration = this._player?.getDurationTicks?.() || this._item.RunTimeTicks || 0;
+        if (duration <= ticks) return;
+        const playbackMode = this._player?.getPlaybackMode?.() || 'auto';
+        if (syncPlayManager.isEnabled || playbackMode !== 'auto' ||
+            !PlayerSettings.get('enableNextEpisodeAutoPlay') || PlayerSettings.get('enablePrewarm') === false ||
+            playQueue.getRepeatMode() === 'RepeatOne') {
+            prewarmManager.cancelNext();
+            return;
+        }
+        const skipper = pluginManager.getPlugin('skip-intro');
+        const outros = skipper?.enabled ? skipper.plugin.getSkippableOutros?.(this._item.Id) : undefined;
+        const trigger = episodePrewarmAt(duration, this._osd?.upNextTriggerTicks, outros);
+        if (ticks < trigger) {
+            prewarmManager.cancelNext();
+            return;
+        }
+        const next = playQueue.peekNext();
+        if (next?.Type !== 'Episode' || !next.Id || next.Id === this._item.Id || next.isIntro) {
+            prewarmManager.cancelNext();
+            return;
+        }
+        if (prewarmManager.isWarmingNext(next.Id)) return;
+        // Resolve track memory against the next file. Stream indices can change
+        // between episodes even when the user keeps the same language.
+        const source = next.MediaSources?.[0];
+        const current = this._player.getCurrentMediaSource?.();
+        const track = (type, index) => {
+            if (!source?.MediaStreams) return undefined;
+            const saved = storage.getItem(`track:${type.toLowerCase()}:${next.Id}`);
+            const specific = saved != null ? MediaHelper.resolveSavedTrack(source, type, saved, next.Id) : undefined;
+            if (specific !== undefined) return specific;
+            const stream = current?.MediaStreams?.find((s) => s.Type === type && s.Index === index);
+            if (stream && PlayerSettings.get('rememberTracksForSession') !== false) {
+                return this._resolveTrackByLang(source, type, stream.Language || 'und', stream.Title);
+            }
+            return next.SeriesId ? MediaHelper.resolveSeriesTrack(source, type, next.SeriesId) : undefined;
+        };
+        const mode = getEffectiveSubtitleMode();
+        const sub = this._player.getCurrentSubtitleStreamIndex?.();
+        prewarmManager.prewarmNext(next, this._player.backendType, {
+            audioStreamIndex: track('Audio', this._player.getCurrentAudioStreamIndex?.()),
+            subtitleStreamIndex: mode === 'None' || mode === 'OnlyForced' ? undefined :
+                sub === -1 ? -1 : track('Subtitle', sub)
+        });
+    }
+
     _onTimeUpdate(positionTicks) {
         // Ensure we have a valid number for ticks
         const ticks = typeof positionTicks === 'number' ? positionTicks : 0;
+        if (!this._lastPrewarmCheck || Date.now() - this._lastPrewarmCheck >= 1000) {
+            this._lastPrewarmCheck = Date.now();
+            try {
+                this._prewarmNextEpisode(ticks);
+            } catch (_) {
+                log.debug('Next episode prewarm unavailable');
+            }
+        }
 
         // =====================================================================
         // Continuously Track Progress for Playback Recovery
@@ -5144,6 +5224,7 @@ class PlayerPage extends Page {
     // Back can arrive while stop() is running or while the next item loads.
     // Retain the outgoing session until the incoming one has actually started.
     async _stopForItemSwitch(item, mediaSource, positionTicks, durationTicks, repeat = false) {
+        prewarmManager.cancelNext(true);
         const transition = { item, mediaSource, positionTicks, durationTicks, ended: this._isPlaybackEnded };
         this._switchStop = transition;
         transition.stopping = this._player?.stop?.();
@@ -5724,6 +5805,7 @@ class PlayerPage extends Page {
             return;
         }
         this._isExiting = true;
+        prewarmManager.cancelNext();
 
         const transition = this._switchStop;
         const cancelled = transition && (!transition.loading || !this._hasReportedStart) ? transition : null;

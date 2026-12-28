@@ -42,7 +42,7 @@ const prewarmSource = readFileSync(new URL('../src/player/core/PrewarmManager.js
     .replace('export class PrewarmManager', 'class PrewarmManager');
 
 /** A PrewarmManager on a non-UHD TV (profile limit 40 Mbps) with no user bitrate limit. */
-function createPrewarmManager(settings = {}) {
+function createPrewarmManager(settings = {}, overrides = {}) {
     const posts = [];
     const context = vm.createContext({
         logger: { create: () => quietLog },
@@ -53,7 +53,7 @@ function createPrewarmManager(settings = {}) {
                 return Promise.resolve({ MediaSources: [{ Id: 'ms-1' }] });
             }
         },
-        PlayerSettings: { get: (key) => settings[key] },
+        PlayerSettings: { get: (key) => settings[key], getAdjustedResumePositionTicks: (ticks) => ticks },
         buildJellyfinProfile: ({ manualBitrate }) => ({
             MaxStreamingBitrate: Math.min(manualBitrate || 40000000, 40000000),
             DirectPlayProfiles: []
@@ -66,7 +66,8 @@ function createPrewarmManager(settings = {}) {
         doesAudioTrackRequireDirectStream: () => false,
         resolveSubtitleStream: () => -1,
         getEffectiveSubtitleMode: () => 'Default',
-        AbortController
+        AbortController,
+        ...overrides
     });
     const manager = vm.runInContext(`${prewarmSource}\nnew PrewarmManager();`, context);
     return { manager, posts };
@@ -221,4 +222,76 @@ test('JellyfinPlayer: seekRelative counts from the media position of a progressi
 
     player.seekRelative(10000);
     assert.deepStrictEqual(seeks, [(600 + 30 + 10) * 10000000], 'skip forward jumped back to the start of the file');
+});
+
+test('Next episode prewarm is single-flight, starts at zero and retains only ready PlaybackInfo', async () => {
+    let ranges = 0;
+    let aborted = 0;
+    const { manager, posts } = createPrewarmManager({}, {
+        warmStaticStream(options) {
+            ranges++;
+            assert.equal(options.itemId, 'ep2');
+            return { abort() { aborted++; } };
+        }
+    });
+    const next = { ...movie, Id: 'ep2', Type: 'Episode', UserData: { PlaybackPositionTicks: 1234 } };
+    manager.prewarmNext(next, 'webos');
+    manager.prewarmNext(next, 'webos');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].StartTimeTicks, 0);
+    assert.equal(posts[0].AutoOpenLiveStream, false);
+    assert.equal(ranges, 1);
+    manager.cancelNext(true);
+    assert.equal(aborted, 1);
+    const info = await manager.consumePlaybackInfo('ep2', {
+        mediaSourceId: 'ms-1', subtitleStreamIndex: -1, maxStreamingBitrate: 40000000
+    });
+    assert.equal(info.MediaSources[0].Id, 'ms-1');
+});
+
+test('An unfinished speculative request cannot delay actual playback or warm a stale item', async () => {
+    let signal;
+    let finish;
+    let ranges = 0;
+    const { manager } = createPrewarmManager({}, {
+        api: { userId: 'user', post: (_, body, options) => {
+            signal = options.signal;
+            return new Promise((resolve) => { finish = resolve; });
+        } },
+        warmStaticStream: () => ranges++
+    });
+    manager.prewarmNext({ ...movie, Type: 'Episode' }, 'webos');
+    manager.cancelNext(true);
+    assert.ok(signal.aborted);
+    assert.equal(manager.consumePlaybackInfo(movie.Id), null);
+    finish({ MediaSources: [{ Id: 'ms-1' }] });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(ranges, 0);
+});
+
+test('Long credits renew PlaybackInfo before expiry without rereading the same file', async () => {
+    let now = 1000;
+    let reads = 0;
+    const { manager, posts } = createPrewarmManager({}, {
+        Date: { now: () => now },
+        warmStaticStream(_, done) {
+            reads++;
+            done(4194304);
+            return null;
+        }
+    });
+    const next = { ...movie, Type: 'Episode' };
+    manager.prewarmNext(next, 'webos');
+    await new Promise((resolve) => setImmediate(resolve));
+    now += 149000;
+    assert.equal(manager.isWarmingNext(next.Id), true);
+    now += 1000;
+    assert.equal(manager.isWarmingNext(next.Id), false);
+    manager.prewarmNext(next, 'webos');
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(posts.length, 2);
+    assert.equal(reads, 1);
+    now += 31000;
+    assert.equal(manager.isWarmingNext(next.Id), true);
 });

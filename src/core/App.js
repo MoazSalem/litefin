@@ -2092,6 +2092,7 @@ class App {
                 ghostMode,
                 isShufflePlay
             }) => {
+                const requestedAt = Date.now();
                 log.info('Playback requested for item:', item?.Name, 'ID:', item?.Id);
 
                 let itemToPlay = item;
@@ -2374,6 +2375,7 @@ class App {
                 const isFromLiveTv = currentPath.startsWith('/livetv');
                 const shouldReplace = !fromSlideshow && !fromBrowse && !isFromLiveTv && !isWebOrMobile;
 
+                state.set('player:timingRequest', { id: itemToPlay.Id, requestedAt });
                 router.navigate(`/player/${itemToPlay.Id}/${resumeParam}${queryParam}`, {
                     replace: shouldReplace
                 });
