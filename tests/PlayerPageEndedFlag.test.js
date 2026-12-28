@@ -26,15 +26,17 @@ function extractMethod(signature) {
 
 const quietLog = { info() {}, debug() {}, warn() {}, error() {} };
 
-function createPage({ hasNext = false } = {}) {
+function createPage({ hasNext = false, pendingNeighbours } = {}) {
     const methods = vm.runInContext(
-        `({\n${extractMethod('_onEnded() {')}\n})`,
+        `({\n${extractMethod('async _onEnded() {')}\n})`,
         vm.createContext({
             log: quietLog,
+            PlayerSettings: { get: () => true },
             eventBus: { emit() {} },
             playQueue: {
                 getRepeatMode: () => 'RepeatNone',
-                hasNext: () => hasNext
+                pendingNeighbours,
+                hasNext: typeof hasNext === 'function' ? hasNext : () => hasNext
             }
         })
     );
@@ -77,4 +79,18 @@ test('PlayerPage: a real natural end still marks playback as ended', () => {
 
     assert.strictEqual(page._isPlaybackEnded, true);
     assert.strictEqual(page.stopExitCalls.length, 1);
+});
+
+test('PlayerPage: an episode ending before adjacency resolves waits for its successor', async () => {
+    let ready = false;
+    const pendingNeighbours = Promise.resolve().then(() => { ready = true; });
+    const page = createPage({ hasNext: () => ready, pendingNeighbours });
+    page._item.Type = 'Episode';
+    let advances = 0;
+    page._playNextItem = () => advances++;
+    const ended = page._onEnded();
+    assert.equal(advances, 0);
+    await ended;
+    assert.equal(advances, 1);
+    assert.equal(page.stopExitCalls.length, 0);
 });

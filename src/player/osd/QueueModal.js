@@ -68,6 +68,7 @@ export default class QueueModal extends BaseMenu {
      * Takes a snapshot of the current queue and renders the list.
      */
     open() {
+        playQueue.loadEpisodeWindow();
         this._takeQueueSnapshot();
         this.focusIndex = this._currentIndex;
 
@@ -280,7 +281,7 @@ export default class QueueModal extends BaseMenu {
                     this.log.info(`Queue jump: index ${this._currentIndex} → ${this.focusIndex}`);
 
                     /* Move the queue cursor to the selected item. */
-                    playQueue.setQueue(this._queueSnapshot, this.focusIndex);
+                    playQueue.selectQueueItem(this._queueSnapshot, this.focusIndex);
 
                     /* Tell the player page to load the new current item. */
                     this.osd.emit('playQueueItem', this.focusIndex);
@@ -403,7 +404,10 @@ export default class QueueModal extends BaseMenu {
         if (!this.isVisible) return;
 
         this.log.info('Queue updated while modal is open — re-rendering.');
+        const focused = this._queueSnapshot[this.focusIndex];
         this._takeQueueSnapshot();
+        const index = this._queueSnapshot.indexOf(focused);
+        this.focusIndex = index < 0 ? this._currentIndex : index;
         this.render();
         this.updateFocus();
     }

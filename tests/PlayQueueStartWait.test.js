@@ -5,11 +5,8 @@ import test from 'node:test';
  * ============================================================================
  * PlayQueue Start Wait Test Suite
  * ============================================================================
- * Playback starts after PlayQueue.init(). A stalled server held the start
- * for ApiClient's 30 s timeout per queue request (two for an episode), so
- * init() now waits at most 2 s, starts with the item alone and puts the full
- * queue in place when it arrives. A build that finishes after a newer init()
- * is dropped instead of overwriting the newer queue.
+ * Sequential series start immediately. Other queues wait at most 2 s.
+ * A build that finishes after a newer init() must not overwrite the new queue.
  * ============================================================================
  */
 
@@ -144,7 +141,7 @@ test('PlayQueue: additional parts that arrive late are added after the playing p
     assert.strictEqual(updates.length, 1);
 });
 
-test('PlayQueue: with a responsive server the full queue is ready when init() returns', async (t) => {
+test('PlayQueue: a server ignoring AdjacentTo falls back to the series window', async (t) => {
     const server = stalledEpisodes(t);
     const init = playQueue.init({ ...episodes[2] });
     await flush();
@@ -153,4 +150,174 @@ test('PlayQueue: with a responsive server the full queue is ready when init() re
     await init;
     assert.strictEqual(playQueue.getQueue().length, 16);
     assert.strictEqual(playQueue.getCurrentItem().Id, 'ep3');
+});
+
+test('Sequential series starts immediately, slides across seasons and expands only on demand', async (t) => {
+    const first = deferred();
+    const calls = [];
+    const series = episodes.map((e, i) => ({ ...e, ParentIndexNumber: i < 5 ? 1 : 2 }));
+    t.mock.method(api, 'getEpisodes', async (_, params) => {
+        calls.push(params);
+        if (calls.length === 1) return first.promise;
+        if (params.AdjacentTo) {
+            const i = series.findIndex((e) => e.Id === params.AdjacentTo);
+            return { Items: series.slice(Math.max(0, i - 1), i + 2).map((e) => ({ ...e })) };
+        }
+        return { Items: series.map((e) => ({ ...e })) };
+    });
+    const current = { ...series[4] };
+    await playQueue.init(current);
+    assert.deepEqual(playQueue.getQueue(), [current]);
+    assert.equal(calls[0].AdjacentTo, current.Id);
+    assert.equal(calls[0].Limit, 3);
+    assert.equal(calls[0].SeasonId, undefined);
+    first.resolve({ Items: series.slice(3, 6) });
+    await playQueue.pendingNeighbours;
+    const ids = () => playQueue.getQueue().map((e) => e.Id);
+    assert.deepEqual(ids(), ['ep4', 'ep5', 'ep6']);
+    assert.equal(playQueue.peekNext().ParentIndexNumber, 2);
+    assert.equal(calls.length, 1);
+    const next = playQueue.advance();
+    await playQueue.pendingNeighbours;
+    assert.deepEqual(ids(), ['ep5', 'ep6', 'ep7']);
+    assert.equal(playQueue.goBack(), current);
+    await playQueue.pendingNeighbours;
+    assert.equal(playQueue.peekNext(), next);
+    assert.deepEqual(calls.map((p) => p.AdjacentTo), ['ep5', 'ep6', 'ep5']);
+    const expansion = playQueue.loadEpisodeWindow();
+    assert.equal(playQueue.loadEpisodeWindow(), expansion);
+    await expansion;
+    assert.equal(calls.length, 5);
+    assert.equal(playQueue.getCurrentItem(), current);
+    assert.deepEqual(ids(), series.map((e) => e.Id));
+});
+
+async function skipWatched(t) {
+    const { PlayerSettings } = await import('../src/utils/PlayerSettings.js');
+    PlayerSettings.set('enableRewatchingInNextUp', false);
+    t.after(() => PlayerSettings.reset('enableRewatchingInNextUp'));
+}
+
+function adjacent(items, id) {
+    const index = items.findIndex((item) => item.Id === id);
+    assert.ok(index >= 0);
+    return { Items: items.slice(Math.max(0, index - 1), index + 2) };
+}
+
+test('Disabled rewatching skips watched neighbours; playlists retain their explicit order', async (t) => {
+    await skipWatched(t);
+    const items = episodes.slice(0, 4).map((e, i) => ({ ...e, UserData: { Played: i === 1 } }));
+    const requests = [];
+    t.mock.method(api, 'getEpisodes', async (_, params) => {
+        requests.push(params.AdjacentTo);
+        return adjacent(items, params.AdjacentTo);
+    });
+    t.mock.method(api, 'getPlaylistItems', async () => ({ Items: [items[2], items[0], items[1]] }));
+    await playQueue.init(items[0]);
+    await playQueue.pendingNeighbours;
+    assert.equal(playQueue.peekNext().Id, 'ep3');
+    assert.equal(playQueue.hasPrevious(), false);
+    await playQueue.init(items[0], 'playlist', 'list');
+    assert.equal(playQueue.peekPrevious().Id, 'ep3');
+    assert.equal(playQueue.peekNext().Id, 'ep2');
+    assert.deepEqual(requests, ['ep1', 'ep2']);
+});
+
+test('A watched anchor starts before lookup and keeps Jellyfin ordering across specials and seasons', async (t) => {
+    await skipWatched(t);
+    const first = deferred();
+    const ids = ['special', 's1e8', 's1e9', 's1e10', 's2e1', 's2e2'];
+    const items = ids.map((Id, i) => ({ ...episodes[i], Id, UserData: { Played: i > 0 && i < 5 } }));
+    const calls = [];
+    t.mock.method(api, 'getEpisodes', async (_, params) => {
+        calls.push(params.AdjacentTo);
+        if (calls.length === 1) return first.promise;
+        return adjacent(items, params.AdjacentTo);
+    });
+    await playQueue.init(items[2]);
+    assert.equal(playQueue.getCurrentItem(), items[2]);
+    assert.deepEqual(calls, ['s1e9']);
+    first.resolve(adjacent(items, 's1e9'));
+    await playQueue.pendingNeighbours;
+    assert.deepEqual(playQueue.getQueue().map((i) => i.Id), ['special', 's1e9', 's2e2']);
+    assert.deepEqual(calls, ['s1e9', 's1e8', 's1e10', 's2e1']);
+});
+
+test('Long watched runs use one background manifest and hydrate only the two missing neighbours', async (t) => {
+    await skipWatched(t);
+    const items = episodes.slice(0, 9).map((e, i) => ({ ...e, UserData: { Played: i > 0 && i < 8 } }));
+    const manifest = deferred();
+    const calls = [];
+    t.mock.method(api, 'getEpisodes', async (_, params) => {
+        calls.push(params.AdjacentTo);
+        return params.AdjacentTo ? adjacent(items, params.AdjacentTo) : manifest.promise;
+    });
+    const batches = [];
+    t.mock.method(api, 'getItems', async (params) => {
+        batches.push(params.Ids);
+        return { Items: [items[8], items[0]] };
+    });
+    await playQueue.init(items[4]);
+    await flush();
+    assert.equal(playQueue.getCurrentItem(), items[4]);
+    assert.deepEqual(calls, ['ep5', 'ep4', 'ep6', 'ep3', 'ep7', undefined]);
+    manifest.resolve({ Items: items });
+    await playQueue.pendingNeighbours;
+    assert.deepEqual(batches, ['ep1,ep9']);
+    assert.deepEqual(playQueue.getQueue().map((i) => i.Id), ['ep1', 'ep5', 'ep9']);
+});
+
+test('An available next episode can advance while a previous lookup is stalled', async (t) => {
+    await skipWatched(t);
+    const items = episodes.slice(0, 5).map((e, i) => ({ ...e, UserData: { Played: i === 1 } }));
+    const behind = deferred();
+    t.mock.method(api, 'getEpisodes', async (_, { AdjacentTo: id }) =>
+        id === 'ep2' ? behind.promise : adjacent(items, id)
+    );
+    await playQueue.init(items[2]);
+    await flush();
+    assert.equal(playQueue.advance(), items[3]);
+    await playQueue.pendingNeighbours;
+    behind.resolve(adjacent(items, 'ep2'));
+    await flush();
+    assert.deepEqual(playQueue.getQueue().map((i) => i.Id), ['ep3', 'ep4', 'ep5']);
+});
+
+test('Opening the menu during adjacency preserves a queue jump and ignores a late response', async (t) => {
+    const lookup = deferred();
+    const window = deferred();
+    t.mock.method(api, 'getEpisodes', async (_, params) => {
+        if (params.AdjacentTo) return lookup.promise;
+        if (params.StartIndex !== undefined) return window.promise;
+        return { Items: episodes };
+    });
+    await playQueue.init({ ...episodes[4] });
+    const expansion = playQueue.loadEpisodeWindow();
+    lookup.resolve({ Items: episodes.slice(3, 6) });
+    await flush();
+    const snapshot = playQueue.getQueue();
+    playQueue.selectQueueItem(snapshot, 2);
+    window.resolve({ Items: episodes.map((e) => ({ ...e })) });
+    await expansion;
+    await flush();
+    assert.equal(playQueue.getCurrentItem(), snapshot[2]);
+    assert.equal(playQueue.getCurrentIndex(), 5);
+    assert.equal(playQueue.getQueue().length, episodes.length);
+});
+
+test('Forward manifest fallback does not wait for a stalled backward walk', async (t) => {
+    await skipWatched(t);
+    const items = episodes.slice(0, 6).map((e, i) => ({ ...e, UserData: { Played: i < 5 } }));
+    const behind = deferred();
+    t.mock.method(api, 'getEpisodes', async (_, { AdjacentTo: id }) => {
+        if (id === 'ep1') return behind.promise;
+        return id ? adjacent(items, id) : { Items: items };
+    });
+    t.mock.method(api, 'getItems', async () => ({ Items: [items[5]] }));
+    await playQueue.init(items[1]);
+    await flush();
+    assert.equal(playQueue.peekNext()?.Id, 'ep6');
+    behind.resolve(adjacent(items, 'ep1'));
+    await flush();
+    assert.deepEqual(playQueue.getQueue().map((e) => e.Id), ['ep2', 'ep6']);
 });

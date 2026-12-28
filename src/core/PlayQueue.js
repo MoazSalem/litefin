@@ -26,6 +26,9 @@ const log = logger.create('PlayQueue');
  * abort fetch(). The full queue is put in place when it arrives.
  */
 const QUEUE_START_WAIT_MS = 2000;
+// Walk short watched runs, then resolve both sides from one lightweight list.
+const MAX_WATCHED_HOPS = 2;
+const NEIGHBOUR_FIELDS = 'Overview,Chapters,MediaSources,Trickplay';
 
 /** Queue state a build produces; see PlayQueue._adoptQueue(). */
 const BUILT_QUEUE_FIELDS = [
@@ -107,6 +110,7 @@ class PlayQueue {
     setRepeatMode(mode) {
         if (['RepeatNone', 'RepeatAll', 'RepeatOne'].includes(mode)) {
             this._repeatMode = mode;
+            if (mode === 'RepeatAll') this.loadEpisodeWindow();
             log.info(`RepeatMode set to: ${mode}`);
             eventBus.emit('playqueue:updated', {
                 repeatMode: this._repeatMode,
@@ -132,6 +136,10 @@ class PlayQueue {
         if (this._shuffleMode === isShuffled) return;
 
         this._shuffleMode = isShuffled;
+        if (isShuffled && this._adjacent) {
+            this.loadEpisodeWindow();
+            return;
+        }
         log.info(`ShuffleMode set to: ${isShuffled}`);
 
         if (!this._isInitialized || this._queue.length === 0) {
@@ -212,6 +220,28 @@ class PlayQueue {
         this._isInitialized = true;
         const generation = this._queueGeneration;
 
+        // Explicit collections, shuffle and repeat-all need their own ordering.
+        if (
+            item?.Type === 'Episode' &&
+            item.SeriesId &&
+            !['playlist', 'season', 'boxset', 'music'].includes(contextType) &&
+            !this._shuffleMode &&
+            this._repeatMode !== 'RepeatAll'
+        ) {
+            _stampPlaylistItemId(item);
+            this._queue = [item];
+            this._currentIndex = 0;
+            this._adjacent = {
+                anchor: item,
+                episodes: [item],
+                skipPlayed: !PlayerSettings.get('enableRewatchingInNextUp'),
+                pending: null,
+                expansion: null
+            };
+            this._refreshNeighbours(item);
+            return;
+        }
+
         // ====================================================================
         // The queue is built on a separate instance and put in place when it
         // is complete, so playback does not have to wait for a slow server
@@ -246,6 +276,174 @@ class PlayQueue {
             this._queue = [item];
             this._currentIndex = 0;
         }
+    }
+
+    // Keep only the immediate series neighbours until the menu needs a wider window.
+    _refreshNeighbours(item) {
+        const state = this._adjacent;
+        if (!state || !state.episodes.includes(item)) return;
+        state.anchor = item;
+        const lookup = { item };
+        state.lookup = lookup;
+        const pending = this._fetchNeighbours(state, lookup);
+        state.pending = pending;
+        pending.then(() => {
+            if (state.pending === pending) state.pending = null;
+        });
+    }
+
+    async _seriesManifest(item, enableRewatching) {
+        const response = await api.getEpisodes(item.SeriesId, {
+            Limit: 10000,
+            EnableUserData: true,
+            Fields: 'Id,SeriesId,SeasonId,IndexNumber,ParentIndexNumber,UserData'
+        });
+        const episodes = response?.Items || [];
+        return enableRewatching ? episodes : episodes.filter((e) => e.Id === item.Id || !e.UserData?.Played);
+    }
+
+    async _requestNeighbours(seriesId, id) {
+        const response = await api.getEpisodes(seriesId, {
+            AdjacentTo: id,
+            Limit: 3,
+            EnableUserData: true,
+            Fields: NEIGHBOUR_FIELDS
+        });
+        const items = response?.Items || [];
+        const index = items.findIndex((episode) => episode.Id === id);
+        if (index < 0 || index > 1 || items.length - index > 2 || response?.TotalRecordCount > 3) {
+            throw new Error('Unexpected AdjacentTo response');
+        }
+        return [items[index - 1], items[index + 1]];
+    }
+
+    async _fetchNeighbours(state, lookup) {
+        const { item } = lookup;
+        const active = () => this._adjacent === state && state.lookup === lookup;
+        try {
+            const sides = await this._requestNeighbours(item.SeriesId, item.Id);
+            if (!active()) return;
+            // The anchor is always retained, even when the user chose a watched episode.
+            const watched = (episode) => state.skipPlayed && episode?.UserData?.Played;
+            const publish = () => {
+                const previous = watched(sides[0]) ? null : sides[0];
+                const next = watched(sides[1]) ? null : sides[1];
+                this._replaceNeighbours(state, [previous, item, next].filter(Boolean));
+            };
+            publish();
+            if (!state.skipPlayed) return;
+
+            // Search independently so a slow previous lookup never hides a ready Next.
+            const walk = async (candidate, side) => {
+                for (let hop = 0; watched(candidate) && hop < MAX_WATCHED_HOPS; hop++) {
+                    if (!active() || lookup.fallback) return;
+                    const pair = await this._requestNeighbours(item.SeriesId, candidate.Id);
+                    if (!active() || lookup.fallback) return;
+                    candidate = pair[side];
+                    sides[side] = candidate;
+                    if (candidate && !watched(candidate)) publish();
+                }
+                // Reject the combined search as soon as either side needs the manifest.
+                // Waiting for the other direction could delay an otherwise ready autoplay.
+                if (watched(candidate)) throw new Error('Watched run exceeds adjacency budget');
+            };
+            await Promise.all(sides.map(walk));
+        } catch (error) {
+            if (!active()) return;
+            if (state.skipPlayed) return this._resolveFromManifest(state, lookup);
+            log.warn('Episode neighbour lookup failed, trying the series window', error);
+            return this.loadEpisodeWindow();
+        }
+    }
+
+    async _resolveFromManifest(state, lookup) {
+        lookup.fallback = true;
+        if (state.expansion) return state.expansion;
+        const { item } = lookup;
+        const active = () => this._adjacent === state && state.lookup === lookup;
+        try {
+            const episodes = await this._seriesManifest(item, false);
+            if (!active()) return;
+            const index = episodes.findIndex((episode) => episode.Id === item.Id);
+            if (index < 0) return;
+            const neighbours = episodes.slice(Math.max(0, index - 1), index + 2);
+            const byId = new Map(state.episodes.map((episode) => [episode.Id, episode]));
+            const missing = neighbours.filter((episode) => !byId.has(episode.Id));
+            if (missing.length) {
+                const result = await api.getItems({
+                    Ids: missing.map((episode) => episode.Id).join(','),
+                    EnableUserData: true,
+                    Fields: NEIGHBOUR_FIELDS
+                });
+                if (!active()) return;
+                for (const episode of result?.Items || []) byId.set(episode.Id, episode);
+            }
+            // /Items has its own order. Keep the series order, including aired specials.
+            this._replaceNeighbours(state, neighbours.map((episode) => byId.get(episode.Id) || episode));
+        } catch (error) {
+            log.warn('Could not resolve unwatched neighbours from the series manifest', error);
+        }
+    }
+
+    // Preserve the playing object, session IDs and manually inserted items (including
+    // Local Intros). Only objects returned by the previous series lookup can roll off.
+    _replaceNeighbours(state, items) {
+        const current = this._queue[this._currentIndex];
+        const existing = new Map(state.episodes.map((episode) => [episode.Id, episode]));
+        const episodes = items.map((episode) => existing.get(episode.Id) || episode);
+        episodes.forEach(_stampPlaylistItemId);
+        const queue = [...episodes];
+        let insertion = queue.indexOf(state.anchor);
+        for (const entry of this._queue) {
+            if (state.episodes.includes(entry)) {
+                const index = queue.indexOf(entry);
+                if (index >= 0) insertion = index + 1;
+            } else {
+                queue.splice(insertion++, 0, entry);
+            }
+        }
+        if (!queue.includes(current)) return;
+        state.episodes = episodes;
+        this._queue = queue;
+        this._currentIndex = queue.indexOf(current);
+        eventBus.emit('playqueue:updated', { repeatMode: this._repeatMode, shuffleMode: this._shuffleMode });
+    }
+
+    get pendingNeighbours() {
+        return this._adjacent?.pending || this._adjacent?.expansion;
+    }
+
+    selectQueueItem(snapshot, index) {
+        if (!this._adjacent && !this._expandedFromNeighbours) {
+            this.setQueue(snapshot, index);
+            return;
+        }
+        this._currentIndex = index;
+        this._refreshNeighbours(this._queue[index]);
+    }
+
+    loadEpisodeWindow() {
+        const state = this._adjacent;
+        if (!state) return;
+        if (!state.expansion) {
+            state.expansion = this._expandNeighbours(state);
+        }
+        return state.expansion;
+    }
+
+    async _expandNeighbours(state) {
+        const staging = new PlayQueue();
+        await staging._initEpisodeQueue(state.anchor);
+        if (this._adjacent !== state) return;
+        state.expansion = null;
+        if (!staging._seriesAllEpisodes?.length || !staging._queue.some((e) => e.Id === state.anchor.Id)) return;
+        this._adjacent = null;
+        this._expandedFromNeighbours = true;
+        for (const field of BUILT_QUEUE_FIELDS) {
+            if (field !== '_queue' && field !== '_currentIndex') this[field] = staging[field];
+        }
+        this._replaceNeighbours(state, staging._queue);
+        if (this._shuffleMode) this._applyShuffle();
     }
 
     /**
@@ -433,6 +631,8 @@ class PlayQueue {
      */
     clear() {
         this._queueGeneration++;
+        this._adjacent = null;
+        this._expandedFromNeighbours = false;
         this._queue = [];
         this._unshuffledQueue = [];
         this._currentIndex = -1;
@@ -677,6 +877,7 @@ class PlayQueue {
 
         // Trigger dynamic preloading if approaching window boundary
         this._maybeExpandQueue('next');
+        this._refreshNeighbours(this._queue[this._currentIndex]);
 
         return this._queue[this._currentIndex];
     }
@@ -696,6 +897,7 @@ class PlayQueue {
 
         // Trigger dynamic preloading if approaching window boundary
         this._maybeExpandQueue('previous');
+        this._refreshNeighbours(this._queue[this._currentIndex]);
 
         return this._queue[this._currentIndex];
     }
@@ -763,19 +965,7 @@ class PlayQueue {
         try {
             // Step 1: Fetch lightweight manifest of all episodes across all seasons
             // Request minimal fields (plus UserData so watched episodes can be skipped when rewatching is off)
-            const manifestResponse = await api.getEpisodes(currentItem.SeriesId, {
-                Limit: 10000,
-                Fields: 'Id,SeriesId,SeasonId,IndexNumber,ParentIndexNumber,UserData'
-            });
-
-            const rawSeriesEpisodes = manifestResponse?.Items || [];
-            // Exclude already-watched episodes (except the currently playing episode) unless rewatching is enabled
-            const allSeriesEpisodes = enableRewatching
-                ? rawSeriesEpisodes
-                : rawSeriesEpisodes.filter((e) => e.Id === currentItem.Id || !e.UserData?.Played);
-            log.info(
-                `[PlayQueue] Series manifest retrieved: Total=${rawSeriesEpisodes.length}, Queued=${allSeriesEpisodes.length}, enableRewatching=${enableRewatching}`
-            );
+            const allSeriesEpisodes = await this._seriesManifest(currentItem, enableRewatching);
 
             // Step 2: Locate the active episode within the series sequence
             let currentIdx = allSeriesEpisodes.findIndex((e) => e.Id === currentItem.Id);

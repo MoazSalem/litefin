@@ -67,6 +67,7 @@ function slowExpansions(t) {
 test('PlayQueue: episodes loaded after the queue was replaced are not added to the new queue', async (t) => {
     const expansions = slowExpansions(t);
     await playQueue.init(seriesEpisodes('show')[0]);
+    await playQueue.loadEpisodeWindow();
 
     // Playing towards the end of the loaded window loads the next episodes
     playQueue._currentIndex = playQueue.getQueue().length - 2;
@@ -88,6 +89,7 @@ test('PlayQueue: episodes loaded after the queue was replaced are not added to t
 test('PlayQueue: earlier episodes loaded after the queue was replaced do not move the cursor', async (t) => {
     const expansions = slowExpansions(t);
     await playQueue.init(seriesEpisodes('show')[199]);
+    await playQueue.loadEpisodeWindow();
 
     // Going back towards the start of the loaded window loads the episodes before it
     playQueue._currentIndex = 3;
@@ -109,11 +111,13 @@ test('PlayQueue: earlier episodes loaded after the queue was replaced do not mov
 test("PlayQueue: a late expansion of the old queue does not clear the new queue's loading flag", async (t) => {
     const expansions = slowExpansions(t);
     await playQueue.init(seriesEpisodes('old')[0]);
+    await playQueue.loadEpisodeWindow();
     playQueue._currentIndex = playQueue.getQueue().length - 2;
     playQueue.getCurrentItem();
 
     // The next item belongs to another series: its queue loads more episodes as well
     await playQueue.init(seriesEpisodes('new')[0]);
+    await playQueue.loadEpisodeWindow();
     playQueue._currentIndex = playQueue.getQueue().length - 2;
     playQueue.getCurrentItem();
     assert.deepStrictEqual(

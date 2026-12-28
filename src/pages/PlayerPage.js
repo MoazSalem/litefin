@@ -2586,7 +2586,7 @@ class PlayerPage extends Page {
         }
     }
 
-    _onEnded() {
+    async _onEnded() {
         log.info('Ended event received');
 
         // If we're already exiting (e.g., user pressed back which called stop()),
@@ -2677,6 +2677,12 @@ class PlayerPage extends Page {
         const isEpisodeItem = this._item?.Type === 'Episode';
         const isAutoPlayEnabled = !isEpisodeItem || PlayerSettings.get('enableNextEpisodeAutoPlay');
 
+        // A short episode or a resume near the end may finish before AdjacentTo.
+        if (isAutoPlayEnabled && !playQueue.hasNext() && playQueue.pendingNeighbours) {
+            const ended = this._item;
+            await playQueue.pendingNeighbours;
+            if (this._isDestroyed || this._isExiting || this._isSwitching || this._item !== ended) return;
+        }
         if (playQueue.hasNext() && isAutoPlayEnabled) {
             log.info('Item ended, auto-advancing to next item');
             this._playNextItem();
@@ -3115,7 +3121,7 @@ class PlayerPage extends Page {
      * Instantly jump to a specific index in the play queue.
      * Called when the user selects any row in the QueueModal and presses Enter.
      *
-     * The queue cursor has already been moved by QueueModal via playQueue.setQueue(),
+     * The queue cursor has already been moved by QueueModal via playQueue.selectQueueItem(),
      * so here we only need to perform the in-place track switch to start playing
      * the item at that position.
      *

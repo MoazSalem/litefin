@@ -259,6 +259,7 @@ export default class OSDController extends Component {
     }
 
     _handleQueueUpdate() {
+        this._updateNavigationButtons();
         // Redraw active menu if open to show checks
         if (this.repeatModeMenu && this.repeatModeMenu.isVisible) {
             this.repeatModeMenu.render();

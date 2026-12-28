@@ -118,7 +118,7 @@ function createPage({ repeatMode = 'RepeatNone', live = false } = {}) {
     });
     const methods = vm.runInContext(
         `${extractConstant('STOP_REPORT_TIMEOUT_MS')}\n${extractConstant('STOP_REPORT_EXIT_WAIT_MS')}\n({\n${[
-            '_onEnded() {',
+            'async _onEnded() {',
             'async _playNextItem() {',
             'async _playPreviousItem() {',
             'async _switchChannel(nextChannel) {',

@@ -90,6 +90,7 @@ test('PlayQueue: dynamic sliding window for a 1,000-episode TV show', async () =
         // Simulate playing Episode 750 (index 749 in zero-indexed array)
         const targetEpisode = mockEpisodes[749]; // ep_750
         await playQueue.init(targetEpisode);
+        await playQueue.loadEpisodeWindow();
 
         const queue = playQueue.getQueue();
         const activeIdx = playQueue.getCurrentIndex();
@@ -157,6 +158,7 @@ test('PlayQueue: dynamic sliding window respects customized window limit (e.g. 2
         // Play episode 100 with window limit 25
         const targetEpisode = mockEpisodes[99]; // ep_100
         await playQueue.init(targetEpisode);
+        await playQueue.loadEpisodeWindow();
 
         const queue = playQueue.getQueue();
         const activeIdx = playQueue.getCurrentIndex();
@@ -203,6 +205,7 @@ test('PlayQueue: dynamic background expansion appends subsequent episodes when n
     try {
         const targetEpisode = mockEpisodes[749]; // ep_750
         await playQueue.init(targetEpisode);
+        await playQueue.loadEpisodeWindow();
 
         assert.equal(playQueue.getQueue().length, 101);
 

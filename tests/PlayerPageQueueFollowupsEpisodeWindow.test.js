@@ -59,6 +59,7 @@ const ids = () => playQueue.getQueue().map((i) => i.Id);
 test('PlayQueue: an intro added to a series queue does not make the next window skip an episode', async (t) => {
     const { episodes, windows } = series(t, 200);
     await playQueue.init({ ...episodes[0] });
+    await playQueue.loadEpisodeWindow();
     assert.deepStrictEqual(windows, [[0, 51]]);
 
     // PlayerPage -> pluginManager.prepareItemPlayback -> Local Intros
@@ -77,6 +78,7 @@ test('PlayQueue: an intro added to a series queue does not make the next window 
 test('PlayQueue: the last episode of the series is still reached when an intro was added', async (t) => {
     const { episodes, windows } = series(t, 52);
     await playQueue.init({ ...episodes[0] });
+    await playQueue.loadEpisodeWindow();
     playQueue.injectPreRoll([intro()]);
 
     playQueue._currentIndex = ids().indexOf('ep51');

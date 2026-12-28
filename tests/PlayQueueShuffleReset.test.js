@@ -109,6 +109,7 @@ test('PlayQueue: setShuffleMode(false) before init() gives the sequential episod
     // Normal play on subsequent show: launcher synchronizes shuffle to false
     playQueue.setShuffleMode(false);
     await playQueue.init({ ...episodes[5] });
+    await playQueue.loadEpisodeWindow();
 
     // Verify sequential playback order restored
     assert.strictEqual(playQueue.getShuffleMode(), false);
@@ -154,6 +155,7 @@ test('PlayQueue: synchronization with isShufflePlay flag properly activates and 
     syncPlayQueue(false);
     assert.strictEqual(playQueue.getShuffleMode(), false, 'Shuffle flag must reset on standard play');
     await playQueue.init({ ...episodes[10] });
+    await playQueue.loadEpisodeWindow();
 
     // Verify all episodes are in chronological sequence
     const currentQueueIds = playQueue.getQueue().map((i) => i.Id);
