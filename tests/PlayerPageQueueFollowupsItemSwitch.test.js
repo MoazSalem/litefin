@@ -53,7 +53,7 @@ const DURATION = 72000000000;
  * A1, and the close of its live stream with `live`, are answered only when the
  * test says so (a stalled server).
  */
-function createPage({ repeatMode = 'RepeatNone', live = false } = {}) {
+function createPage({ repeatMode = 'RepeatNone', live = false, confirmExit = false } = {}) {
     const requests = [];
     const startInfos = [];
     const navigations = [];
@@ -105,6 +105,7 @@ function createPage({ repeatMode = 'RepeatNone', live = false } = {}) {
         window: {},
         XMLHttpRequest: class {},
         playQueue,
+        PlayerSettings: { get: (key) => key === 'confirmExitPlayer' && confirmExit },
         state: { get: () => null, delete() {}, getAll: () => ({}) },
         pluginManager: { notifyPlayerStop() {} },
         // Prewarm subsystem mock for playback info prefetching
@@ -119,6 +120,8 @@ function createPage({ repeatMode = 'RepeatNone', live = false } = {}) {
     const methods = vm.runInContext(
         `${extractConstant('STOP_REPORT_TIMEOUT_MS')}\n${extractConstant('STOP_REPORT_EXIT_WAIT_MS')}\n({\n${[
             'async _onEnded() {',
+            'onBack() {',
+            'async _stopForItemSwitch(',
             'async _playNextItem() {',
             'async _playPreviousItem() {',
             'async _switchChannel(nextChannel) {',
@@ -392,4 +395,102 @@ test('PlayerPage: Back after Next still leaves after 2.5 s when the server does 
     t.mock.timers.tick(200);
     await leaving;
     assert.deepStrictEqual(navigations, ['/details/B']);
+});
+
+test('Back during outgoing stop reuses teardown and never advances or reports twice', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { page, requests, started, navigations, stopA1 } = createPage();
+    const stopping = deferred();
+    let stops = 0;
+    page._player.stop = () => {
+        stops++;
+        return stopping.promise;
+    };
+    const switching = page._playNextItem();
+    assert.equal(page.onBack(), true);
+    assert.equal(page.onBack(), true);
+    assert.equal(stops, 1);
+    stopping.resolve();
+    await switching;
+    await flush();
+    assert.deepEqual(requests, ['stop:A1']);
+    stopA1.resolve();
+    await flush();
+    t.mock.timers.tick(200);
+    await flush();
+    assert.deepEqual(started, []);
+    assert.deepEqual(navigations, ['/details/A']);
+});
+
+for (const direction of ['Next', 'Previous']) {
+    test(`Back cancels pending ${direction} without waiting for the new media or saving its position`, async (t) => {
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        const { page, requests, navigations, stopA1 } = createPage();
+        const media = deferred();
+        let stops = 0;
+        page._player.stop = async () => { stops++; };
+        page._startPlayback = () => media.promise;
+        const switching = page[`_play${direction}Item`]();
+        await flush();
+        assert.equal(page._item.Id, 'B');
+        assert.equal(page._isSwitching, true);
+        page._osd = { handleBack: () => assert.fail('Back should cancel the switch directly') };
+        assert.equal(page.onBack(), true);
+        assert.equal(stops, 2);
+        stopA1.resolve();
+        await flush();
+        t.mock.timers.tick(200);
+        await flush();
+        assert.deepEqual(navigations, ['/details/A']);
+        media.resolve(false);
+        await switching;
+        assert.equal(page._isSwitching, false);
+        assert.equal(page._item.Id, 'A');
+        assert.deepEqual(requests, ['stop:A1']);
+        assert.deepEqual(navigations, ['/details/A']);
+    });
+}
+
+test('Switch cancellation respects screen lock and the exit confirmation preference', async () => {
+    const { page, stopA1 } = createPage({ confirmExit: true });
+    const media = deferred();
+    page._startPlayback = () => media.promise;
+    const switching = page._playNextItem();
+    await flush();
+    let prompt = false;
+    let lockShown = false;
+    page._showLockIndicator = () => { lockShown = true; };
+    page._osd = { toggleConfirmExitModal: (show) => { prompt = show; } };
+    page._isScreenLocked = true;
+    page.onBack();
+    assert.equal(lockShown, true);
+    assert.equal(prompt, false);
+    page._isScreenLocked = false;
+    assert.equal(page.onBack(), true);
+    assert.equal(prompt, true);
+    assert.equal(page._isExiting, false);
+    stopA1.resolve();
+    media.resolve();
+    await switching;
+    assert.equal(page._item.Id, 'B');
+});
+
+test('A late media failure after Back cannot reopen the error overlay', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { page, stopA1, navigations } = createPage();
+    const media = deferred();
+    page._startPlayback = async () => {
+        await media.promise;
+        throw new Error('Cancelled media load');
+    };
+    const switching = page._playNextItem();
+    await flush();
+    page.onBack();
+    media.resolve();
+    stopA1.resolve();
+    await switching;
+    await flush();
+    t.mock.timers.tick(200);
+    await flush();
+    assert.deepEqual(navigations, ['/details/A']);
 });

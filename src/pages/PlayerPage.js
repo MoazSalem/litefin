@@ -121,6 +121,7 @@ class PlayerPage extends Page {
 
         // Concurrency lock for item switching
         this._isSwitching = false;
+        this._switchStop = null;
 
         // End-time tracker for primary subtitle cue clearing
         // (set during _onSubtitleChange, checked on _onTimeUpdate)
@@ -1368,6 +1369,7 @@ class PlayerPage extends Page {
 
         // Mirror jellyfin-web: listen for playbackstart emitted by JellyfinPlayer
         this._player.on('playbackstart', () => {
+            if (this._isExiting || this._isDestroyed) return;
             log.info('Player emitted playbackstart event');
             if (!this._hasReportedStart) {
                 this._hasReportedStart = true;
@@ -1377,6 +1379,7 @@ class PlayerPage extends Page {
         });
 
         this._player.on('playing', () => {
+            if (this._isExiting || this._isDestroyed) return;
             this._clearPlaybackStallWatchdog();
             this._showLoading(false);
             this._onPlaying();
@@ -1473,6 +1476,7 @@ class PlayerPage extends Page {
      * Start playback of the current item
      */
     async _startPlayback() {
+        if (this._isExiting || this._isDestroyed) return;
         // Reset playback ended state before beginning new playback session.
         // This ensures subsequent video loads or queue transitions start clean.
         this._isPlaybackEnded = false;
@@ -1920,6 +1924,7 @@ class PlayerPage extends Page {
 
             superseded = (await this._player.play(playOptions)) === false;
         } catch (err) {
+            if (this._isExiting || this._isDestroyed) return;
             if (err.name === 'NotAllowedError') {
                 log.warn('_startPlayback: Autoplay blocked. Forcing mute and retrying.');
                 this._player.setMuted(true);
@@ -1957,7 +1962,7 @@ class PlayerPage extends Page {
         // this one loaded. Whoever stopped it owns the page now — do not report
         // playback start, build the OSD or notify plugins for this item.
         // --------------------------------------------------------------------
-        if (superseded) {
+        if (superseded || this._isExiting || this._isDestroyed) {
             log.info(`_startPlayback: load of ${item.Id} was superseded before it started — not starting the session`);
             return;
         }
@@ -2404,10 +2409,9 @@ class PlayerPage extends Page {
             // cycling the video container to clear hardware buffers) triggers
             // focus loss which can synthesize back / exit signals.
             //
-            // If the player is currently in the process of switching tracks,
-            // ignore this command entirely to prevent unexpected shutdowns.
+            // Only an explicit confirmation may exit via this event during a switch.
             // ================================================================
-            if (this._isSwitching) {
+            if (this._isSwitching && !this._osd?._isExiting) {
                 log.warn('Ignoring OSD exit command during track transition.');
                 return;
             }
@@ -2606,7 +2610,7 @@ class PlayerPage extends Page {
         // Also do not mark playback as ended: this ended event belongs to the
         // outgoing item, and leaving the flag set would mark the NEXT item as
         // watched if the user exits it early.
-        if (this._isSwitching) {
+        if (this._isSwitching || this._isDestroyed) {
             log.info('Ignoring ended event during in-progress track switch.');
             return;
         }
@@ -2637,14 +2641,8 @@ class PlayerPage extends Page {
 
             (async () => {
                 try {
-                    if (this._player?.stop) {
-                        await this._player.stop();
-                    }
-
-                    // Notify listeners only after the outgoing session is actually stopped
-                    eventBus.emit('player:ended', { item: outgoingItem });
-
-                    await this._reportPlaybackStoppedOnSwitch(mediaSource, positionTicks, durationTicks, outgoingItem);
+                    await this._stopForItemSwitch(outgoingItem, mediaSource, positionTicks, durationTicks, true);
+                    if (this._isExiting || this._isDestroyed) return;
 
                     // Restart immediately: stop() has already torn down the old session
                     this._resumePosition = 0;
@@ -2655,11 +2653,13 @@ class PlayerPage extends Page {
 
                     await this._startPlayback();
                 } catch (err) {
+                    if (this._isExiting || this._isDestroyed) return;
                     log.error('Failed to restart for RepeatOne:', err);
                     this._showError('Failed to restart item');
                 } finally {
+                    this._switchStop = null;
                     this._isSwitching = false;
-                    this._showLoading(false);
+                    if (!this._isExiting && !this._isDestroyed) this._showLoading(false);
                 }
             })();
 
@@ -2701,7 +2701,7 @@ class PlayerPage extends Page {
      * Play next item in queue if available
      */
     async _playNextItem() {
-        if (this._isSwitching) return;
+        if (this._isSwitching || this._isExiting || this._isDestroyed) return;
 
         // No next item in the queue — check whether we are in an auto-chain
         // trailer sequence. If the 'details:autoChainRemote' flag is set in
@@ -2746,13 +2746,8 @@ class PlayerPage extends Page {
             pluginManager.notifyPlayerStop();
 
             // Stop current playback cleanly
-            if (this._player?.stop) {
-                await this._player.stop();
-            }
-
-            // Report stopped with captured duration and explicit outgoing item. Only a
-            // live stream is waited for, to close; the next start report waits for the rest.
-            await this._reportPlaybackStoppedOnSwitch(mediaSource, positionTicks, durationTicks, outgoingItem);
+            await this._stopForItemSwitch(outgoingItem, mediaSource, positionTicks, durationTicks);
+            if (this._isExiting || this._isDestroyed) return;
 
             // Now advance the queue cursor cleanly to the next item
             const nextItem = playQueue.advance();
@@ -2786,13 +2781,16 @@ class PlayerPage extends Page {
 
             // Restart playback
             await this._startPlayback();
+            if (this._isExiting || this._isDestroyed) return;
 
             // Hide loading (ready event might not fire on subsequent plays)
             this._showLoading(false);
         } catch (error) {
+            if (this._isExiting || this._isDestroyed) return;
             log.error('Failed to play next item:', error);
             this._showError('Failed to load next item');
         } finally {
+            this._switchStop = null;
             this._isSwitching = false;
         }
     }
@@ -2811,7 +2809,7 @@ class PlayerPage extends Page {
      * @param {number}   startPositionTicks - Position to seek to (usually 0 for queue ops)
      */
     async _handleRemoteQueueUpdate(itemIds, startIndex, startPositionTicks) {
-        if (this._isSwitching) {
+        if (this._isSwitching || this._isExiting || this._isDestroyed) {
             log.warn('Ignoring remote queue update — already switching tracks');
             return;
         }
@@ -2825,6 +2823,7 @@ class PlayerPage extends Page {
             log.info('Fetching', itemIds.length, 'items for remote queue update...');
             const itemPromises = itemIds.map((id) => api.getItem(id).catch(() => null));
             const fetchedItems = (await Promise.all(itemPromises)).filter(Boolean);
+            if (this._isExiting || this._isDestroyed || this._isSwitching) return;
 
             if (fetchedItems.length === 0) {
                 log.warn('Remote queue update: no items fetched — ignoring');
@@ -2851,6 +2850,7 @@ class PlayerPage extends Page {
             if (isSingleSeriesContent) {
                 log.info('Remote queue update: Restoring full series queue for episode:', targetItem.Name);
                 await playQueue.init(targetItem);
+                if (this._isExiting || this._isDestroyed || this._isSwitching) return;
             } else {
                 playQueue.setQueue(fetchedItems, safeIndex);
                 log.info('Queue rebuilt via remote update:', fetchedItems.length, 'items, active:', targetItem?.Name);
@@ -2894,11 +2894,8 @@ class PlayerPage extends Page {
                     // Notify plugins before switch
                     pluginManager.notifyPlayerStop();
 
-                    if (this._player?.stop) {
-                        await this._player.stop();
-                    }
-
-                    await this._reportPlaybackStoppedOnSwitch(mediaSource, positionTicks, durationTicks, outgoingItem);
+                    await this._stopForItemSwitch(outgoingItem, mediaSource, positionTicks, durationTicks);
+                    if (this._isExiting || this._isDestroyed) return;
 
                     // Switch to target item
                     this._item = targetItem;
@@ -2922,16 +2919,20 @@ class PlayerPage extends Page {
                     }
 
                     await this._startPlayback();
+                    if (this._isExiting || this._isDestroyed) return;
 
                     this._showLoading(false);
                 } catch (switchError) {
+                    if (this._isExiting || this._isDestroyed) return;
                     log.error('Remote queue update: track switch failed:', switchError);
                     this._showError('Failed to switch to requested item');
                 } finally {
+                    this._switchStop = null;
                     this._isSwitching = false;
                 }
             }
         } catch (error) {
+            if (this._isExiting || this._isDestroyed) return;
             log.error('Remote queue update failed:', error);
         }
     }
@@ -2940,7 +2941,7 @@ class PlayerPage extends Page {
      * Play previous item in queue if available
      */
     async _playPreviousItem() {
-        if (this._isSwitching) return;
+        if (this._isSwitching || this._isExiting || this._isDestroyed) return;
 
         if (playQueue.hasPrevious()) {
             this._isSwitching = true;
@@ -2964,11 +2965,8 @@ class PlayerPage extends Page {
                 pluginManager.notifyPlayerStop();
 
                 // Stop current playback cleanly
-                if (this._player?.stop) {
-                    await this._player.stop();
-                }
-
-                await this._reportPlaybackStoppedOnSwitch(mediaSource, positionTicks, durationTicks, outgoingItem);
+                await this._stopForItemSwitch(outgoingItem, mediaSource, positionTicks, durationTicks);
+                if (this._isExiting || this._isDestroyed) return;
 
                 this._item = prevItem;
                 this._resumePosition = 0;
@@ -2991,13 +2989,16 @@ class PlayerPage extends Page {
                 }
 
                 await this._startPlayback();
+                if (this._isExiting || this._isDestroyed) return;
 
                 // Hide loading
                 this._showLoading(false);
             } catch (error) {
+                if (this._isExiting || this._isDestroyed) return;
                 log.error('Failed to play previous item:', error);
                 this._showError('Failed to load previous item');
             } finally {
+                this._switchStop = null;
                 this._isSwitching = false;
             }
         } else {
@@ -3128,7 +3129,7 @@ class PlayerPage extends Page {
      * @param {number} targetIndex - The new active index in the play queue.
      */
     async _playQueueItemAtIndex(targetIndex) {
-        if (this._isSwitching) {
+        if (this._isSwitching || this._isExiting || this._isDestroyed) {
             log.warn('_playQueueItemAtIndex: already switching, ignoring jump to', targetIndex);
             return;
         }
@@ -3186,11 +3187,8 @@ class PlayerPage extends Page {
             /* Notify plugins that the previous session ended. */
             pluginManager.notifyPlayerStop();
 
-            if (this._player?.stop) {
-                await this._player.stop();
-            }
-
-            await this._reportPlaybackStoppedOnSwitch(mediaSource, positionTicks, durationTicks, outgoingItem);
+            await this._stopForItemSwitch(outgoingItem, mediaSource, positionTicks, durationTicks);
+            if (this._isExiting || this._isDestroyed) return;
 
             /* In-place switch to the target item. */
             this._item = targetItem;
@@ -3213,17 +3211,21 @@ class PlayerPage extends Page {
             }
 
             await this._startPlayback();
+            if (this._isExiting || this._isDestroyed) return;
 
             this._showLoading(false);
         } catch (error) {
+            if (this._isExiting || this._isDestroyed) return;
             log.error('_playQueueItemAtIndex failed:', error);
             this._showError('Failed to switch to selected item');
         } finally {
+            this._switchStop = null;
             this._isSwitching = false;
         }
     }
 
     _onPlayerError(error) {
+        if (this._isExiting || this._isDestroyed) return;
         if (this._isSwitching) {
             log.warn('Ignoring player error during item switch:', error);
             return;
@@ -5139,6 +5141,20 @@ class PlayerPage extends Page {
         }
     }
 
+    // Back can arrive while stop() is running or while the next item loads.
+    // Retain the outgoing session until the incoming one has actually started.
+    async _stopForItemSwitch(item, mediaSource, positionTicks, durationTicks, repeat = false) {
+        const transition = { item, mediaSource, positionTicks, durationTicks, ended: this._isPlaybackEnded };
+        this._switchStop = transition;
+        transition.stopping = this._player?.stop?.();
+        await transition.stopping;
+        if (this._isExiting || this._isDestroyed) return;
+        if (repeat) eventBus.emit('player:ended', { item });
+        transition.reported = true;
+        await this._reportPlaybackStoppedOnSwitch(mediaSource, positionTicks, durationTicks, item);
+        transition.loading = true;
+    }
+
     /**
      * Report playback stopped for the item being left (Next, Previous,
      * auto-advance…) without waiting for the server: on a stalled one, the
@@ -5647,6 +5663,7 @@ class PlayerPage extends Page {
 
     onBack() {
         log.info('onBack() called');
+        if (this._isExiting || this._isDestroyed) return true;
 
         if (this._isScreenLocked) {
             this._showLockIndicator();
@@ -5661,16 +5678,16 @@ class PlayerPage extends Page {
             return true;
         }
 
-        // ====================================================================
-        // PHYSICAL / PLATFORM BACK BUTTON TRANSITION GUARD
-        // ====================================================================
-        // Discard any back button presses or synthetic back key events from
-        // the host environment while transitioning tracks. This ensures that
-        // focus jumps or physical remote hits during the brief settle window
-        // do not cancel the upcoming playback session.
-        // ====================================================================
-        if (this._isSwitching) {
-            log.info('Ignoring back event during in-progress track switch.');
+        // Cancel an item switch directly, even if the OSD is still visible.
+        // Live channel tuning uses a separate transition and keeps its guard.
+        if (this._isSwitching && !this._switchStop) return true;
+        if (this._switchStop || (this._isPlaybackEnded && playQueue.pendingNeighbours)) {
+            if (this._osd?.confirmExitModal?.isVisible) return this._osd.confirmExitModal.handleKey('back');
+            if (this._osd && PlayerSettings.get('confirmExitPlayer')) {
+                this._osd.toggleConfirmExitModal(true);
+            } else {
+                this._stopAndExit();
+            }
             return true;
         }
 
@@ -5708,6 +5725,9 @@ class PlayerPage extends Page {
         }
         this._isExiting = true;
 
+        const transition = this._switchStop;
+        const cancelled = transition && (!transition.loading || !this._hasReportedStart) ? transition : null;
+
         // Cancel any pending background single-click play/pause timers
         if (this._bgClickTimer) {
             clearTimeout(this._bgClickTimer);
@@ -5721,14 +5741,21 @@ class PlayerPage extends Page {
         // the player's internal currentItem and mediaSource pointers, which would
         // prevent active track preferences from being captured afterwards.
         // =====================================================================
-        this._captureActiveTrackSelection();
+        if (cancelled) {
+            // Never overwrite the unplayed target's resume point or route to its Details page.
+            this._item = cancelled.item;
+            this._isPlaybackEnded = cancelled.ended;
+        } else {
+            this._captureActiveTrackSelection();
+        }
 
         // Capture session info BEFORE stopping (stop clears internal state)
-        const mediaSource = this._player?.getCurrentMediaSource?.();
-        let positionTicks = this._player?.getCurrentPositionTicks?.() || 0;
+        const mediaSource = cancelled ? cancelled.mediaSource : this._player?.getCurrentMediaSource?.();
+        let positionTicks = cancelled ? cancelled.positionTicks : this._player?.getCurrentPositionTicks?.() || 0;
 
         // Preserve resume position if player never progressed past 0
         if (
+            !cancelled &&
             (!positionTicks || positionTicks === 0) &&
             typeof this._resumePosition === 'number' &&
             this._resumePosition > 0
@@ -5736,16 +5763,17 @@ class PlayerPage extends Page {
             positionTicks = this._resumePosition;
         }
 
-        const durationTicks =
-            this._player?.getDurationTicks?.() || mediaSource?.RunTimeTicks || this._item?.RunTimeTicks || 0;
+        const durationTicks = cancelled
+            ? cancelled.durationTicks
+            : this._player?.getDurationTicks?.() || mediaSource?.RunTimeTicks || this._item?.RunTimeTicks || 0;
 
         try {
-            // Notify plugins that playback is ending — they clean up OSD widgets
-            pluginManager.notifyPlayerStop();
-
-            // Stop the player
-            if (this._player?.stop) {
-                await this._player.stop();
+            if (cancelled && !cancelled.loading) {
+                await cancelled.stopping;
+            } else {
+                pluginManager.notifyPlayerStop();
+                // stop() supersedes an in-flight JellyfinPlayer.play() immediately.
+                await this._player?.stop?.();
             }
 
             // Report stopped with captured values.
@@ -5761,7 +5789,7 @@ class PlayerPage extends Page {
             await this._awaitStopReportBeforeExit(
                 Promise.all([
                     this._pendingStopReport,
-                    this._reportPlaybackStopped(mediaSource, positionTicks, false, durationTicks)
+                    cancelled?.reported ? null : this._reportPlaybackStopped(mediaSource, positionTicks, false, durationTicks)
                 ])
             );
 

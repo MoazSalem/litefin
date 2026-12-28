@@ -2457,6 +2457,12 @@ class App {
         });
 
         eventBus.on('remote:back', () => {
+            // A queue switch needs the same teardown as the TV's physical Back key.
+            const page = router.getCurrentPage();
+            if (page instanceof PlayerPage && (page._realInstance?._switchStop || page._realInstance?._isExiting)) {
+                page.onBack();
+                return;
+            }
             router.back();
         });
 

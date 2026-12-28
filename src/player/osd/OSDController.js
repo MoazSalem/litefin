@@ -848,6 +848,15 @@ export default class OSDController extends Component {
 
         // Bind clicks (Delegate for dynamic content)
         this._osdEl.addEventListener('click', (e) => {
+            // A pointer click on Back may cancel a pending episode. Keep blocking
+            // keyboard-generated clicks from focus changes during decoder teardown.
+            if (this._playerPage?._switchStop && e.detail > 0 && (e.clientX || e.clientY) &&
+                e.target.closest?.('.osd-back-btn')) {
+                e.preventDefault();
+                e.stopPropagation();
+                this._playerPage.onBack();
+                return;
+            }
             /*
              * ========================================================================
              * GHOST CLICK LOCKOUT CHECK
@@ -2696,6 +2705,11 @@ export default class OSDController extends Component {
         }
 
         if (this._playerPage && this._playerPage._isSwitching) {
+            if (this.confirmExitModal?.isVisible) return this.confirmExitModal.handleKey(key);
+            if (key === 'back') {
+                e?.preventDefault();
+                return this._playerPage.onBack();
+            }
             log.debug('OSDController: Ignoring input key event during active track switch:', key);
             return true;
         }
