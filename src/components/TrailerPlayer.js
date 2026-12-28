@@ -1142,10 +1142,13 @@ export class TrailerPlayer extends Component {
     }
 
     _handleKeyDown(e) {
+        // webOS, Tizen, desktop remote (BrowserBack), Escape, Backspace
+        const isBackKey = [461, 10009, 166, 27, 8].includes(e.keyCode);
+
         // While the trailer is actively loading/buffering, suppress OSD reveal so the
         // loading backdrop remains completely clean, while still honoring Back/Exit keys.
         if (this._isLoading) {
-            if (e.keyCode === 461 || e.keyCode === 10009 || e.keyCode === 27 || e.keyCode === 8) {
+            if (isBackKey) {
                 e.preventDefault();
                 e.stopPropagation();
                 this._close();
@@ -1161,7 +1164,6 @@ export class TrailerPlayer extends Component {
         //  3. If the OSD overlay is already hidden, Back press exits playback
         // (Note: The on-screen OSD back button explicitly triggers 'close' and always exits)
         // --------------------------------------------------------------------
-        const isBackKey = e.keyCode === 461 || e.keyCode === 10009 || e.keyCode === 27 || e.keyCode === 8;
         if (isBackKey) {
             e.preventDefault();
             e.stopPropagation();

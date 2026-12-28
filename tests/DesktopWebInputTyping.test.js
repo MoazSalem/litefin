@@ -14,6 +14,7 @@ import vm from 'node:vm';
  *   3. Escape key continues to emit key:back for dialog dismissal.
  *   4. Outside form inputs, standard shortcuts (e.g. K/Space for playPause) function.
  *   5. Up and Down change the volume, unless the focus is in a list added by a plugin.
+ *   6. On desktop, the Back key of a remote (BrowserBack) emits key:back everywhere.
  * ============================================================================
  */
 
@@ -235,5 +236,22 @@ for (const [file, name, keys] of [
         assert.deepEqual(press(), ['remote:volumeup', 'remote:volumedown']);
         harness.setPluginListFocus({});
         assert.deepEqual(press(), ['key:up', 'key:down']);
+    });
+}
+
+for (const [where, tagName, hash] of [
+    ['on a page', 'DIV', '#/details/1'],
+    ['in the player', 'DIV', '#/player'],
+    ['in a text input', 'INPUT', '#/search']
+]) {
+    test(`desktopAdapter: the Back key of a remote goes back ${where}`, () => {
+        const harness = setupAdapterTest('./src/desktop/DesktopAdapter.js', 'desktopAdapter', 'DESKTOP_KEYS');
+        harness.setActiveElement({ tagName, type: 'text' });
+        harness.mockWindow.location.hash = hash;
+
+        const res = harness.dispatchKey('BrowserBack', 166);
+
+        assert.equal(res.prevented, true);
+        assert.deepEqual(harness.emittedEvents.map((e) => e.event), ['key:back']);
     });
 }
