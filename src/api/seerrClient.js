@@ -19,6 +19,8 @@ import { buildGenreSliderItems, buildStudioItems, buildNetworkItems } from '../u
 
 const log = logger.create('SeerrClient');
 const API_ROOT = '/Litefin/Seerr';
+// Seerr requests can stall while Jellyfin continues serving other endpoints.
+const SEERR_REQUEST_OPTIONS = { suppressOfflineEvent: true };
 
 /**
  * Attaches the ready-to-render status badge to a normalized item.
@@ -158,7 +160,7 @@ export class SeerrClient {
                 const payload = await api.get(
                     `${API_ROOT}/Status`,
                     {},
-                    { silent: true, warnOnError: true, timeout: 8000 }
+                    { ...SEERR_REQUEST_OPTIONS, silent: true, warnOnError: true, timeout: 8000 }
                 );
 
                 this._status = {
@@ -310,11 +312,11 @@ export class SeerrClient {
         try {
             if (method === 'POST') {
                 this.clearResponseCache();
-                return await api.post(`${API_ROOT}${path}`, options.body);
+                return await api.post(`${API_ROOT}${path}`, options.body, SEERR_REQUEST_OPTIONS);
             }
             if (method === 'DELETE') {
                 this.clearResponseCache();
-                return await api.delete(`${API_ROOT}${path}`);
+                return await api.delete(`${API_ROOT}${path}`, SEERR_REQUEST_OPTIONS);
             }
 
             const now = Date.now();
@@ -328,7 +330,10 @@ export class SeerrClient {
                 return cached.data;
             }
 
-            const data = await api.get(`${API_ROOT}${path}`, null, options.silent ? { silent: true } : {});
+            const data = await api.get(`${API_ROOT}${path}`, null, {
+                ...SEERR_REQUEST_OPTIONS,
+                silent: options.silent
+            });
             this._cache.set(cacheKey, { data, timestamp: now });
             return data;
         } catch (err) {
