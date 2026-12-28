@@ -108,6 +108,14 @@ const KNOWN_PROBES = {
         probeEndpoint: () => `/JellyfinHelper/Discovery/My`,
         noItemRequired: true,
         dataEndpoint: () => `/JellyfinHelper/Discovery/My`
+    },
+
+    // X-Ray: https://github.com/jobinlawrance/jellyfin-xray
+    // /XRay/Info (since 0.1.10) only needs an authenticated user.
+    xray: {
+        probeEndpoint: () => `/XRay/Info`,
+        noItemRequired: true,
+        dataEndpoint: (itemId) => `/XRay/Items/${itemId}`
     }
 };
 
@@ -352,7 +360,8 @@ class ServerPluginClient {
             'mdblist-ratings': ['mdblist', 'mdb list', 'mdblist ratings'],
             'home-screen-sections': ['home screen sections', 'homescreensections'],
             'jellyfin-helper': ['jellyfin helper', 'jellyfinhelper'],
-            litefin: ['litefin']
+            litefin: ['litefin'],
+            xray: ['x-ray']
         };
 
         const namesToCheck = NAME_MAP[pluginId] || [pluginId.toLowerCase()];
