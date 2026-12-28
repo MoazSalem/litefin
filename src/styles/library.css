@@ -644,6 +644,16 @@ html[data-layout-tier="ultra-legacy"] .virtual-grid-row .media-card {
     border-radius: var(--jf-border-radius-lg);
 }
 
+/* Restore 1:1 square aspect ratio for square cards (music albums, artists, etc.)
+   inside library grids. Without this selector, the default 2:3 portrait rule above
+   overrides .media-card.square .card-image in home.css because both share (0,3,0)
+   specificity and library.css loads after home.css. */
+.library-grid .media-card.square .card-image {
+    /* Maintain 1:1 ratio via padding hack for legacy Chromium compatibility */
+    padding-bottom: 100%;
+    height: 0;
+}
+
 .library-grid .media-card .card-image img {
     position: absolute;
     top: 0;

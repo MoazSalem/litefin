@@ -855,13 +855,16 @@ class CardRenderer {
                 }
             }
             /*
-             * Bound the decoded texture on both axes. Poster slots are 2:3 and
-             * landscape slots 16:9; deriving maxHeight from the final width
-             * (after the card override above) prevents the server from sending a
-             * taller source than the card can ever display.
+             * Bound the decoded texture on both axes. Square slots (music albums,
+             * artists, and expanded person cards) are 1:1, poster slots are 2:3,
+             * and landscape slots are 16:9. Deriving maxHeight from the final
+             * width (after any dynamic cardWidth override above) stops the server
+             * from delivering taller sources than the card can display.
              */
             if (!getUrlOptions.maxHeight && getUrlOptions.maxWidth) {
-                const aspectRatio = imageType === 'Primary' ? 1.5 : 9 / 16;
+                const isSquareSlot =
+                    type === 'square' || type === 'artist' || (isExpanded && type === 'person');
+                const aspectRatio = imageType === 'Primary' ? (isSquareSlot ? 1 : 1.5) : 9 / 16;
                 getUrlOptions = {
                     ...getUrlOptions,
                     maxHeight: Math.round(getUrlOptions.maxWidth * aspectRatio)

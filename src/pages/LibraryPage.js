@@ -2697,6 +2697,8 @@ class LibraryPage extends Page {
                             genreId: genre.Id,
                             isLazy: false, // Data is fully loaded
                             items: itemsResult.Items || [],
+                            // Render 1:1 album-cover cards inside music genre rows without affecting other libraries
+                            ...(collectionType === 'music' ? { cardType: 'square' } : {}),
                             contextType: 'genre'
                         };
                     } catch (err) {
@@ -3798,6 +3800,8 @@ class LibraryPage extends Page {
         const EAGER_ROWS = isListView ? 6 : 3;
         const eagerRowsCount = Math.min(poolRows, EAGER_ROWS);
         const viewMode = this.state.viewMode || 'poster';
+        // Match deferred skeleton row geometry to 1:1 square cards in music libraries
+        const skeletonViewMode = resolvedCardType === 'square' ? 'square' : viewMode;
         const cardLabelStyle = storage.getItem('pref:cardLabelStyle') || 'default';
         const skeletonHideLabels = cardLabelStyle === 'hidden';
 
@@ -3811,7 +3815,7 @@ class LibraryPage extends Page {
             if (isSkipLazy || r < eagerRowsCount) {
                 rowsHtml += `<div class="virtual-grid-row" data-row-index="${r}">${this._buildGridChunkHtml(rowItems)}</div>`;
             } else {
-                rowsHtml += `<div class="virtual-grid-row" data-row-index="${r}" data-skeleton="true">${CardRenderer.createSkeletonHtml(rowItems.length, isLandscape, viewMode, skeletonHideLabels)}</div>`;
+                rowsHtml += `<div class="virtual-grid-row" data-row-index="${r}" data-skeleton="true">${CardRenderer.createSkeletonHtml(rowItems.length, isLandscape, skeletonViewMode, skeletonHideLabels)}</div>`;
             }
         }
         grid.innerHTML = rowsHtml;
@@ -3855,7 +3859,7 @@ class LibraryPage extends Page {
                 let extraHtml = '';
                 for (let r = poolRows; r < wanted; r++) {
                     const rowItems = items.slice(r * columns, Math.min(items.length, (r + 1) * columns));
-                    extraHtml += `<div class="virtual-grid-row" data-row-index="${r}" data-skeleton="true">${CardRenderer.createSkeletonHtml(rowItems.length, isLandscape, viewMode, skeletonHideLabels)}</div>`;
+                    extraHtml += `<div class="virtual-grid-row" data-row-index="${r}" data-skeleton="true">${CardRenderer.createSkeletonHtml(rowItems.length, isLandscape, skeletonViewMode, skeletonHideLabels)}</div>`;
                 }
                 grid.insertAdjacentHTML('beforeend', extraHtml);
                 poolRows = wanted;
@@ -5497,6 +5501,8 @@ class LibraryPage extends Page {
                 return;
             }
 
+            const isMusicGenre =
+                this.state.libraryInfo?.CollectionType === 'music' || this.state.viewType === 'MusicGenres';
             const html = items
                 .map((item) =>
                     // ==========================================================
@@ -5505,10 +5511,11 @@ class LibraryPage extends Page {
                     // These genre category row items are rendered as a vertical grid
                     // (.genre-grid-items), so they must use isGrid: true to avoid
                     // horizontal expansions that would overlap column siblings.
+                    // Music genres use square cards; other libraries keep posters.
                     // ==========================================================
                     CardRenderer.createCardHtml(item, {
                         isLandscape: false, // Genres usually mix, but mostly posters
-                        type: 'poster',
+                        type: isMusicGenre ? 'square' : 'poster',
                         isGrid: true
                     })
                 )
