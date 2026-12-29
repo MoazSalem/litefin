@@ -31,7 +31,7 @@ function createPlayer(backendType) {
         PlayerEvent: { PLAY: 'play' }
     });
     const methods = vm.runInContext(
-        `({\n${extractMethod('unpause() {')},\n${extractMethod('get queuesPostSeekPlay() {')}\n})`,
+        `({\n${extractMethod('unpause() {')},\n${extractMethod('_emitPlaybackEvent(type, data) {')},\n${extractMethod('get queuesPostSeekPlay() {')}\n})`,
         context
     );
     const calls = [];

@@ -136,6 +136,11 @@ const METHODS = [
     'async play(options) {',
     'async stop(options = {}) {',
     '_handleBackendEvent(event) {',
+    '_emitPlaybackEvent(type, data) {',
+    'unpause() {',
+    'get queuesPostSeekPlay() {',
+    'get isSeeking() {',
+    'seek(positionTicks, options = {}) {',
     'getPlaybackMode() {',
     '_abandonSupersededPlay(stage) {',
     'async _playAfterRestartPause(options, pauseMs) {',
@@ -300,4 +305,48 @@ test("JellyfinPlayer + WebOSPlayer: Back during the startup restart resolves the
 
     await player.stop();
     assert.strictEqual(await page.playing, false);
+});
+
+test('JellyfinPlayer + WebOSPlayer: user play and decoded playback each reach listeners once per transition', async () => {
+    const player = createPlayer();
+    const page = await startPagePlay(player, 1);
+    assert.strictEqual(await page.playing, true);
+    const video = player._backend._videoElement;
+    const playbackEvents = () => player.events.filter((event) => ['play', 'playing', 'waiting', 'pause'].includes(event));
+    player.events.length = 0;
+
+    video.fire('play');
+    video.fire('playing');
+    video.fire('playing');
+    assert.deepStrictEqual(playbackEvents(), ['play', 'playing']);
+
+    video.pause();
+    video.fire('pause');
+    player.unpause();
+    video.fire('play');
+    video.fire('playing');
+    assert.deepStrictEqual(playbackEvents(), ['play', 'playing', 'pause', 'play', 'playing']);
+
+    player.events.length = 0;
+    video.fire('waiting');
+    video.fire('playing');
+    video.fire('playing');
+    assert.deepStrictEqual(playbackEvents(), ['waiting', 'playing']);
+
+    player.events.length = 0;
+    player.seek(900000000);
+    // The seeked handler calls _onPlaying directly, and native playing follows it.
+    video.fire('seeked');
+    video.fire('playing');
+    assert.deepStrictEqual(playbackEvents(), ['playing']);
+    assert.ok(player.events.includes('timeupdate'));
+    assert.strictEqual(player.isSeeking, false);
+
+    const next = await startPagePlay(player, 1);
+    assert.strictEqual(await next.playing, true);
+    player.events.length = 0;
+    video.fire('play');
+    video.fire('playing');
+    assert.deepStrictEqual(playbackEvents(), ['play', 'playing']);
+    await player.stop();
 });

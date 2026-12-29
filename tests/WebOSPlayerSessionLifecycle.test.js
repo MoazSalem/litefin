@@ -87,6 +87,7 @@ const createdVideos = [];
 const documentTarget = createEventTarget({});
 
 globalThis.window = { innerWidth: 1920, innerHeight: 1080, screen: { width: 1920, height: 1080 } };
+globalThis.requestAnimationFrame = (callback) => queueMicrotask(callback);
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {}, key: () => null, length: 0 };
 globalThis.document = Object.assign(documentTarget, {
     documentElement: { clientWidth: 1920, clientHeight: 1080 },
@@ -479,6 +480,82 @@ const track = (gainDb) => ({
     mediaSource: {}
 });
 const movie = { url: 'http://srv/Videos/m/stream.mkv', item: { Type: 'Movie', MediaType: 'Video' }, mediaSource };
+
+test('WebOSPlayer: concurrent stop calls share one surface detach, including the paint fallback', async (t) => {
+    const { player, container } = createPlayer();
+    await playAndStart(player, movie);
+    const video = player.getVideoElement();
+    const append = t.mock.method(container, 'appendChild');
+    const remove = t.mock.method(container, 'removeChild');
+    const load = t.mock.method(video, 'load');
+    t.mock.method(globalThis, 'requestAnimationFrame', () => {});
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    let finished = false;
+    const stopping = player.stop();
+    stopping.then(() => (finished = true));
+    assert.strictEqual(player.stop(), stopping);
+    assert.strictEqual(load.mock.callCount(), 1);
+    assert.strictEqual(remove.mock.callCount(), 1);
+    assert.strictEqual(append.mock.callCount(), 1);
+    assert.strictEqual(video.listenerCount('playing'), 0);
+    assert.strictEqual(video.src, '');
+    assert.strictEqual(video.style.visibility, 'hidden');
+
+    t.mock.timers.tick(31);
+    await flush();
+    assert.strictEqual(finished, false);
+    t.mock.timers.tick(1);
+    await stopping;
+    assert.strictEqual(player.stop(), stopping);
+    player.destroy();
+    assert.strictEqual(load.mock.callCount(), 1);
+    assert.strictEqual(remove.mock.callCount(), 2, 'destroy removes the video');
+    assert.strictEqual(append.mock.callCount(), 1, 'destroy does not reattach the video');
+    assert.deepStrictEqual(container.children, []);
+    assert.strictEqual(container.style.backgroundColor, '');
+});
+
+test('WebOSPlayer: a stop finishing after a new track starts leaves its source and audio graph intact', async (t) => {
+    t.mock.method(globalThis, 'requestAnimationFrame', () => {});
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    window.AudioContext = StrictAudioContext;
+    t.after(() => delete window.AudioContext);
+    const { player, container } = createPlayer();
+    await playAndStart(player, track(-6));
+    const first = player.getVideoElement();
+    const append = t.mock.method(container, 'appendChild');
+    const remove = t.mock.method(container, 'removeChild');
+
+    const stopping = player.stop();
+    assert.strictEqual(remove.mock.callCount(), 1);
+    assert.strictEqual(append.mock.callCount(), 1);
+    assert.strictEqual(player._audioGraph, null);
+
+    const nextOptions = { ...track(-12), url: 'http://srv/Audio/2/stream.mp3' };
+    await playAndStart(player, nextOptions);
+    const next = player.getVideoElement();
+    const graph = player._audioGraph;
+    assert.notStrictEqual(next, first);
+    assert.strictEqual(graph.element, next);
+
+    t.mock.timers.tick(32);
+    await stopping;
+    assert.strictEqual(player.getVideoElement(), next);
+    assert.strictEqual(player._audioGraph, graph);
+    assert.strictEqual(player._currentPlayOptions, nextOptions);
+    assert.strictEqual(player._currentSrc, nextOptions.url);
+    assert.strictEqual(next.src, nextOptions.url);
+    assert.strictEqual(remove.mock.callCount(), 1);
+
+    const nextStop = player.stop();
+    assert.notStrictEqual(nextStop, stopping);
+    assert.strictEqual(player._audioGraph, null);
+    assert.strictEqual(remove.mock.callCount(), 2);
+    t.mock.timers.tick(32);
+    await nextStop;
+    player.destroy();
+});
 
 test('WebOSPlayer: normalization works for every queued track and the next movie keeps its audio path', async () => {
     window.AudioContext = StrictAudioContext;

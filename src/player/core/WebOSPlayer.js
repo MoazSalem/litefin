@@ -420,6 +420,7 @@ export class WebOSPlayer {
         // items, so anything left behind would otherwise act on the next item.
         this._sessionId = 0;
         this._sessionCleanups = [];
+        this._stopPromise = null;
         // True while play() waits for the first 'canplay' (the load waiter owns load errors)
         this._loadPending = false;
         // Seek being watched until it lands (_watchSeek)
@@ -854,6 +855,7 @@ export class WebOSPlayer {
 
         // A new session: drops listeners, timers and the pending load of the
         // previous one (its play() promise rejects with PlaybackAbortedError).
+        this._stopPromise = null;
         this._beginSession();
         this._cancelResume();
 
@@ -2566,16 +2568,22 @@ export class WebOSPlayer {
     _restoreVideoAfterResume(video) {
         this._resumeVideoSuppressed = false;
         const targetVideo = video || this._videoElement;
-        if (targetVideo) {
-            targetVideo.style.opacity = '';
-            targetVideo.style.visibility = '';
-            /*
-             * Reassert transparent background on restored video presentation to
-             * ensure hardware video overlay punch-through remains unobstructed.
-             */
-            targetVideo.style.backgroundColor = 'transparent';
-            log.debug('WebOSPlayer: Restored video visibility after resume landing');
+        if (!targetVideo) return;
+
+        // New and reused video elements can be hidden outside the resume gate.
+        if (
+            targetVideo.style.opacity === '' &&
+            targetVideo.style.visibility === '' &&
+            targetVideo.style.backgroundColor === 'transparent'
+        ) {
+            return;
         }
+
+        targetVideo.style.opacity = '';
+        targetVideo.style.visibility = '';
+        // The hardware video plane needs a transparent element above it.
+        targetVideo.style.backgroundColor = 'transparent';
+        log.debug('WebOSPlayer: Restored video visibility after resume landing');
     }
 
     /**
@@ -2681,7 +2689,19 @@ export class WebOSPlayer {
      * only the source and event bindings are reset.
      * @returns {Promise<void>}
      */
-    async stop() {
+    stop() {
+        // stop() and destroy() may both end the same playback session.
+        if (this._stopPromise) return this._stopPromise;
+
+        const stopping = (this._stopPromise = this._stopSession());
+        stopping.catch(() => {
+            if (this._stopPromise === stopping) this._stopPromise = null;
+        });
+        return stopping;
+    }
+
+    /** @private */
+    async _stopSession() {
         // Drop the session's listeners/timers; a pending play() rejects with PlaybackAbortedError
         this._disableNativeSubtitle();
         this._endSession();
@@ -2736,60 +2756,37 @@ export class WebOSPlayer {
                 video.removeChild(video.firstChild);
             }
             video.load();
-
-            // ── WebOS Chromium GPU surface release ───────────────────────────
-            //
-            // WebOS uses the same embedded Chromium compositor as Tizen's HTML
-            // backend. A <video> element remaining in the DOM after src is cleared
-            // still holds its decoded frame buffer as a GPU texture. For 4K content
-            // this can be 20–80MB of VRAM that the compositor cannot reclaim,
-            // resulting in GPU memory fragmentation that shows up as glitching UI
-            // (flickering icons, white flashes) on the next page.
-            //
-            // Temporarily removing the element from the DOM signals the compositor
-            // to release the GPU surface. We immediately re-insert it so that
-            // _ensureVideoElement() can reuse the same DOM node on the next play().
-            //
-            if (video.parentNode) {
-                const parent = video.parentNode;
-                parent.removeChild(video);
-                parent.appendChild(video);
-                log.debug('stop(): video element cycled out/in DOM to flush GPU surface');
-
-                // Yield one paint frame (capped at 32ms if the tab is hidden and rAF pauses)
-                // so the embedded compositor gets a tick to reclaim the detached GPU surface
-                // before the next play() attaches a new source.
-                await new Promise((resolve) => {
-                    let settled = false;
-                    const done = () => {
-                        if (settled) return;
-                        settled = true;
-                        resolve();
-                    };
-                    const fallback = setTimeout(done, 32);
-                    if (typeof requestAnimationFrame === 'function') {
-                        requestAnimationFrame(() => {
-                            clearTimeout(fallback);
-                            done();
-                        });
-                    }
-                });
-            }
         }
 
-        // --------------------------------------------------------------------
-        // Audio normalization: an element routed into Web Audio cannot be routed
-        // back, and closing its AudioContext silences it. Release the graph with
-        // the element; the next item starts on a fresh <video>.
-        // --------------------------------------------------------------------
+        // Detach the video so the webOS compositor releases its decoded GPU surface.
+        const parent = video?.parentNode;
         if (this._audioGraph) {
+            // A Web Audio source captures its element for life, so discard both together.
             this._replaceVideoElement();
+        } else if (parent) {
+            parent.removeChild(video);
+            parent.appendChild(video);
+            log.debug('stop(): video element cycled out/in DOM to flush GPU surface');
         }
 
         this._currentSrc         = null;
         this._currentPlayOptions = null;
         this._started            = false;
         this._timeUpdated        = false;
+
+        if (parent) {
+            // Give the compositor a paint frame, capped for hidden tabs. All
+            // session cleanup is already done in case play() starts meanwhile.
+            await new Promise((resolve) => {
+                const fallback = setTimeout(resolve, 32);
+                if (typeof requestAnimationFrame === 'function') {
+                    requestAnimationFrame(() => {
+                        clearTimeout(fallback);
+                        resolve();
+                    });
+                }
+            });
+        }
     }
 
     /**

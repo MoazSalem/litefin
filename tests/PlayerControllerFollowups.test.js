@@ -172,6 +172,7 @@ const PLAYER_METHODS = [
     'async play(options) {',
     'async stop(options = {}) {',
     '_handleBackendEvent(event) {',
+    '_emitPlaybackEvent(type, data) {',
     'getPlaybackMode() {',
     'getMaxBitrate() {',
     '_abandonSupersededPlay(stage) {',

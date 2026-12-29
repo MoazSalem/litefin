@@ -41,6 +41,7 @@ const playerEventSource = source
 
 const METHODS = [
     '_handleBackendEvent(event) {',
+    '_emitPlaybackEvent(type, data) {',
     '_isAwaitingResumeAdvance(time) {',
     '_finishResumeWait(message) {',
     '_clearResumeAdvanceWait() {'
@@ -89,17 +90,24 @@ function createPlayer({ backendType = 'webos', autoPlay } = {}) {
 
 const timeUpdate = (player, time) => player._handleBackendEvent({ type: 'timeupdate', data: { time } });
 const playingCount = (player) => player.events.filter((e) => e === 'playing').length;
+const playEvents = (player) => player.events.filter((e) => e === 'play' || e === 'playing');
+const nativePlay = (player) => {
+    player._handleBackendEvent({ type: 'play' });
+    player._handleBackendEvent({ type: 'playing' });
+};
 
 test('JellyfinPlayer: a resume that only landed keeps the loading screen until playback advances', (t) => {
     t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     const player = createPlayer();
 
     // The seek lands at metadata time: no frame decoded yet
+    nativePlay(player);
     timeUpdate(player, RESUME_S);
     timeUpdate(player, RESUME_S);
     t.mock.timers.tick(8000);
     timeUpdate(player, RESUME_S);
     assert.strictEqual(playingCount(player), 0, 'loading screen dismissed before a frame played');
+    assert.deepStrictEqual(playEvents(player), []);
     assert.ok(!player.events.includes('timeupdate'), 'time reported while the loading screen is up');
 
     // Frames start: time moves
@@ -107,6 +115,8 @@ test('JellyfinPlayer: a resume that only landed keeps the loading screen until p
     assert.strictEqual(playingCount(player), 1);
     assert.strictEqual(player._pendingStartPositionTicks, null);
     assert.strictEqual(player._isPaused, false);
+    nativePlay(player);
+    assert.deepStrictEqual(playEvents(player), ['play', 'playing']);
 
     // No second dismissal from the limit timer
     t.mock.timers.tick(60000);
@@ -123,6 +133,19 @@ test('JellyfinPlayer: the loading screen is not held for good on a start that ne
     t.mock.timers.tick(1000);
     assert.strictEqual(playingCount(player), 1);
     assert.strictEqual(player._pendingStartPositionTicks, null);
+    nativePlay(player);
+    assert.deepStrictEqual(playEvents(player), ['play', 'playing']);
+});
+
+test('JellyfinPlayer: falling back to the actual position emits one play and one playing', () => {
+    const player = createPlayer();
+    nativePlay(player);
+    assert.deepStrictEqual(playEvents(player), []);
+    timeUpdate(player, 3);
+
+    assert.strictEqual(player._pendingStartPositionTicks, null);
+    nativePlay(player);
+    assert.deepStrictEqual(playEvents(player), ['play', 'playing']);
 });
 
 test('JellyfinPlayer: a stopped start is not dismissed late by the limit timer', (t) => {

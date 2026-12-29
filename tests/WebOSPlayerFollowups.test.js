@@ -101,6 +101,7 @@ const createdVideos = [];
 const documentTarget = createEventTarget({});
 
 globalThis.window = { innerWidth: 1920, innerHeight: 1080, screen: { width: 1920, height: 1080 } };
+globalThis.requestAnimationFrame = (callback) => queueMicrotask(callback);
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {}, key: () => null, length: 0 };
 globalThis.document = Object.assign(documentTarget, {
     documentElement: { clientWidth: 1920, clientHeight: 1080 },
@@ -214,6 +215,53 @@ test('WebOSPlayer: the video box is written only when it changes', async () => {
     player._videoElement.fire('loadedmetadata');
     assert.strictEqual(player._videoElement.style.width, '1280px');
     assert.strictEqual(player._videoElement.style.left, '0px');
+});
+
+test('WebOSPlayer: a reveal restores a hidden video once and preserves the resume gate', async () => {
+    const { player } = createPlayer();
+    const video = player.getVideoElement();
+    const presentationWrites = [];
+    video.style = new Proxy(video.style, {
+        set(target, key, value) {
+            if (['opacity', 'visibility', 'backgroundColor'].includes(key)) presentationWrites.push(key);
+            return Reflect.set(target, key, value);
+        }
+    });
+
+    assert.strictEqual(video.style.visibility, 'hidden');
+    assert.strictEqual(player._resumeVideoSuppressed, false);
+    video.paused = false;
+    video.fire('playing');
+    assert.strictEqual(video.style.visibility, '');
+    assert.strictEqual(video.style.opacity, '');
+    assert.strictEqual(video.style.backgroundColor, 'transparent');
+
+    presentationWrites.length = 0;
+    video.fire('playing');
+    video.fire('seeked');
+    assert.deepStrictEqual(presentationWrites, []);
+
+    await player.stop();
+    player._suppressVideoForResume(video);
+    player._robustSeekPending = true;
+    player.getVideoElement().fire('playing');
+    assert.strictEqual(player._resumeVideoSuppressed, true);
+    assert.strictEqual(video.style.visibility, 'hidden');
+
+    player._robustSeekPending = false;
+    video.fire('playing');
+    assert.strictEqual(player._resumeVideoSuppressed, false);
+    assert.strictEqual(video.style.visibility, '');
+    assert.strictEqual(video.style.backgroundColor, 'transparent');
+
+    await playAndStart(player, { url: 'http://srv/Videos/b/stream.mkv', mediaSource });
+    await player.stop();
+    assert.strictEqual(video.style.visibility, 'hidden');
+    await playAndStart(player, { url: 'http://srv/Videos/c/stream.mkv', mediaSource });
+    assert.strictEqual(player.getVideoElement(), video);
+    assert.strictEqual(video.style.visibility, '');
+    assert.strictEqual(video.style.backgroundColor, 'transparent');
+    await player.stop();
 });
 
 /** Old webOS (Chromium < 79) with the Luna bridge: aspect modes go through the TV's video output service */

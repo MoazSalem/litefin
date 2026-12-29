@@ -262,6 +262,8 @@ export class JellyfinPlayer extends EventEmitter {
         this._currentPlayOptions = null;
         this._isPlaying = false;
         this._isPaused = false;
+        this._playEmitted = false;
+        this._playingEmitted = false;
         // Quality picked in the OSD (null: Auto). Only that forces a transcode;
         // the global limit (maxBitrateInternet) is the MaxStreamingBitrate the
         // device profiles send for every item.
@@ -747,16 +749,8 @@ export class JellyfinPlayer extends EventEmitter {
                     // The resume seek was lost or discarded by the underlying platform demuxer.
                     // Release the pending start lock immediately so the OSD seekbar, timeline,
                     // and SubtitleManager track the real decoder position instead of freezing for 15 seconds.
-                    this._pendingStartPositionTicks = null;
-                    this._clearResumeAdvanceWait();
                     log.warn(`Resume fallback: decoder playing at ${effectiveCurrentTime}s but expected ${targetSec}s. Syncing UI to decoder.`);
-
-                    // Restore active playing state even upon fallback
-                    this._isPaused = false;
-                    this._subtitleManager?.play();
-
-                    this.emit(PlayerEvent.PLAY);
-                    this.emit(PlayerEvent.PLAYING);
+                    this._finishResumeWait();
                 } else {
                     // Still waiting to reach target time. Suppress early timeupdates.
                     return;
@@ -771,11 +765,16 @@ export class JellyfinPlayer extends EventEmitter {
 
         // Sync internal state
         if (event.type === PlayerEvent.PAUSE) {
+            this._playEmitted = false;
+            this._playingEmitted = false;
             this._isPaused = true;
             this._subtitleManager?.pause();
         } else if (event.type === PlayerEvent.PLAY || event.type === PlayerEvent.PLAYING) {
             this._isPaused = false;
             this._subtitleManager?.play();
+        } else if (event.type === PlayerEvent.WAITING) {
+            // Buffering can recover without another play request.
+            this._playingEmitted = false;
         }
 
         // webOS carries out a seek on a paused element only once playback starts:
@@ -1393,7 +1392,23 @@ export class JellyfinPlayer extends EventEmitter {
         }
 
         // Re-emit events from backend
+        if (event.type === PlayerEvent.PLAY || event.type === PlayerEvent.PLAYING) {
+            this._emitPlaybackEvent(event.type, event.data);
+            return;
+        }
         this.emit(event.type, event.data);
+    }
+
+    /** Only notify listeners once per play request or return to active playback. @private */
+    _emitPlaybackEvent(type, data) {
+        if (type === PlayerEvent.PLAY) {
+            if (this._playEmitted) return;
+            this._playEmitted = true;
+        } else {
+            if (this._playingEmitted) return;
+            this._playingEmitted = true;
+        }
+        this.emit(type, data);
     }
 
     /**
@@ -1500,20 +1515,20 @@ export class JellyfinPlayer extends EventEmitter {
     /**
      * End the resume wait: the loading screen goes and playback state is synced.
      * @private
-     * @param {string} message - Log line
+     * @param {string} [message] - Log line
      */
     _finishResumeWait(message) {
         this._clearResumeAdvanceWait();
         this._pendingStartPositionTicks = null;
-        log.info(message);
+        if (message) log.info(message);
 
         // Synchronize logical paused state — playback has safely engaged at the target position
         this._isPaused = false;
         this._subtitleManager?.play();
 
         // Emit PLAY followed by PLAYING so OSD and higher layers reflect active playback immediately
-        this.emit(PlayerEvent.PLAY);
-        this.emit(PlayerEvent.PLAYING);
+        this._emitPlaybackEvent(PlayerEvent.PLAY);
+        this._emitPlaybackEvent(PlayerEvent.PLAYING);
     }
 
     /** @private */
@@ -2571,6 +2586,8 @@ export class JellyfinPlayer extends EventEmitter {
 
             // Instruct the resolved backend (TizenAVPlayer, WebOSPlayer, or HTML5) to initialize
             try {
+                this._playEmitted = false;
+                this._playingEmitted = false;
                 options.timing?.mark(`backend:${this._backendType}:${playMethod}`);
                 await this._backend.play(backendOptions);
             } catch (backendErr) {
@@ -2891,7 +2908,9 @@ export class JellyfinPlayer extends EventEmitter {
         this._subtitleManager?.play();
 
         // Notify listeners that playback has been resumed
-        this.emit(PlayerEvent.PLAY);
+        if (this._pendingStartPositionTicks == null) {
+            this._emitPlaybackEvent(PlayerEvent.PLAY);
+        }
 
         // Instruct active hardware backend to unpause
         this._backend?.unpause();
@@ -2927,7 +2946,7 @@ export class JellyfinPlayer extends EventEmitter {
 
         // Ends any play() request still loading (see play())
         const replacedRequest = this._playRequestId || 0;
-        this._playRequestId = replacedRequest + 1;
+        const request = (this._playRequestId = replacedRequest + 1);
         this._clearResumeAdvanceWait();
 
         // --------------------------------------------------------------------
@@ -2962,6 +2981,8 @@ export class JellyfinPlayer extends EventEmitter {
         if (this._backend) {
             await this._backend.stop();
         }
+        // A newer request has taken ownership while the backend was stopping.
+        if (request !== this._playRequestId) return;
 
         // Only clear state if NOT restarting
         if (!isRestartStop) {
@@ -2976,6 +2997,8 @@ export class JellyfinPlayer extends EventEmitter {
 
         this._isPlaying = false;
         this._isPaused = false;
+        this._playEmitted = false;
+        this._playingEmitted = false;
         this._isSeeking = false;
         this._pendingPlayAfterSeek = false;
         const clearTimer = typeof clearTimeout !== 'undefined'
@@ -3007,6 +3030,7 @@ export class JellyfinPlayer extends EventEmitter {
     seek(positionTicks, options = {}) {
         // High-Priority State Update: Indicate that seeking is actively occurring
         this._isSeeking = true;
+        this._playingEmitted = false;
         this._seekTargetTicks = positionTicks;
         this._seekStartedAt = Date.now();
 

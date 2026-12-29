@@ -218,6 +218,30 @@ test('JellyfinPlayer: a backend that settles after stop() does not mark the stop
     assert.ok(!player.events.includes('playbackstart'), 'start reported for stopped playback');
 });
 
+test('JellyfinPlayer: a stop that settles late leaves a newer playback session intact', async () => {
+    const player = createPlayer();
+    const first = player.play(playOptions('a'));
+    await flush();
+    player.infoRequests[0].resolve(playbackInfoFor('a'));
+    assert.strictEqual(await first, true);
+
+    const backendStop = deferred();
+    player._backend.stop = () => backendStop.promise;
+    const stopping = player.stop();
+    const second = player.play(playOptions('b'));
+    await flush();
+    player.infoRequests[1].resolve(playbackInfoFor('b'));
+    assert.strictEqual(await second, true);
+
+    backendStop.resolve();
+    await stopping;
+    assert.strictEqual(player._currentItem.Id, 'b');
+    assert.strictEqual(player._currentMediaSource.Id, 'b');
+    assert.strictEqual(player._currentPlayOptions.itemId, 'b');
+    assert.strictEqual(player._isPlaying, true);
+    assert.ok(!player.events.includes('stop'));
+});
+
 test('JellyfinPlayer: Back during the pause of a restart cancels the restart', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const player = createPlayer();
