@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { hasKnownEmptyChapters, backfillPlaybackItem } from '../src/api/ItemMetadata.js';
 
 /**
  * ============================================================================
@@ -40,6 +41,8 @@ const quietLog = { info() {}, debug() {}, warn() {}, error() {} };
  */
 function createPlayer(signatures, { settings = {}, globals = {} } = {}) {
     const context = vm.createContext({
+        hasKnownEmptyChapters,
+        backfillPlaybackItem,
         // Restart flows wait 300–500 ms between stop() and play(); skip that here
         setTimeout: (fn) => setTimeout(fn, 0),
         clearTimeout,

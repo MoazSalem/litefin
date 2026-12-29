@@ -35,7 +35,7 @@ function createPrewarmManager() {
                 error() {}
             })
         },
-        api: {},
+        api: { itemMetadataScope: null },
         PlayerSettings: {
             get: () => true
         },

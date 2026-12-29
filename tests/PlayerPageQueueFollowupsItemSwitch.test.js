@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { backfillPlaybackItem, hasFreshFullItemMetadata, isPlaybackVideoItem } from '../src/api/ItemMetadata.js';
 
 /**
  * ============================================================================
@@ -95,6 +96,9 @@ function createPage({ repeatMode = 'RepeatNone', live = false, confirmExit = fal
         stampPlaylistItemId: () => 'playlist-item'
     };
     const context = vm.createContext({
+        backfillPlaybackItem,
+        hasFreshFullItemMetadata,
+        isPlaybackVideoItem,
         setTimeout,
         clearTimeout,
         Promise,

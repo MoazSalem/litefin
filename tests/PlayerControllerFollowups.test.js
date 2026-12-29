@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { backfillPlaybackItem, hasKnownEmptyChapters } from '../src/api/ItemMetadata.js';
 
 /**
  * ============================================================================
@@ -192,6 +193,8 @@ function createPlayer({ methods = [], settings = {}, globals = {} } = {}) {
     const profiles = [];
     const context = vm.createContext(
         playerGlobals(settings, {
+            backfillPlaybackItem,
+            hasKnownEmptyChapters,
             buildJellyfinProfile: (options) => {
                 profiles.push(options);
                 return { Name: 'stub', DirectPlayProfiles: [{}] };

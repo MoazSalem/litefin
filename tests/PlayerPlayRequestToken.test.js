@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { backfillPlaybackItem, hasKnownEmptyChapters, recordItemMetadata } from '../src/api/ItemMetadata.js';
 
 /**
  * ============================================================================
@@ -67,8 +68,10 @@ function playbackInfoFor(itemId) {
  * A stub player running the real play()/stop(). PlaybackInfo requests wait on
  * `infoRequests[i]` until the test resolves them.
  */
-function createPlayer({ backendPlay } = {}) {
+function createPlayer({ backendPlay, api = { getItem: async () => ({}) } } = {}) {
     const context = vm.createContext({
+        hasKnownEmptyChapters,
+        backfillPlaybackItem,
         setTimeout,
         clearTimeout,
         Promise,
@@ -89,7 +92,7 @@ function createPlayer({ backendPlay } = {}) {
             getPlayMethod: () => 'DirectPlay',
             buildStreamUrl: ({ itemId }) => ({ url: `http://srv/${itemId}`, transcodingOffsetTicks: 0, playerStartPositionTicks: 0 })
         },
-        api: { getItem: async () => ({}) }
+        api
     });
     const methods = vm.runInContext(
         `${playerEventSource}\n({\n${METHODS.map(extractMethod).join(',\n')}\n})`,
@@ -143,6 +146,31 @@ function createPlayer({ backendPlay } = {}) {
 function playOptions(itemId) {
     return { itemId, mediaSourceId: itemId, item: { Id: itemId, Chapters: [{}] } };
 }
+
+test('JellyfinPlayer skips the chapter GET only for a confirmed empty chapter list', async () => {
+    const scope = {};
+    const calls = [];
+    const player = createPlayer({
+        api: {
+            itemMetadataScope: scope,
+            getItem: async (id) => {
+                calls.push(id);
+                return recordItemMetadata({ Id: id, Chapters: [] }, scope, Date.now());
+            }
+        }
+    });
+    for (const [i, item] of [
+        recordItemMetadata({ Id: 'a', Chapters: [] }, scope, Date.now()),
+        { Id: 'b', Chapters: [] },
+        recordItemMetadata({ Id: 'c' }, scope, Date.now())
+    ].entries()) {
+        const playing = player.play({ ...playOptions(item.Id), item });
+        await flush();
+        player.infoRequests[i].resolve(playbackInfoFor(item.Id));
+        assert.equal(await playing, true);
+    }
+    assert.deepEqual(calls, ['b', 'c']);
+});
 
 test('JellyfinPlayer: Back while PlaybackInfo loads abandons the request without loading or reporting it', async () => {
     const player = createPlayer();

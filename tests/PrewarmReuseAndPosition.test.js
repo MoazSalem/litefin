@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { hasStaleItemMetadata, recordItemMetadata } from '../src/api/ItemMetadata.js';
 
 /**
  * ============================================================================
@@ -45,6 +46,7 @@ const prewarmSource = readFileSync(new URL('../src/player/core/PrewarmManager.js
 function createPrewarmManager(settings = {}, overrides = {}) {
     const posts = [];
     const context = vm.createContext({
+        hasStaleItemMetadata,
         logger: { create: () => quietLog },
         api: {
             userId: 'user',
@@ -74,6 +76,29 @@ function createPrewarmManager(settings = {}, overrides = {}) {
 }
 
 const movie = { Id: 'movie-1', Type: 'Movie', Name: 'Movie', MediaSources: [{ Id: 'ms-1', MediaStreams: [] }] };
+
+test('Prewarm does not expose metadata or PlaybackInfo after the API scope changes', () => {
+    let requests = 0;
+    const api = {
+        itemMetadataScope: {},
+        userId: 'user',
+        post() {
+            requests++;
+            return Promise.resolve({ MediaSources: [{ Id: 'ms-1' }] });
+        }
+    };
+    const { manager } = createPrewarmManager({}, { api });
+    const item = recordItemMetadata({ ...movie }, api.itemMetadataScope, Date.now());
+    manager.prewarm(item);
+    assert.equal(requests, 1);
+    assert.ok(manager.getPrewarmedItem(item.Id));
+
+    api.itemMetadataScope = {};
+    assert.equal(manager.getPrewarmedItem(item.Id), null);
+    assert.equal(manager.consumePlaybackInfo(item.Id), null);
+    manager.prewarm(item);
+    assert.equal(requests, 1, 'an older Details item could start a new prewarm');
+});
 
 test('PrewarmManager: the prewarm asks for the bitrate limit the player would use', () => {
     const { manager, posts } = createPrewarmManager({ playerBackend: 'webos' });

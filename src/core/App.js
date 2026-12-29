@@ -12,6 +12,7 @@ import { state } from './StateManager.js';
 import { router } from './Router.js';
 import { playQueue } from './PlayQueue.js';
 import { api } from '../api/ApiClient.js';
+import { canReusePlaybackItem, copyPlaybackItem, isPlaybackVideoItem } from '../api/ItemMetadata.js';
 import { fireHomeRowPrefetch } from '../utils/HomeRowPrefetch.js';
 import { auth } from '../api/index.js';
 import { webSocketHandler } from '../api/WebSocketHandler.js';
@@ -2081,6 +2082,7 @@ class App {
             'player:play',
             async ({
                 item,
+                reuseItem,
                 resume,
                 startPositionTicks,
                 mediaSourceId,
@@ -2375,8 +2377,18 @@ class App {
                 const isFromLiveTv = currentPath.startsWith('/livetv');
                 const shouldReplace = !fromSlideshow && !fromBrowse && !isFromLiveTv && !isWebOrMobile;
 
-                state.set('player:timingRequest', { id: itemToPlay.Id, requestedAt });
-                router.navigate(`/player/${itemToPlay.Id}/${resumeParam}${queryParam}`, {
+                const path = `/player/${itemToPlay.Id}/${resumeParam}${queryParam}`;
+                const itemForPlayer =
+                    reuseItem &&
+                    currentPath.startsWith('/details/') &&
+                    itemToPlay === item &&
+                    !itemToPlay.contextType &&
+                    isPlaybackVideoItem(itemToPlay) &&
+                    canReusePlaybackItem(itemToPlay, itemToPlay.Id, api.itemMetadataScope, mediaSourceId)
+                        ? copyPlaybackItem(itemToPlay)
+                        : null;
+                state.set('player:timingRequest', { id: itemToPlay.Id, requestedAt, path, item: itemForPlayer });
+                router.navigate(path, {
                     replace: shouldReplace
                 });
             }

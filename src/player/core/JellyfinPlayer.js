@@ -29,6 +29,7 @@ import SubtitleManager, { DeliveryMethod } from './SubtitleManager.js';
 import { logger } from '../../utils/Logger.js';
 import { PlayerSettings } from '../../utils/PlayerSettings.js';
 import { api, customHeaders } from '../../api/index.js';
+import { backfillPlaybackItem, hasKnownEmptyChapters } from '../../api/ItemMetadata.js';
 import { storage } from '../../utils/StorageService.js';
 import { prewarmManager } from './PrewarmManager.js';
 import { webCodecsProbe } from '../../utils/WebCodecsProbe.js';
@@ -2290,18 +2291,14 @@ export class JellyfinPlayer extends EventEmitter {
                 } else if (playbackInfo.Chapters && playbackInfo.Chapters.length > 0) {
                     chapters = playbackInfo.Chapters;
                     log.info('Using chapters from PlaybackInfo:', chapters.length);
-                } else {
+                } else if (!hasKnownEmptyChapters(this._currentItem, api.itemMetadataScope)) {
                     log.info('Chapters missing. Fetching item details...');
                     try {
                         const itemDetails = await api.getItem(options.itemId, { Fields: 'Chapters,Trickplay,RunTimeTicks' });
-                        if (itemDetails?.Chapters) {
-                            chapters = itemDetails.Chapters;
-                            log.info('Chapters fetched from API:', chapters.length);
-                        }
-                        // Back-fill RunTimeTicks if missing
-                        if (itemDetails?.RunTimeTicks && !this._currentItem.RunTimeTicks) {
-                            this._currentItem.RunTimeTicks = itemDetails.RunTimeTicks;
-                        }
+                        if (isSuperseded()) return abandon('chapters');
+                        backfillPlaybackItem(this._currentItem, itemDetails);
+                        chapters = this._currentItem.Chapters || [];
+                        log.info('Chapters fetched from API:', chapters.length);
                     } catch (e) {
                         log.warn('Failed to fetch item details for chapters:', e);
                     }

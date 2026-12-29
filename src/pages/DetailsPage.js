@@ -902,6 +902,9 @@ class DetailsPage extends Page {
             const requestedFields = [
                 'MediaStreams',
                 'MediaSources',
+                'RunTimeTicks',
+                'Chapters',
+                'Trickplay',
                 'Overview',
                 'LibraryId',
                 'CanDelete',
@@ -1089,6 +1092,9 @@ class DetailsPage extends Page {
                 'SeriesId',
                 'MediaStreams',
                 'MediaSources',
+                'RunTimeTicks',
+                'Chapters',
+                'Trickplay',
                 'Overview',
                 'LibraryId',
                 'CanDelete',
@@ -5996,6 +6002,7 @@ class DetailsPage extends Page {
         const isOtherPart = targetItem && String(targetItem.Id) !== String(this._item.Id);
         eventBus.emit('player:play', {
             item: itemToPlay,
+            reuseItem: itemToPlay === this._item && !isShufflePlay,
             resume: ghostMode ? false : resume,
             startPositionTicks,
             mediaSourceId: isOtherPart ? null : this._selectedMediaSourceId,

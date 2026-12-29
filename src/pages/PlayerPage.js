@@ -23,6 +23,13 @@ import '../styles/lock-overlay.css';
 
 import Page from './Page.js';
 import { api, auth } from '../api/index.js';
+import {
+    backfillPlaybackItem,
+    canReusePlaybackItem,
+    copyPlaybackItem,
+    hasFreshFullItemMetadata,
+    isPlaybackVideoItem
+} from '../api/ItemMetadata.js';
 import { router } from '../core/Router.js';
 import { eventBus } from '../core/EventBus.js';
 import { state } from '../core/StateManager.js';
@@ -397,20 +404,41 @@ class PlayerPage extends Page {
             // Expose debug helper to force player error screen anytime via console
             window.__forcePlayerError = (msg = 'Simulated playback error for UI testing') => this._showError(msg);
 
-            // Parallelize font loading and item details loading
-            const fontId = SubtitleStyles.getCurrentFontId();
-            const prewarmed = prewarmManager.getPrewarmedItem(itemId);
-            const itemTask = prewarmed
-                ? Promise.resolve(prewarmed)
-                : api.getItem(itemId, { Fields: 'Chapters,Trickplay,RunTimeTicks,MediaSources' });
+            // Take the Details page's snapshot for this launch, or try the prewarm cache.
+            // The item may have expired or been invalidated while the player chunk was loading.
+            const { mediaSourceId } = this._initialSelection;
+            const scope = api.itemMetadataScope;
+            let readyItem = null;
+            if (
+                request?.item &&
+                request.path === router.getCurrentPath() &&
+                canReusePlaybackItem(request.item, itemId, scope, mediaSourceId)
+            ) {
+                readyItem = request.item;
+            } else {
+                const prewarmed = prewarmManager.getPrewarmedItem(itemId);
+                if (
+                    prewarmed &&
+                    (!isPlaybackVideoItem(prewarmed) ||
+                        canReusePlaybackItem(prewarmed, itemId, scope, mediaSourceId))
+                ) {
+                    readyItem = copyPlaybackItem(prewarmed);
+                }
+            }
 
-            const fetchTasks = [itemTask];
+            // Parallelize font loading and item details loading.
+            const fontId = SubtitleStyles.getCurrentFontId();
+            const fetchItem = () => api.getItem(itemId, { Fields: 'Chapters,Trickplay,RunTimeTicks,MediaSources' });
+            const fetchTasks = [readyItem || fetchItem()];
             if (fontId) {
                 fetchTasks.push(FontLoader.loadFont(fontId));
             }
 
             // Load item details (and wait for font if needed)
-            const [itemResult] = await Promise.all(fetchTasks);
+            let [itemResult] = await Promise.all(fetchTasks);
+            if (readyItem && scope !== api.itemMetadataScope && !this._isDestroyed && !this._isExiting) {
+                itemResult = await fetchItem();
+            }
             this._timing.mark('itemReady');
 
             // Back during the loading spinner: the page is gone, don't start
@@ -1553,35 +1581,23 @@ class PlayerPage extends Page {
 
         const item = this._item;
 
-        /*
-         * Defensive metadata backfill:
-         * When items are played from a minimal play queue (or remote sync), they
-         * may lack RunTimeTicks or MediaSources if the queue API didn't return them.
-         * We fetch full item details here so duration is guaranteed to be available
-         * for progress tracking, OSD timeline, and playback stop scrobbling.
-         */
-        if (item && !item.RunTimeTicks) {
+        // Minimal queue items may lack duration or the media sources needed for track selection.
+        const videoItem = isPlaybackVideoItem(item);
+        const missingPlaybackFields = item && (!item.RunTimeTicks || (videoItem && !item.MediaSources?.length));
+        if (missingPlaybackFields && (!videoItem || !hasFreshFullItemMetadata(item, api.itemMetadataScope))) {
+            let fullItem;
             try {
-                const fullItem = await api.getItem(item.Id, {
+                fullItem = await api.getItem(item.Id, {
                     Fields: 'RunTimeTicks,Chapters,MediaSources,Trickplay'
                 });
-                if (fullItem?.RunTimeTicks) {
-                    item.RunTimeTicks = fullItem.RunTimeTicks;
-                    if (!item.MediaSources?.length && fullItem.MediaSources?.length) {
-                        item.MediaSources = fullItem.MediaSources;
-                    }
-                    if (!item.Chapters?.length && fullItem.Chapters?.length) {
-                        item.Chapters = fullItem.Chapters;
-                    }
-                }
             } catch (err) {
                 log.warn('Failed to backfill item metadata in _startPlayback:', err);
             }
-            // Left while the item details loaded
-            if (this._isDestroyed || this._isExiting) {
-                log.info('Player left while the item details loaded — not starting playback');
+            if (this._isDestroyed || this._isExiting || item !== this._item) {
+                log.info('Playback changed while item details loaded — not starting old request');
                 return;
             }
+            backfillPlaybackItem(item, fullItem);
         }
 
         // Reset version and track selections if the item has changed (e.g. queue advance/prev)

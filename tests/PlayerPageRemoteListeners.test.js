@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { backfillPlaybackItem, hasFreshFullItemMetadata, isPlaybackVideoItem } from '../src/api/ItemMetadata.js';
 import EventBus from '../src/core/EventBus.js';
 
 /**
@@ -47,6 +48,9 @@ function createSession() {
     const tvVolume = { steps: 0 };
 
     const context = vm.createContext({
+        backfillPlaybackItem,
+        hasFreshFullItemMetadata,
+        isPlaybackVideoItem,
         Promise,
         parseInt,
         isNaN,

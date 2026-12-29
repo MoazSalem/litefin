@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { hasKnownEmptyChapters, backfillPlaybackItem } from '../src/api/ItemMetadata.js';
 
 /**
  * ============================================================================
@@ -162,6 +163,8 @@ const mkvTwoAudio = {
 
 function createPlayer() {
     const context = vm.createContext({
+        hasKnownEmptyChapters,
+        backfillPlaybackItem,
         setTimeout,
         clearTimeout,
         Promise,

@@ -2,6 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import {
+    backfillPlaybackItem,
+    canReusePlaybackItem,
+    copyPlaybackItem,
+    hasFreshFullItemMetadata,
+    isPlaybackVideoItem,
+    recordItemMetadata
+} from '../src/api/ItemMetadata.js';
 
 /**
  * ============================================================================
@@ -54,7 +62,7 @@ const HAND_OVER = {
     'player:initialSubtitleIndex': 5
 };
 
-function createPage({ handOver = {} } = {}) {
+function createPage({ handOver = {}, itemMetadataScope = {}, path = '/player/movie/false?fromDetails=true' } = {}) {
     const item = deferred();
     const queue = deferred();
     const prepare = deferred();
@@ -63,6 +71,11 @@ function createPage({ handOver = {} } = {}) {
     const calls = { queueInit: [], initPlayer: 0, listeners: [], getItem: 0 };
 
     const context = vm.createContext({
+        backfillPlaybackItem,
+        canReusePlaybackItem,
+        copyPlaybackItem,
+        hasFreshFullItemMetadata,
+        isPlaybackVideoItem,
         Promise,
         parseInt,
         isNaN,
@@ -83,10 +96,12 @@ function createPage({ handOver = {} } = {}) {
             querySelector: () => null
         },
         api: {
+            itemMetadataScope,
             // The page's item, then _startPlayback()'s metadata backfill
             getItem: () => (calls.getItem++ === 0 ? item.promise : details.promise),
             getServerConfiguration: () => Promise.resolve(null)
         },
+        router: { getCurrentPath: () => path },
         playQueue: {
             init: (...args) => {
                 calls.queueInit.push(args.slice(1));
@@ -278,8 +293,8 @@ test('PlayerPage: Back while _startPlayback() loads missing item details does no
 });
 
 test('PlayerPage: without leaving, _startPlayback() goes on with the chosen tracks', async () => {
-    const { page, prepare } = createPage();
-    page._item = { Id: 'movie', Type: 'Movie', RunTimeTicks: 72000000000 };
+    const { page, calls, prepare } = createPage();
+    page._item = { Id: 'movie', Type: 'Movie', RunTimeTicks: 72000000000, MediaSources: [{ Id: 'source' }] };
     page._initialSelection = { mediaSourceId: null, audioIndex: 3, subtitleIndex: null };
 
     prepare.resolve();
@@ -287,6 +302,124 @@ test('PlayerPage: without leaving, _startPlayback() goes on with the chosen trac
     await page._startPlayback().catch(() => {});
 
     assert.strictEqual(page._playingItemId, 'movie');
+    assert.equal(calls.getItem, 0);
     assert.strictEqual(page._preSelectedAudio, 3);
     assert.strictEqual(page._initialSelection.audioIndex, null, 'the choice applies to the next item as well');
+});
+
+test('A queue item with duration but no media sources gets missing playback fields', async () => {
+    const { page, item, calls, prepare } = createPage();
+    page._item = { Id: 'movie', Type: 'Movie', RunTimeTicks: 72000000000 };
+    page._initialSelection = { mediaSourceId: null, audioIndex: 3, subtitleIndex: null };
+    prepare.resolve();
+    item.resolve({
+        Id: 'movie',
+        Chapters: [{ Name: 'Opening' }],
+        MediaSources: [{ Id: 'version-2', MediaStreams: [] }],
+        Trickplay: { 'version-2': {} }
+    });
+
+    await page._startPlayback().catch(() => {});
+
+    assert.equal(calls.getItem, 1);
+    assert.equal(page._item.RunTimeTicks, 72000000000);
+    assert.equal(page._item.Chapters[0].Name, 'Opening');
+    assert.equal(page._item.MediaSources[0].Id, 'version-2');
+    assert.ok(page._item.Trickplay['version-2']);
+});
+
+async function createDetailsLaunch(detailsItem, scope, options = {}) {
+    const app = readFileSync(new URL('../src/core/App.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    const start = app.indexOf("            'player:play',\n");
+    const end = app.indexOf('\n        );', start);
+    const callback = app.slice(start, end).replace("            'player:play',", '');
+    const handOver = {};
+    let path;
+    const requestPlay = vm.runInNewContext(`(${callback})`, {
+        canReusePlaybackItem,
+        copyPlaybackItem,
+        isPlaybackVideoItem,
+        api: { itemMetadataScope: scope },
+        log: quietLog,
+        playQueue: { setShuffleMode() {} },
+        platformInfo: {},
+        window: {},
+        state: { set: (key, value) => (handOver[key] = value) },
+        router: { getCurrentPath: () => '/details/movie', navigate: (nextPath) => (path = nextPath) }
+    });
+    const details = readFileSync(new URL('../src/pages/DetailsPage.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+    const playStart = details.indexOf('\n    async _play(');
+    const playEnd = details.indexOf('\n    }\n', playStart);
+    const { _play } = vm.runInNewContext(`({${details.slice(playStart, playEnd + 6)}})`, {
+        eventBus: { emit: (event, payload) => requestPlay(payload) },
+        imageService: { getParams: () => ({}) }
+    });
+    await _play.call({
+        _item: detailsItem,
+        _isGame: () => false,
+        _selectedMediaSourceId: 'version-2',
+        _selectedAudioIndex: 3,
+        _selectedSubtitleIndex: 5,
+        _backdropUrl: 'http://srv/backdrop'
+    }, options);
+    return { handOver, path };
+}
+
+const detailsMovie = {
+    Id: 'movie',
+    Type: 'Movie',
+    RunTimeTicks: 72000000000,
+    MediaSources: [{ Id: 'version-2', MediaStreams: [{ Index: 3, Type: 'Audio' }] }],
+    UserData: { PlaybackPositionTicks: 36000000000 },
+    Chapters: []
+};
+
+test('Details Play and Resume reuse metadata exactly once without a prewarm cache', async () => {
+    for (const resume of [false, true]) {
+        const itemMetadataScope = {};
+        const original = recordItemMetadata(detailsMovie, itemMetadataScope, Date.now());
+        const launch = await createDetailsLaunch(original, itemMetadataScope, { resume });
+        const { page, store, queue, calls } = createPage({ ...launch, itemMetadataScope });
+        page.params.resume = String(resume);
+        if (resume) page.params.startPositionTicks = String(original.UserData.PlaybackPositionTicks);
+        queue.resolve();
+        await page.onInit();
+
+        assert.equal(calls.getItem, 0);
+        assert.equal(calls.initPlayer, 1);
+        assert.equal(store.get('player:timingRequest'), null);
+        assert.equal(page._resumePosition, resume ? original.UserData.PlaybackPositionTicks : 0);
+        assert.equal(page._initialSelection.mediaSourceId, 'version-2');
+        assert.equal(page._initialSelection.audioIndex, 3);
+        assert.equal(page._initialSelection.subtitleIndex, 5);
+
+        assert.notEqual(page._item, original);
+        page._item.UserData.PlaybackPositionTicks = 1;
+        page._item.MediaSources[0].MediaStreams[0].Index = 0;
+        assert.equal(original.UserData.PlaybackPositionTicks, 36000000000);
+        assert.equal(original.MediaSources[0].MediaStreams[0].Index, 3);
+    }
+});
+
+test('Player startup fetches the item when the metadata scope changes before mount', async () => {
+    const oldScope = {};
+    const launch = await createDetailsLaunch(recordItemMetadata(detailsMovie, oldScope, Date.now()), oldScope);
+    const { page, item, queue, calls } = createPage(launch);
+    item.resolve({ ...detailsMovie });
+    queue.resolve();
+    await page.onInit();
+
+    assert.equal(calls.getItem, 1);
+    assert.equal(calls.initPlayer, 1);
+});
+
+test('A multipart choice does not hand off the primary item or its track selection', async () => {
+    const scope = {};
+    const { handOver } = await createDetailsLaunch(recordItemMetadata(detailsMovie, scope, Date.now()), scope, {
+        targetItem: { Id: 'part-2', Type: 'Movie' }
+    });
+    assert.equal(handOver['player:timingRequest'].id, 'part-2');
+    assert.equal(handOver['player:timingRequest'].item, null);
+    assert.equal(handOver['player:initialMediaSourceId'], null);
+    assert.equal(handOver['player:initialAudioIndex'], null);
 });

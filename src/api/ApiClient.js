@@ -19,6 +19,7 @@ import { customHeaders } from '../utils/CustomHeaders.js';
 // Centralized platform info utility
 import { platformInfo } from '../utils/PlatformInfo.js';
 import { idleGate } from '../utils/IdleGate.js';
+import { recordItemMetadata } from './ItemMetadata.js';
 
 const log = logger.create('ApiClient');
 
@@ -264,6 +265,7 @@ export class ApiClient {
     constructor() {
         // Server configuration
         this._serverUrl = null;
+        this._itemMetadataScope = {};
         this._accessToken = null;
         this._userId = null;
 
@@ -332,6 +334,9 @@ export class ApiClient {
     get userId() {
         return this._userId;
     }
+    get itemMetadataScope() {
+        return this._itemMetadataScope;
+    }
 
     /**
      * Check if the currently connected server is an Emby instance.
@@ -387,7 +392,9 @@ export class ApiClient {
      */
     setServer(serverUrl) {
         // Normalize URL (remove trailing slash)
-        this._serverUrl = serverUrl.replace(/\/+$/, '');
+        const normalizedUrl = serverUrl.replace(/\/+$/, '');
+        if (normalizedUrl !== this._serverUrl) this._itemMetadataScope = {};
+        this._serverUrl = normalizedUrl;
         state.set('server:url', this._serverUrl);
 
         // Invalidate server-scoped plugin presence cache on server change
@@ -406,6 +413,7 @@ export class ApiClient {
      * @param {string} userId - User ID
      */
     setAuth(accessToken, userId) {
+        if (this._accessToken !== accessToken || this._userId !== userId) this._itemMetadataScope = {};
         this._accessToken = accessToken;
         this._userId = userId;
 
@@ -435,6 +443,7 @@ export class ApiClient {
      * Clear authentication credentials
      */
     clearAuth() {
+        this._itemMetadataScope = {};
         this._accessToken = null;
         this._userId = null;
 
@@ -2048,12 +2057,13 @@ export class ApiClient {
             ...options
         };
 
-        if (this.isJF12Plus()) {
-            // New JF12 form — userId is a query param on the non-user route
-            return this.get(`/Items/${itemId}`, { userId: this._userId, ...params }, itemOptions);
-        }
-        // Legacy path for JF 10.10 / 10.11
-        return this.get(`/Users/${this._userId}/Items/${itemId}`, params, itemOptions);
+        const scope = !params?.userId || params.userId === this._userId ? this._itemMetadataScope : null;
+        const fetchedAt = Date.now();
+        // JF12 uses a userId query parameter. Older servers include it in the path.
+        const item = this.isJF12Plus()
+            ? await this.get(`/Items/${itemId}`, { userId: this._userId, ...params }, itemOptions)
+            : await this.get(`/Users/${this._userId}/Items/${itemId}`, params, itemOptions);
+        return recordItemMetadata(item, scope, fetchedAt);
     }
 
     /**
@@ -2740,7 +2750,9 @@ export class ApiClient {
      * @returns {Promise<null>}
      */
     async downloadSubtitle(itemId, subtitleId) {
-        return this.post(`/Items/${itemId}/RemoteSearch/Subtitles/${subtitleId}`);
+        const result = await this.post(`/Items/${itemId}/RemoteSearch/Subtitles/${subtitleId}`);
+        this._itemMetadataScope = {};
+        return result;
     }
 
     /**
@@ -2754,7 +2766,9 @@ export class ApiClient {
      * @returns {Promise<null>}
      */
     async deleteSubtitle(itemId, index) {
-        return this.delete(`/Videos/${itemId}/Subtitles/${index}`);
+        const result = await this.delete(`/Videos/${itemId}/Subtitles/${index}`);
+        this._itemMetadataScope = {};
+        return result;
     }
 
     // ========================================================================

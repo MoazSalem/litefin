@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { hasStaleItemMetadata, hasKnownEmptyChapters, backfillPlaybackItem } from '../src/api/ItemMetadata.js';
 
 /**
  * ============================================================================
@@ -75,6 +76,9 @@ test("PrewarmManager: on Android the prewarm asks for the player's bitrate limit
     const posts = [];
     const quietLog = { info() {}, debug() {}, warn() {}, error() {} };
     const context = vm.createContext({
+        hasStaleItemMetadata,
+        hasKnownEmptyChapters,
+        backfillPlaybackItem,
         logger: { create: () => quietLog },
         api: {
             userId: 'user',

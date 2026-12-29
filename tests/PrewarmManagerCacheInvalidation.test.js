@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { hasStaleItemMetadata } from '../src/api/ItemMetadata.js';
 
 /**
  * ============================================================================
@@ -23,6 +24,7 @@ const prewarmSource = readFileSync(new URL('../src/player/core/PrewarmManager.js
 
 function createPrewarmManagerInstance() {
     const context = vm.createContext({
+        hasStaleItemMetadata,
         logger: {
             create: () => ({
                 info() {},
@@ -31,7 +33,7 @@ function createPrewarmManagerInstance() {
                 error() {}
             })
         },
-        api: {},
+        api: { itemMetadataScope: null },
         PlayerSettings: {
             get: () => true
         },

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { hasStaleItemMetadata, hasKnownEmptyChapters, backfillPlaybackItem } from '../src/api/ItemMetadata.js';
 import { shouldAutoRemuxDolbyVision, isRawPlayback } from '../src/player/core/DolbyVisionRemuxPolicy.js';
 
 globalThis.window = globalThis.window || {};
@@ -64,6 +65,9 @@ function createPlayer({ enabled = false, cached, response = source, extraSetting
     const requests = [];
     let cacheReads = 0;
     const context = vm.createContext({
+        hasStaleItemMetadata,
+        hasKnownEmptyChapters,
+        backfillPlaybackItem,
         log: quietLog, PlayerSettings: { get: (key) => ({ autoDolbyVisionRemux: enabled, ...extraSettings })[key] },
         platformInfo: { webosVersion: version }, BaseProfile, shouldAutoRemuxDolbyVision, isRawPlayback,
         prewarmManager: { consumePlaybackInfo() { cacheReads++; return cached ? Promise.resolve({ MediaSources: [cached] }) : null; } },
@@ -133,6 +137,9 @@ test('prewarm uses the opt-in policy and invalidates cached negotiation after to
     const settings = { playerBackend: 'webos', autoDolbyVisionRemux: false };
     const posts = [];
     const context = vm.createContext({
+        hasStaleItemMetadata,
+        hasKnownEmptyChapters,
+        backfillPlaybackItem,
         logger: { create: () => quietLog }, api: { userId: 'user', post(url, body) { posts.push(body); return Promise.resolve({ MediaSources: [source] }); } },
         PlayerSettings: { get: (key) => settings[key] }, buildJellyfinProfile: profile,
         BaseProfile, shouldAutoRemuxDolbyVision, platformInfo: { isWebOS: true, webosVersion: 6 },

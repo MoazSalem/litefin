@@ -99,6 +99,7 @@ test('PlayerSettings: granular modes video, audio, and all are preserved', () =>
 
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { hasStaleItemMetadata } from '../src/api/ItemMetadata.js';
 
 const prewarmSource = readFileSync(new URL('../src/player/core/PrewarmManager.js', import.meta.url), 'utf8')
     .replace(/\r\n/g, '\n')
@@ -110,6 +111,7 @@ const prewarmSource = readFileSync(new URL('../src/player/core/PrewarmManager.js
 function createPrewarmManagerWithSettings(settings = {}) {
     const posts = [];
     const context = vm.createContext({
+        hasStaleItemMetadata,
         logger: { create: () => ({ info() {}, debug() {}, warn() {}, error() {} }) },
         api: {
             userId: 'user',

@@ -13,6 +13,7 @@ import { logger } from '../../utils/Logger.js';
 import { warmStaticStream } from './EpisodePrewarm.js';
 import { eventBus } from '../../core/EventBus.js';
 import { api } from '../../api/index.js';
+import { hasStaleItemMetadata } from '../../api/ItemMetadata.js';
 import { state } from '../../core/StateManager.js';
 import { PlayerSettings } from '../../utils/PlayerSettings.js';
 import { buildJellyfinProfile } from '../../api/DeviceProfile.js';
@@ -29,7 +30,8 @@ const log = logger.create('PrewarmManager');
 export class PrewarmManager {
     isWarmingNext(id) {
         // Leave time to renew PlaybackInfo if a long outro plays through.
-        return this._next?.id === id && Date.now() - this._timestamp < this._ttlMs - 30000;
+        return this._next?.id === id && this._itemMetadataScope === api.itemMetadataScope &&
+            Date.now() - this._timestamp < this._ttlMs - 30000;
     }
 
     // The ordinary PlaybackInfo cache still validates source, tracks, mode and
@@ -42,12 +44,13 @@ export class PrewarmManager {
         this.prewarm({ ...item, UserData: { ...item.UserData } }, {
             ...tracks, backendType, startPositionTicks: 0, nextEpisode: true
         });
-        if (this._cachedItemId !== item.Id || !this._playbackInfoPromise) return;
+        const scope = this._itemMetadataScope;
+        if (this._cachedItemId !== item.Id || !this._playbackInfoPromise || scope !== api.itemMetadataScope) return;
         const job = { id: item.Id, ready: false, xhr: null, warmedSourceId };
         this._next = job;
         const params = this._prewarmParams;
         this._playbackInfoPromise.then((info) => {
-            if (this._next !== job || !info?.MediaSources?.length) return;
+            if (this._next !== job || scope !== api.itemMetadataScope || !info?.MediaSources?.length) return;
             job.ready = true;
             log.info(`[Prewarm] next=${item.Id} PlaybackInfo=${Date.now() - started}ms`);
             if (!params.allowMediaWarm || PlayerSettings.get('enablePrewarm') === false) return;
@@ -85,6 +88,7 @@ export class PrewarmManager {
     constructor() {
         // ID of the currently cached item
         this._cachedItemId = null;
+        this._itemMetadataScope = null;
         // Full item metadata cached to bypass redundant api.getItem calls
         this._cachedItem = null;
         // Promise representing the ongoing or resolved PlaybackInfo HTTP request
@@ -108,7 +112,8 @@ export class PrewarmManager {
      */
     prewarm(item, prewarmOptions = {}) {
         // Guard check: Ensure valid item with an ID is provided
-        if (!item || !item.Id) return;
+        const scope = api.itemMetadataScope;
+        if (!item?.Id || hasStaleItemMetadata(item, scope)) return;
 
         // Reconcile item with authoritative client stop state if server UserData is stale
         let lastStopped = null;
@@ -187,7 +192,7 @@ export class PrewarmManager {
         const autoDvRemuxEnabled = PlayerSettings.get('autoDolbyVisionRemux') === true;
 
         // Check if item is already prewarmed with identical resume position, track, media source, and policy options
-        const isSameItem = this._cachedItemId === item.Id;
+        const isSameItem = this._cachedItemId === item.Id && this._itemMetadataScope === scope;
         const isFresh = Date.now() - this._timestamp < 60000;
         const isSamePosition = this._cachedItem?.UserData?.PlaybackPositionTicks === item.UserData?.PlaybackPositionTicks;
         const isSameSource = this._prewarmParams?.mediaSourceId === targetMediaSourceId;
@@ -216,6 +221,7 @@ export class PrewarmManager {
 
         // Store active caching state including user playback policy flags
         this._cachedItemId = item.Id;
+        this._itemMetadataScope = scope;
         this._cachedItem = item;
         this._timestamp = Date.now();
         this._abortController = new AbortController();
@@ -508,7 +514,13 @@ export class PrewarmManager {
      */
     getPrewarmedItem(itemId) {
         // Ensure cache matches requested item ID and is within validity TTL window
-        if (this._cachedItemId === itemId && this._cachedItem && Date.now() - this._timestamp < this._ttlMs) {
+        if (
+            this._cachedItemId === itemId &&
+            this._cachedItem &&
+            this._itemMetadataScope === api.itemMetadataScope &&
+            !hasStaleItemMetadata(this._cachedItem, api.itemMetadataScope) &&
+            Date.now() - this._timestamp < this._ttlMs
+        ) {
             // Reconcile with latest stop snapshot if client recorded recent stop progress
             try {
                 const lastStopped =
@@ -542,6 +554,11 @@ export class PrewarmManager {
      * @returns {Promise<Object>|null}
      */
     consumePlaybackInfo(itemId, options = {}) {
+        if (this._playbackInfoPromise && this._itemMetadataScope !== api.itemMetadataScope) {
+            this.clear();
+            return null;
+        }
+
         // Verify that cached item matches, promise exists, and TTL window has not expired
         if (
             this._cachedItemId === itemId &&
@@ -717,6 +734,7 @@ export class PrewarmManager {
         }
         // Reset cached variables and tracked parameters
         this._cachedItemId = null;
+        this._itemMetadataScope = null;
         this._cachedItem = null;
         this._playbackInfoPromise = null;
         this._prewarmParams = null;

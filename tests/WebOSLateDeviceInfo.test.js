@@ -114,7 +114,7 @@ function createWiredPrewarmManager() {
     const context = vm.createContext({
         logger: { create: () => quietLog },
         eventBus: { on: (name, fn) => (handlers[name] = fn) },
-        api: {},
+        api: { itemMetadataScope: null },
         PlayerSettings: { get: () => true },
         buildJellyfinProfile: () => ({}),
         platformInfo: {},

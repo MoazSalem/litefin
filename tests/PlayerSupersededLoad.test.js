@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
+import { hasKnownEmptyChapters, backfillPlaybackItem } from '../src/api/ItemMetadata.js';
 
 /**
  * ============================================================================
@@ -36,6 +37,8 @@ const playerEventSource = source
 
 function createPlayer({ playResult }) {
     const context = vm.createContext({
+        hasKnownEmptyChapters,
+        backfillPlaybackItem,
         setTimeout: (fn) => setTimeout(fn, 0),
         clearTimeout,
         Promise,
@@ -99,6 +102,8 @@ test('JellyfinPlayer: a resume restart that starts still arms the remux watchdog
 /** A stub player running the real play() up to a failing step. */
 function createFailingPlay(failure) {
     const context = vm.createContext({
+        hasKnownEmptyChapters,
+        backfillPlaybackItem,
         setTimeout: (fn) => setTimeout(fn, 0),
         clearTimeout,
         Promise,
