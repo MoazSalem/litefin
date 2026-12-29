@@ -18,7 +18,6 @@
 #include <stdatomic.h>
 #include <libavutil/error.h>
 #include <libavutil/mathematics.h>
-#include <arpa/inet.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,12 +65,8 @@ static int safe_url(const char *u) {
     if(!strncmp(u,"/tmp/usb/",9)) return 2;
     if(strchr(u,'"')||strchr(u,'#')||strchr(u,'?'))return 0;
     if(strncmp(u,"http://",7))return 0;
-    const char *host=u+7,*end=strpbrk(host,":/");char ip[16]={0};
-    if(!end||end-host<=0||end-host>=16)return 0;
-    memcpy(ip,host,(size_t)(end-host)); struct in_addr addr;
-    if(inet_pton(AF_INET,ip,&addr)!=1)return 0;
-    uint32_t h=ntohl(addr.s_addr);
-    if(!((h>>24)==10||(h>>20)==0xac1||(h>>16)==0xc0a8))return 0;
+    const char *host=u+7,*end=strpbrk(host,":/");
+    if(!end||end==host)return 0;
     if(*end==':'){char *tail;long port=strtol(end+1,&tail,10);if(port<1||port>65535||*tail!='/')return 0;}
     return strchr(end,'/')!=NULL && !strchr(u,' ') && !strchr(u,'@');
 }

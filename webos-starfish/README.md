@@ -14,7 +14,7 @@ replacement, or a public SDK player.
   audio switching with restart fallback. The service retains buffer/decoder state
   where the device supports native seeking.
 - `src/webos/StarfishRouting.js`: opt-in routing for a single original movie/episode
-  file (H.264/HEVC, MKV/MP4/M4V), private IPv4 HTTP Jellyfin original-file endpoint.
+  file (H.264/HEVC, MKV/MP4/M4V), plain HTTP Jellyfin original-file endpoint.
   Auto mode additionally requires P7 or ≥50 Mbps. Unsupported inputs use the
   normal Litefin selection at routing time; after native start a failure is
   reported, not silently relabelled as successful playback.
@@ -110,7 +110,8 @@ mocks do not exercise LG hardware or LS2 permissions.
   repeat-one and supported text subtitles; no Jellyfin-specific queue,
   syncplay, server quality, chapters or online services for USB. Other local
   subtitle formats, every remote mapping and firmware are not guaranteed.
-- HTTP only on selected private IPv4 origins. The authentication token is sent
+- HTTP only, on any host name or IPv4 address; HTTPS servers use the normal
+  Litefin player. The authentication token is sent
   in the Authorization header rather than the URL. The native HTTP reader
   rejects redirects and does not fall back to direct FFmpeg network access.
   Network transport is still unencrypted; do not use on untrusted networks.
