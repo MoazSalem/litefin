@@ -87,3 +87,13 @@ test('Merge adds missing playback fields without marking a queue DTO as a comple
     full.Chapters = null;
     assert.equal(hasKnownEmptyChapters(full, scope), false);
 });
+
+test('Intro responses preserve explicit empty chapters without hiding unknown chapter lists', async () => {
+    const api = new ApiClient();
+    api.get = async () => ({
+        Items: [movie(), { Id: 'unknown-chapters' }]
+    });
+    const { Items: [full, partial] } = await api.getIntros('main-item');
+    assert.equal(hasKnownEmptyChapters({ ...full }, api.itemMetadataScope), true);
+    assert.equal(hasKnownEmptyChapters(partial, api.itemMetadataScope), false);
+});

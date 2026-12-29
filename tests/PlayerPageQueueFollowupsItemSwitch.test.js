@@ -58,6 +58,7 @@ function createPage({ repeatMode = 'RepeatNone', live = false, confirmExit = fal
     const requests = [];
     const startInfos = [];
     const navigations = [];
+    const storedState = new Map();
     const stopA1 = deferred();
     const closeA = deferred();
     const type = live ? 'TvChannel' : 'Episode';
@@ -110,7 +111,12 @@ function createPage({ repeatMode = 'RepeatNone', live = false, confirmExit = fal
         XMLHttpRequest: class {},
         playQueue,
         PlayerSettings: { get: (key) => key === 'confirmExitPlayer' && confirmExit },
-        state: { get: () => null, delete() {}, getAll: () => ({}) },
+        state: {
+            get: (key) => storedState.get(key),
+            set: (key, value) => storedState.set(key, value),
+            delete: (key) => storedState.delete(key),
+            getAll: () => Object.fromEntries(storedState)
+        },
         pluginManager: { notifyPlayerStop() {} },
         // Prewarm subsystem mock for playback info prefetching
         PlaybackTiming: class { mark() {} },
@@ -193,6 +199,8 @@ function createPage({ repeatMode = 'RepeatNone', live = false, confirmExit = fal
         requests,
         startInfos,
         navigations,
+        storedState,
+        playQueue,
         started,
         stopA1,
         closeA,
@@ -205,6 +213,43 @@ function createPage({ repeatMode = 'RepeatNone', live = false, confirmExit = fal
         }
     };
 }
+
+test('PlayerPage: reaching the end awaits missing movie parts but an intro already has a successor', async () => {
+    for (const hasSuccessor of [false, true]) {
+        const { page, playQueue, itemB } = createPage();
+        page._item.Type = 'Movie';
+        const parts = deferred();
+        playQueue.getCurrentItem = () => page._item;
+        playQueue.getCurrentIndex = () => 0;
+        playQueue.getQueue = () => hasSuccessor ? [page._item, itemB] : [page._item];
+        playQueue.hasNext = () => hasSuccessor || !playQueue.pendingAdditionalParts;
+        playQueue.pendingAdditionalParts = parts.promise;
+        let advances = 0;
+        page._playNextItem = () => advances++;
+        const ended = page._onEnded();
+        assert.equal(advances, hasSuccessor ? 1 : 0);
+        playQueue.pendingAdditionalParts = null;
+        parts.resolve();
+        await ended;
+        assert.equal(advances, 1);
+    }
+});
+
+test('PlayerPage: a Next command waiting for more movie parts cannot advance a replaced queue', async () => {
+    const { page, playQueue, started, itemB } = createPage();
+    const parts = deferred();
+    playQueue.getCurrentIndex = () => 0;
+    playQueue.getQueue = () => [page._item];
+    playQueue.getCurrentItem = () => page._item;
+    playQueue.pendingAdditionalParts = parts.promise;
+    const next = page._playNextItem();
+    playQueue.getCurrentItem = () => itemB;
+    playQueue.pendingAdditionalParts = null;
+    parts.resolve();
+    await next;
+    assert.deepEqual(started, []);
+    assert.equal(page._isSwitching, false);
+});
 
 for (const [name, run] of [
     ['Next', (page) => page._playNextItem()],
@@ -360,7 +405,7 @@ test('PlayerPage: a Live TV channel switch waits at most 2.5 s for a server that
 
 test('PlayerPage: Back after Next also waits for the stop report of the item left by Next', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    const { page, navigations, stopA1, sessionPlays } = createPage();
+    const { page, navigations, stopA1, sessionPlays, storedState } = createPage();
 
     const switching = page._playNextItem();
     await flush();
@@ -376,15 +421,15 @@ test('PlayerPage: Back after Next also waits for the stop report of the item lef
 
     stopA1.resolve(null);
     await flush();
-    // Advance mock timers past the SQLite write settle delay in _stopAndExit
-    t.mock.timers.tick(200);
+    assert.deepStrictEqual(navigations, ['/details/B']);
+    assert.equal(storedState.get('playback:lastStopped:B').positionTicks, 6000000000);
     await leaving;
     assert.deepStrictEqual(navigations, ['/details/B']);
 });
 
 test('PlayerPage: Back after Next still leaves after 2.5 s when the server does not answer', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    const { page, navigations, sessionPlays } = createPage();
+    const { page, navigations, sessionPlays, storedState } = createPage();
 
     const switching = page._playNextItem();
     await flush();
@@ -396,8 +441,8 @@ test('PlayerPage: Back after Next still leaves after 2.5 s when the server does 
     await flush();
     t.mock.timers.tick(2500);
     await flush();
-    // Advance mock timers past the SQLite write settle delay in _stopAndExit
-    t.mock.timers.tick(200);
+    assert.deepStrictEqual(navigations, ['/details/B']);
+    assert.equal(storedState.get('playback:lastStopped:B').positionTicks, 6000000000);
     await leaving;
     assert.deepStrictEqual(navigations, ['/details/B']);
 });

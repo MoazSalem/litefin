@@ -293,6 +293,7 @@ class PluginManager {
 
         // Forward to all enabled plugins
         for (const [id, entry] of this._plugins) {
+            if (playbackContext.isCurrent?.() === false) break;
             if (!entry.enabled) continue;
             try {
                 if (typeof entry.plugin.prepareItemPlayback === 'function') {

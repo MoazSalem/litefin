@@ -342,7 +342,7 @@ test('A queue item with duration but no media sources gets missing playback fiel
     assert.ok(page._item.Trickplay['version-2']);
 });
 
-async function createDetailsLaunch(detailsItem, scope, options = {}) {
+async function createDetailsLaunch(detailsItem, scope, options = {}, additionalParts = null) {
     const app = readFileSync(new URL('../src/core/App.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
     const start = app.indexOf("            'player:play',\n");
     const end = app.indexOf('\n        );', start);
@@ -370,6 +370,7 @@ async function createDetailsLaunch(detailsItem, scope, options = {}) {
     });
     await _play.call({
         _item: detailsItem,
+        _additionalParts: additionalParts,
         _isGame: () => false,
         _selectedMediaSourceId: 'version-2',
         _selectedAudioIndex: 3,
@@ -429,13 +430,22 @@ test('Player startup fetches the item when the metadata scope changes before mou
 
 test('A multipart choice does not hand off the primary item or its track selection', async () => {
     const scope = {};
+    const targetItem = { Id: 'part-2', Type: 'Movie' };
+    const available = {
+        rootId: detailsMovie.Id,
+        primary: detailsMovie,
+        items: [targetItem],
+        scope,
+        requestedAt: Date.now()
+    };
     const { handOver } = await createDetailsLaunch(recordItemMetadata(detailsMovie, scope, Date.now()), scope, {
-        targetItem: { Id: 'part-2', Type: 'Movie' }
-    });
+        targetItem
+    }, available);
     assert.equal(handOver['player:timingRequest'].id, 'part-2');
     assert.equal(handOver['player:timingRequest'].item, null);
     assert.equal(handOver['player:initialMediaSourceId'], null);
     assert.equal(handOver['player:initialAudioIndex'], null);
+    assert.equal(handOver['player:timingRequest'].additionalParts, available);
 });
 
 function createFontPlayback() {

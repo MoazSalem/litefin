@@ -5,7 +5,7 @@ import test from 'node:test';
  * ============================================================================
  * PlayQueue Start Wait Test Suite
  * ============================================================================
- * Sequential series start immediately. Other queues wait at most 2 s.
+ * Sequential series and standalone movies start immediately. Other queues wait at most 2 s.
  * A build that finishes after a newer init() must not overwrite the new queue.
  * ============================================================================
  */
@@ -122,23 +122,54 @@ test('PlayQueue: a queue build that finishes after a newer init() is dropped', a
     assert.deepStrictEqual(playQueue.getQueue().map((i) => i.Id), ['movie'], 'an earlier item\'s queue replaced the current one');
 });
 
-test('PlayQueue: additional parts that arrive late are added after the playing part', async (t) => {
-    t.mock.timers.enable({ apis: ['setTimeout'] });
+test('PlayQueue: standalone movies start before the parts response and preserve injected intros', async (t) => {
     const parts = deferred();
     t.mock.method(api, 'getAdditionalParts', () => parts.promise);
     const updates = queueUpdates(t);
 
-    const init = playQueue.init({ Id: 'movie-part1', Type: 'Movie' });
-    await flush();
-    t.mock.timers.tick(2000);
-    await init;
+    const movie = { Id: 'movie-part1', Type: 'Movie' };
+    await playQueue.init(movie);
     assert.deepStrictEqual(playQueue.getQueue().map((i) => i.Id), ['movie-part1']);
 
+    const intro = { Id: 'intro', Type: 'Video', isIntro: true };
+    playQueue.injectPreRoll(intro);
+    const pending = playQueue.pendingAdditionalParts;
     parts.resolve({ Items: [{ Id: 'movie-part2', Type: 'Movie' }] });
-    await flush();
-    assert.deepStrictEqual(playQueue.getQueue().map((i) => i.Id), ['movie-part1', 'movie-part2']);
-    assert.strictEqual(playQueue.getCurrentItem().Id, 'movie-part1');
-    assert.strictEqual(updates.length, 1);
+    await pending;
+    assert.deepStrictEqual(playQueue.getQueue().map((i) => i.Id), ['intro', 'movie-part1', 'movie-part2']);
+    assert.strictEqual(playQueue.getCurrentItem(), intro);
+    assert.strictEqual(playQueue.advance(), movie);
+    assert.strictEqual(updates.length, 2);
+});
+
+test('PlayQueue: a secondary part uses Details metadata and appears only once in server order', async (t) => {
+    const fetch = t.mock.method(api, 'getAdditionalParts', async () => {
+        throw new Error('The Details result already includes the additional parts');
+    });
+    const primary = { Id: 'primary', Type: 'Movie' };
+    const selected = { Id: 'part2', Type: 'Movie', UserData: { PlaybackPositionTicks: 5000 } };
+    await playQueue.init(selected, null, null, null, {
+        rootId: primary.Id,
+        primary,
+        items: [{ Id: 'part2', Type: 'Movie' }, { Id: 'part3', Type: 'Movie' }]
+    });
+    await playQueue.pendingAdditionalParts;
+    assert.equal(fetch.mock.callCount(), 0);
+    assert.deepStrictEqual(playQueue.getQueue().map((item) => item.Id), ['primary', 'part2', 'part3']);
+    assert.strictEqual(playQueue.getCurrentItem(), selected);
+    assert.equal(playQueue.peekNext().Id, 'part3');
+});
+
+test('PlayQueue: additional parts from a replaced movie queue are discarded', async (t) => {
+    const parts = deferred();
+    t.mock.method(api, 'getAdditionalParts', () => parts.promise);
+    await playQueue.init({ Id: 'part1', Type: 'Movie' });
+    const pending = playQueue.pendingAdditionalParts;
+    playQueue.setQueue([{ Id: 'replacement', Type: 'Movie' }]);
+    parts.resolve({ Items: [{ Id: 'part2', Type: 'Movie' }] });
+    await pending;
+    assert.equal(playQueue.pendingAdditionalParts, null);
+    assert.deepStrictEqual(playQueue.getQueue().map((item) => item.Id), ['replacement']);
 });
 
 test('PlayQueue: a server ignoring AdjacentTo falls back to the series window', async (t) => {

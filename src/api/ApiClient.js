@@ -2086,10 +2086,15 @@ export class ApiClient {
      * @returns {Promise<Object>} Object containing Items array and TotalRecordCount
      */
     async getIntros(itemId) {
-        if (this.isJF12Plus()) {
-            return this.get(`/Items/${itemId}/Intros`, { userId: this._userId });
+        const scope = this._itemMetadataScope;
+        const requestedAt = Date.now();
+        const result = this.isJF12Plus()
+            ? await this.get(`/Items/${itemId}/Intros`, { userId: this._userId })
+            : await this.get(`/Users/${this._userId}/Items/${itemId}/Intros`);
+        if (Array.isArray(result?.Items)) {
+            result.Items.forEach((item) => recordItemMetadata(item, scope, requestedAt));
         }
-        return this.get(`/Users/${this._userId}/Items/${itemId}/Intros`);
+        return result;
     }
 
     /**

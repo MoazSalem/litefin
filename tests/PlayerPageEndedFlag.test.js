@@ -35,6 +35,7 @@ function createPage({ hasNext = false, pendingNeighbours } = {}) {
             eventBus: { emit() {} },
             playQueue: {
                 getRepeatMode: () => 'RepeatNone',
+                getCurrentItem: () => page._item,
                 pendingNeighbours,
                 hasNext: typeof hasNext === 'function' ? hasNext : () => hasNext
             }

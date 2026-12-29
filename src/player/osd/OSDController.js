@@ -1962,7 +1962,9 @@ export default class OSDController extends Component {
         this._updateSkipButtonIcons();
 
         const hasPrev = !this._config.localPlayback && playQueue.hasPrevious();
-        const hasNext = !this._config.localPlayback && playQueue.hasNext();
+        const discoveringParts = !this._config.localPlayback && playQueue.pendingAdditionalParts &&
+            (this._currentItem?.PartCount > 1 || this._currentItem?.PrimaryItemId);
+        const hasNext = !this._config.localPlayback && (playQueue.hasNext() || discoveringParts);
 
         const prevBtn = this._osdEl.querySelector('[data-action="previousTrack"]');
         if (prevBtn) {
@@ -1989,7 +1991,7 @@ export default class OSDController extends Component {
         const queueBtn = this._osdEl.querySelector('#osdQueueBtn');
         if (queueBtn) {
             const queueLength = !this._config.localPlayback && playQueue.getQueue ? playQueue.getQueue().length : 0;
-            if (queueLength <= 1) {
+            if (queueLength <= 1 && !discoveringParts) {
                 queueBtn.classList.add('hidden');
                 queueBtn.setAttribute('tabindex', '-1');
             } else {

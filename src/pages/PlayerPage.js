@@ -511,7 +511,15 @@ class PlayerPage extends Page {
             this._contextId = contextId || null;
 
             log.debug('Initializing PlayQueue with context:', { contextType, contextId, boxsetSortBy });
-            await playQueue.init(this._item, contextType, contextId, boxsetSortBy);
+            const parts = request?.additionalParts;
+            if (parts && request.id === this._item.Id && request.path === router.getCurrentPath() &&
+                parts.scope === api.itemMetadataScope) {
+                const age = Date.now() - parts.requestedAt;
+                const partsForQueue = age >= 0 && age < 180000 ? parts : { rootId: parts.rootId };
+                await playQueue.init(this._item, contextType, contextId, boxsetSortBy, partsForQueue);
+            } else {
+                await playQueue.init(this._item, contextType, contextId, boxsetSortBy);
+            }
             this._timing.mark('queueInitReturned');
 
             // Back while the queue was loading (up to 2 s)
@@ -1540,18 +1548,26 @@ class PlayerPage extends Page {
         // === Plugin System ===
         // Allow plugins to perform late-stage preparation before playback actually
         // initializes. This is where Local Intros injects pre-roll videos into the queue.
+        const preparingItem = this._item;
+        const preparationScope = api.itemMetadataScope;
+        const preparation = {};
+        this._playbackPreparation = preparation;
+        const isCurrent = () => this._playbackPreparation === preparation &&
+            !this._isDestroyed && !this._isExiting && this._item === preparingItem &&
+            api.itemMetadataScope === preparationScope;
         try {
             // Note: We pass the current _resumePosition so plugins (like Local Intros)
             // can decide whether to skip their logic if the user is resuming a session.
-            await pluginManager.prepareItemPlayback(this._item, {
-                resumePosition: this._resumePosition
+            await pluginManager.prepareItemPlayback(preparingItem, {
+                resumePosition: this._resumePosition,
+                isCurrent
             });
         } catch (err) {
             log.error('pluginManager.prepareItemPlayback failed:', err);
         }
 
         // Left while the plugins prepared the item (see onInit)
-        if (this._isDestroyed || this._isExiting) {
+        if (!isCurrent()) {
             log.info('Player left while the item was prepared — not starting playback');
             return;
         }
@@ -2703,10 +2719,16 @@ class PlayerPage extends Page {
         const isAutoPlayEnabled = !isEpisodeItem || PlayerSettings.get('enableNextEpisodeAutoPlay');
 
         // A short episode or a resume near the end may finish before AdjacentTo.
-        if (isAutoPlayEnabled && !playQueue.hasNext() && playQueue.pendingNeighbours) {
+        const pendingNext = playQueue.pendingAdditionalParts &&
+            playQueue.getCurrentIndex() === playQueue.getQueue().length - 1
+            ? playQueue.pendingAdditionalParts
+            : !playQueue.hasNext() && playQueue.pendingNeighbours;
+        if (isAutoPlayEnabled && pendingNext) {
             const ended = this._item;
-            await playQueue.pendingNeighbours;
-            if (this._isDestroyed || this._isExiting || this._isSwitching || this._item !== ended) return;
+            const queued = playQueue.getCurrentItem();
+            await pendingNext;
+            if (this._isDestroyed || this._isExiting || this._isSwitching ||
+                this._item !== ended || playQueue.getCurrentItem() !== queued) return;
         }
         if (playQueue.hasNext() && isAutoPlayEnabled) {
             log.info('Item ended, auto-advancing to next item');
@@ -2731,6 +2753,14 @@ class PlayerPage extends Page {
         const endedAt = this._autoAdvanceAt;
         this._autoAdvanceAt = null;
         const startedAt = endedAt || Date.now();
+
+        if (playQueue.pendingAdditionalParts && playQueue.getCurrentIndex() === playQueue.getQueue().length - 1) {
+            const item = this._item;
+            const current = playQueue.getCurrentItem();
+            await playQueue.pendingAdditionalParts;
+            if (this._isSwitching || this._isExiting || this._isDestroyed ||
+                this._item !== item || playQueue.getCurrentItem() !== current) return;
+        }
 
         // No next item in the queue — check whether we are in an auto-chain
         // trailer sequence. If the 'details:autoChainRemote' flag is set in
@@ -2973,6 +3003,14 @@ class PlayerPage extends Page {
      */
     async _playPreviousItem() {
         if (this._isSwitching || this._isExiting || this._isDestroyed) return;
+
+        if (playQueue.pendingAdditionalParts && playQueue.getCurrentIndex() === 0) {
+            const item = this._item;
+            const current = playQueue.getCurrentItem();
+            await playQueue.pendingAdditionalParts;
+            if (this._isSwitching || this._isExiting || this._isDestroyed ||
+                this._item !== item || playQueue.getCurrentItem() !== current) return;
+        }
 
         if (playQueue.hasPrevious()) {
             this._isSwitching = true;
@@ -5797,7 +5835,7 @@ class PlayerPage extends Page {
         // Cancel an item switch directly, even if the OSD is still visible.
         // Live channel tuning uses a separate transition and keeps its guard.
         if (this._isSwitching && !this._switchStop) return true;
-        if (this._switchStop || (this._isPlaybackEnded && playQueue.pendingNeighbours)) {
+        if (this._switchStop || (this._isPlaybackEnded && (playQueue.pendingNeighbours || playQueue.pendingAdditionalParts))) {
             if (this._osd?.confirmExitModal?.isVisible) return this._osd.confirmExitModal.handleKey('back');
             if (this._osd && PlayerSettings.get('confirmExitPlayer')) {
                 this._osd.toggleConfirmExitModal(true);
@@ -5910,10 +5948,6 @@ class PlayerPage extends Page {
                 ])
             );
 
-            // Allow the server-side SQLite write pipeline a brief settling window
-            // so subsequent metadata queries upon arrival at the destination screen
-            // read committed user data rather than old pre-stop rows.
-            await new Promise((resolve) => setTimeout(resolve, 150));
         } catch (error) {
             log.warn('Error during stop:', error);
         }

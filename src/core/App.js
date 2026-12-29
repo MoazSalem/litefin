@@ -2083,6 +2083,7 @@ class App {
             async ({
                 item,
                 reuseItem,
+                additionalParts,
                 resume,
                 startPositionTicks,
                 mediaSourceId,
@@ -2387,7 +2388,12 @@ class App {
                     canReusePlaybackItem(itemToPlay, itemToPlay.Id, api.itemMetadataScope, mediaSourceId)
                         ? copyPlaybackItem(itemToPlay)
                         : null;
-                state.set('player:timingRequest', { id: itemToPlay.Id, requestedAt, path, item: itemForPlayer });
+                state.set('player:timingRequest', {
+                    id: itemToPlay.Id, requestedAt, path, item: itemForPlayer,
+                    additionalParts: currentPath.startsWith('/details/') && itemToPlay === item && !item.contextType
+                        ? additionalParts
+                        : null
+                });
                 router.navigate(path, {
                     replace: shouldReplace
                 });

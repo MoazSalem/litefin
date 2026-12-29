@@ -212,7 +212,7 @@ class PlayQueue {
      * @param {string} [contextId] - Optional context ID (e.g., the BoxSet ID)
      * @param {string} [boxsetSortBy] - Optional sort field for BoxSet queues (e.g., 'PremiereDate', 'SortName')
      */
-    async init(item, contextType = null, contextId = null, boxsetSortBy = null) {
+    async init(item, contextType = null, contextId = null, boxsetSortBy = null, additionalParts = null) {
         log.info('PlayQueue.init called', { itemId: item?.Id, contextType, contextId, boxsetSortBy });
         this.clear();
         this._contextType = contextType;
@@ -254,6 +254,20 @@ class PlayQueue {
         staging._isInitialized = true;
         staging._shuffleMode = this._shuffleMode;
         staging._repeatMode = this._repeatMode;
+
+        if ((item.Type === 'Movie' || item.Type === 'Video') &&
+            !['playlist', 'season', 'boxset', 'music'].includes(contextType)) {
+            _stampPlaylistItemId(item);
+            this._queue = [item];
+            this._currentIndex = 0;
+            const scope = api.itemMetadataScope;
+            const pending = staging._build(item, contextType, contextId, boxsetSortBy, additionalParts).then(() => {
+                if (this.pendingAdditionalParts === pending) this.pendingAdditionalParts = null;
+                if (scope === api.itemMetadataScope) this._adoptQueue(generation, staging);
+            });
+            this.pendingAdditionalParts = pending;
+            return;
+        }
 
         const build = staging
             ._build(item, contextType, contextId, boxsetSortBy)
@@ -450,7 +464,7 @@ class PlayQueue {
      * Build the queue for init() on this (staging) instance.
      * @private
      */
-    async _build(item, contextType, contextId, boxsetSortBy) {
+    async _build(item, contextType, contextId, boxsetSortBy, additionalParts = null) {
         try {
             if ((contextType === 'boxset' || contextType === 'music') && (contextId || item.ParentId)) {
                 // Prioritize collection context if explicitly provided.
@@ -471,7 +485,7 @@ class PlayQueue {
                 await this._initBoxSetQueue(item, item.AlbumId);
             } else {
                 // Standalone item (Movie, Video, etc.) — check for additional parts and queue
-                await this._initMultiPartOrStandaloneQueue(item);
+                await this._initMultiPartOrStandaloneQueue(item, additionalParts);
             }
 
             // If shuffle mode was flipped on BEFORE the queue was initialized
@@ -548,7 +562,7 @@ class PlayQueue {
      * @param {Object} item - The starting media item
      * @private
      */
-    async _initMultiPartOrStandaloneQueue(item) {
+    async _initMultiPartOrStandaloneQueue(item, additionalParts) {
         log.debug('Initializing standalone or multi-part queue for item:', item.Id);
 
         // Always stamp the primary item with a session-unique PlaylistItemId
@@ -563,25 +577,25 @@ class PlayQueue {
         if (item.PartCount > 1 || item.Type === 'Movie' || item.Type === 'Video') {
             try {
                 // Primary item ID to query additional parts for
-                const targetId = item.PrimaryItemId || item.Id;
-
-                // Request additional parts from Jellyfin server API
-                const response = await api.getAdditionalParts(targetId);
-                const parts = response?.Items || [];
-
-                if (parts.length > 0) {
-                    log.info(`Found ${parts.length} additional part(s) for item ${targetId}`);
-
-                    // Fetch details or stamp each part with a session-unique PlaylistItemId
-                    parts.forEach(_stampPlaylistItemId);
-
-                    // Combine primary item with additional parts in natural sequence
-                    this._queue = [item, ...parts];
-
-                    // Locate index of currently selected item within the combined queue
-                    const activeIndex = this._queue.findIndex((p) => p.Id === item.Id);
-                    this._currentIndex = activeIndex !== -1 ? activeIndex : 0;
-                }
+                const targetId = additionalParts?.rootId || item.PrimaryItemId || item.Id;
+                const [parts, primary] = await Promise.all([
+                    additionalParts?.items || api.getAdditionalParts(targetId).then((response) => response?.Items || []),
+                    targetId === item.Id
+                        ? item
+                        : additionalParts?.primary || api.getItem(targetId).catch(() => null)
+                ]);
+                const seenIds = new Set();
+                const queue = [primary, ...parts].filter((part) => {
+                    if (!part?.Id || seenIds.has(part.Id)) return false;
+                    seenIds.add(part.Id);
+                    return true;
+                }).map((part) => part.Id === item.Id ? item : {
+                    ...part, UserData: part.UserData ? { ...part.UserData } : undefined
+                });
+                if (!seenIds.has(item.Id)) queue.unshift(item);
+                queue.forEach(_stampPlaylistItemId);
+                this._queue = queue;
+                this._currentIndex = queue.indexOf(item);
             } catch (err) {
                 log.warn('Failed to fetch additional parts for item in PlayQueue:', err);
             }
@@ -631,6 +645,7 @@ class PlayQueue {
      */
     clear() {
         this._queueGeneration++;
+        this.pendingAdditionalParts = null;
         this._adjacent = null;
         this._expandedFromNeighbours = false;
         this._queue = [];

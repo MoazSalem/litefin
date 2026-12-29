@@ -61,19 +61,23 @@ export default {
             return;
         }
 
+        const currentItem = api.playQueue.getCurrentItem();
+        const isCurrent = () => context.isCurrent?.() !== false && api.playQueue.getCurrentItem() === currentItem;
         try {
-            // Set flag to prevent future re-injections when queue advances back to this item
-            item._localIntrosInjected = true;
-
             log.info(`Checking for intros for: ${item.Name} (${item.Id})`);
             const introsResult = await api.getIntros(item.Id);
+            if (!isCurrent()) return;
 
             if (introsResult && introsResult.Items && introsResult.Items.length > 0) {
                 log.info(`Found ${introsResult.Items.length} intro(s) for item`);
 
-                // Jellyfin sometimes returns multiple intros (or duplicates).
-                // To avoid repeating intros excessively, we only pick the first one.
-                const introItems = await Promise.all(introsResult.Items.map((intro) => api.getItem(intro.Id)));
+                // Jellyfin usually returns complete DTOs. Fetch only missing playback details.
+                const introItems = await Promise.all(introsResult.Items.map((intro) => {
+                    const playable = intro.RunTimeTicks > 0 && Array.isArray(intro.Chapters) &&
+                        intro.MediaSources?.some((source) => source.Id && source.MediaStreams?.length);
+                    return playable ? { ...intro } : api.getItem(intro.Id);
+                }));
+                if (!isCurrent()) return;
 
                 // Mark them as intros so we don't report progress to server
                 introItems.forEach((i) => {
@@ -84,10 +88,13 @@ export default {
 
                 // Inject the intro right at the current active queue position
                 // so the player seamlessly transitions to it, leaving the rest of the queue intact.
+                item._localIntrosInjected = true;
                 api.playQueue.injectPreRoll(introItems);
             }
         } catch (err) {
             log.error('Failed to prepare intros:', err);
+        } finally {
+            if (isCurrent()) item._localIntrosInjected = true;
         }
     },
 

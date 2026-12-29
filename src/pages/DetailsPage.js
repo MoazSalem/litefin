@@ -5579,8 +5579,20 @@ class DetailsPage extends Page {
 
             // Primary item ID to query additional parts for
             const targetId = this._item.PrimaryItemId || this._itemId;
+            const item = this._item;
+            const scope = api.itemMetadataScope;
+            const requestedAt = Date.now();
             const response = await api.getAdditionalParts(targetId);
             const additionalParts = response?.Items || [];
+
+            if (this._item !== item || scope !== api.itemMetadataScope) return;
+            this._additionalParts = {
+                rootId: targetId,
+                primary: item.Id === targetId ? item : null,
+                items: additionalParts,
+                scope,
+                requestedAt
+            };
 
             if (additionalParts.length > 0) {
                 log.info(`Loaded ${additionalParts.length} additional video part(s) for item ${targetId}`);
@@ -6000,8 +6012,13 @@ class DetailsPage extends Page {
         // The primary movie's media source and track indices are not valid for another file.
         // Let PlayerPage resolve that part's own defaults and saved track preferences.
         const isOtherPart = targetItem && String(targetItem.Id) !== String(this._item.Id);
+        const additionalParts = this._additionalParts;
         eventBus.emit('player:play', {
             item: itemToPlay,
+            additionalParts: additionalParts &&
+                (additionalParts.rootId === itemToPlay.Id || additionalParts.items.some((part) => part.Id === itemToPlay.Id))
+                ? additionalParts
+                : null,
             reuseItem: itemToPlay === this._item && !isShufflePlay,
             resume: ghostMode ? false : resume,
             startPositionTicks,
