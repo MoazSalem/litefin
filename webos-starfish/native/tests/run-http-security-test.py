@@ -26,6 +26,7 @@ class Handler(fixture.Handler):
     def handle_test(self):
         auth = self.headers.get('Authorization')
         assert self.headers.get('X-Emby-Token') is None
+        assert self.headers.get('Host') == f'localhost:{self.server.server_port}'
         token = auth[len('MediaBrowser Token="'):-1] if auth and auth.startswith('MediaBrowser Token="') and auth.endswith('"') else None
         requests.append((self.path, token, self.headers.get('Range')))
         if self.path == '/target':
@@ -41,7 +42,7 @@ class Handler(fixture.Handler):
 with http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    env = dict(os.environ, WNK_TEST_HTTP_BASE=f'http://127.0.0.1:{server.server_port}', STARFISH_TEST_HEADERS='1')
+    env = dict(os.environ, WNK_TEST_HTTP_BASE=f'http://localhost:{server.server_port}', STARFISH_TEST_HEADERS='1')
     try:
         subprocess.run([sys.argv[1]], env=env, check=True, timeout=90)
     finally:

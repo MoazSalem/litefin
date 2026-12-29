@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {integratedRequest, privateHttp, starfishAudioKind, starfishTrackRequest} from '../src/webos/StarfishRouting.js';
+import {integratedRequest, plainHttp, starfishAudioKind, starfishTrackRequest} from '../src/webos/StarfishRouting.js';
 import {StarfishSession} from '../src/webos/StarfishSession.js';
 const api={serverUrl:'http://10.0.0.2:8096',accessToken:'test+token',buildUrl(path){return this.serverUrl+path;}};
 const item={Id:'film',Type:'Movie',MediaSources:[{Id:'src',Protocol:'File',Container:'mkv',Bitrate:94000000,MediaStreams:[{Type:'Video',Codec:'hevc',DvProfile:7,Index:0},{Type:'Audio',Codec:'dts',Index:1,IsDefault:true},{Type:'Audio',Codec:'ac3',Index:3},{Type:'Audio',Codec:'truehd',Index:4}]}]};
@@ -13,8 +13,8 @@ test('DV7/high bitrate native routing selects correct compatible audio ordinal',
 });
 test('ordinary mode, custom auth, transcoding, multiversion and unsupported URL fall back',()=>{
     for (const e of [{mode:'native'},{mode:'starfish'},{mode:'auto'},{manualBitrate:1000},{forceTranscode:true},{subtitleBurnIn:'all'},{options:{playbackMode:'transcode'}},{headers:()=>({Cookie:'x'})},{source:{Id:'other'}},{api:{...api,serverUrl:'https://10.0.0.2:8096'}},{item:{...item,MediaSources:[...item.MediaSources,...item.MediaSources]}}]) assert.equal(req(e),null);
-    for(const u of ['http://8.8.8.8/a','http://localhost/a','http://10.0.0.1:0/a','http://10.0.0.1:65536/a','http://10.0.0.1/a/../b','http://10.0.0.1/a#b','http://10.0.0.1@x/a','https://10.0.0.1/a']) assert.equal(privateHttp(u),false);
-    assert.equal(privateHttp('http://172.16.0.2:8096/a'),true);
+    for(const u of ['http:///a','http://:8096/a','http://10.0.0.1:0/a','http://10.0.0.1:65536/a','http://10.0.0.1/a/../b','http://10.0.0.1/a#b','http://10.0.0.1@x/a','https://10.0.0.1/a']) assert.equal(plainHttp(u),false);
+    for(const u of ['http://172.16.0.2:8096/a','http://jellyfin.internal/a','http://nas:8096/a','http://media_server/a','http://jellyfin.example.com/a']) assert.equal(plainHttp(u),true);
 });
 function mock(){let finish,owner;let state={returnValue:true,ready:true,packetsAccepted:2,positionMs:10000,durationMs:7400000,seekCount:1,frameReady:1,paused:false};const calls=[];
     const rpc=async(method,payload)=>{calls.push({method,payload});if(method==='loadTest'){owner=payload.session;state.positionMs=payload.startMs;state.seekCount=payload.startMs?1:0;state.paused=false;return new Promise(resolve=>{finish=resolve;});}if(payload.session!==owner)return {returnValue:false};if(method==='status')return {...state};if(method==='seekTo'){state.positionMs=payload.positionMs;state.seekCount++;return {returnValue:true};}if(method==='pause'){state.paused=true;return {returnValue:true};}if(method==='resume'){state.paused=false;return {returnValue:true};}if(method==='stop'){finish({returnValue:true,nativePlayback:{returnValue:true,endReason:'user_stop'}});return {returnValue:true};}return {returnValue:false};};
@@ -114,7 +114,7 @@ test('native token only travels as a separate credential, and query-bearing sour
     for (const accessToken of ['',null,'bad\r\nInjected: yes','abc"','abc\\','a'.repeat(513)]) {
         assert.equal(req({api:{...api,accessToken}}),null);
     }
-    assert.equal(privateHttp('http://10.0.0.2/Items/film/Download?api_key=not-a-real-key'),false);
+    assert.equal(plainHttp('http://10.0.0.2/Items/film/Download?api_key=not-a-real-key'),false);
     assert.equal(req({api:{...api,buildUrl(path){return this.serverUrl+path+'?token=bad';}}}),null);
     assert.equal(req().authToken,'test+token');
     assert.equal(starfishTrackRequest(req(), item.MediaSources[0], 1).authToken,'test+token');
