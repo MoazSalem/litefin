@@ -5,9 +5,6 @@
 // and Mobile targets (via Android JNI bindings).
 // =============================================================================
 
-#[allow(unused_imports)]
-use tauri::Manager;
-
 // -----------------------------------------------------------------------------
 // Module Imports
 // -----------------------------------------------------------------------------
@@ -94,17 +91,6 @@ pub fn run() {
     }
 
     builder
-        // Setup hook for platform-specific configurations
-        .setup(|_app| {
-            // Configure default desktop zoom level (80% / 0.8 scale factor for optimal DPI rendering)
-            #[cfg(desktop)]
-            {
-                if let Some(window) = _app.get_webview_window("main") {
-                    let _ = window.set_zoom(0.8);
-                }
-            }
-            Ok(())
-        })
         // ---------------------------------------------------------------------
         // Native IPC Bridge Handler Registration
         // ---------------------------------------------------------------------
