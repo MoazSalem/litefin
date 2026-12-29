@@ -90,6 +90,25 @@ pub fn run() {
             );
     }
 
+    let context = tauri::generate_context!();
+    #[cfg(desktop)]
+    let context = {
+        let mut context = context;
+        // Color the native window and WebView before the first HTML paint.
+        // Android manages its launch background separately so ExoPlayer can
+        // render beneath the transparent WebView.
+        if let Some(window) = context
+            .config_mut()
+            .app
+            .windows
+            .iter_mut()
+            .find(|window| window.label == "main")
+        {
+            window.background_color = Some(tauri::window::Color(0, 0, 0, 255));
+        }
+        context
+    };
+
     builder
         // ---------------------------------------------------------------------
         // Native IPC Bridge Handler Registration
@@ -104,6 +123,6 @@ pub fn run() {
             toggle_fullscreen,
         ])
         // Run the application with generated context
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("Failed to initialize and run the Litefin application runtime");
 }
