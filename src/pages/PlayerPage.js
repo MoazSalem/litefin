@@ -426,16 +426,10 @@ class PlayerPage extends Page {
                 }
             }
 
-            // Parallelize font loading and item details loading.
-            const fontId = SubtitleStyles.getCurrentFontId();
+            // Text cues use a system font until the selected font is ready.
+            this._loadTextSubtitleFont();
             const fetchItem = () => api.getItem(itemId, { Fields: 'Chapters,Trickplay,RunTimeTicks,MediaSources' });
-            const fetchTasks = [readyItem || fetchItem()];
-            if (fontId) {
-                fetchTasks.push(FontLoader.loadFont(fontId));
-            }
-
-            // Load item details (and wait for font if needed)
-            let [itemResult] = await Promise.all(fetchTasks);
+            let itemResult = await (readyItem || fetchItem());
             if (readyItem && scope !== api.itemMetadataScope && !this._isDestroyed && !this._isExiting) {
                 itemResult = await fetchItem();
             }
@@ -3962,25 +3956,50 @@ class PlayerPage extends Page {
         }
         overlay.classList.remove('hidden');
 
-        // Apply visual appearance styles (color, shadow, outline, opacity) to all rendered spans
-        const styles = isSecondary ? SubtitleStyles.getSecondaryTextStyles(isHdr) : SubtitleStyles.getTextStyles(isHdr);
-
-        const spans = overlay.querySelectorAll('.subtitle-line');
-        spans.forEach((span) => {
-            SubtitleStyles.applyStyles(span, styles);
-        });
-
-        // Ensure configured font is loaded, then re-apply styles upon resolution to guarantee repaint
         const fontId = SubtitleStyles.getCurrentFontId();
-        if (fontId && !FontLoader.isFontLoaded(fontId) && !FontLoader.hasFontFailed(fontId)) {
-            FontLoader.loadFont(fontId).then((loaded) => {
-                if (loaded) {
-                    overlay.querySelectorAll('.subtitle-line').forEach((span) => {
-                        SubtitleStyles.applyStyles(span, styles);
-                    });
-                }
-            });
+        const needsFallback = Boolean(fontId && !FontLoader.isFontLoaded(fontId));
+        this._styleSubtitleLines(overlay, isHdr, isSecondary, needsFallback);
+        if (needsFallback) this._loadTextSubtitleFont();
+    }
+
+    _styleSubtitleLines(overlay, isHdr, isSecondary, useSystemFont = false) {
+        if (!overlay || overlay.classList.contains('hidden')) return;
+
+        const styles = isSecondary ? SubtitleStyles.getSecondaryTextStyles(isHdr) : SubtitleStyles.getTextStyles(isHdr);
+        if (useSystemFont) {
+            // Override the selected face so font-display:block cannot hide a cue.
+            styles.push({ name: 'fontFamily', value: 'sans-serif' });
         }
+        overlay.querySelectorAll('.subtitle-line').forEach((span) => SubtitleStyles.applyStyles(span, styles));
+    }
+
+    _loadTextSubtitleFont() {
+        const fontId = SubtitleStyles.getCurrentFontId();
+        if (!fontId || FontLoader.isFontLoaded(fontId) || FontLoader.hasFontFailed(fontId)) return;
+        if (this._textSubtitleFontRequest?.fontId === fontId) return;
+
+        const request = { fontId };
+        this._textSubtitleFontRequest = request;
+        FontLoader.loadFont(fontId)
+            .then((loaded) => {
+                if (
+                    this._textSubtitleFontRequest !== request ||
+                    this._isDestroyed || this._isExiting ||
+                    !loaded || fontId !== SubtitleStyles.getCurrentFontId() || !FontLoader.isFontLoaded(fontId)
+                ) {
+                    return;
+                }
+
+                // Restyle the current cues without changing their text or timing.
+                const isHdr = this._player?.isCurrentMediaHDR?.() || false;
+                this._styleSubtitleLines(this.el?.querySelector('#subtitle-overlay'), isHdr, false);
+                this._styleSubtitleLines(this.el?.querySelector('#subtitle-top-overlay'), isHdr, false);
+                this._styleSubtitleLines(this.el?.querySelector('#secondary-subtitle-overlay'), isHdr, true);
+            })
+            .catch((err) => log.warn('Text subtitle font failed to load:', err))
+            .finally(() => {
+                if (this._textSubtitleFontRequest === request) this._textSubtitleFontRequest = null;
+            });
     }
 
     /**

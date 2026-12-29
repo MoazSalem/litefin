@@ -62,7 +62,13 @@ const HAND_OVER = {
     'player:initialSubtitleIndex': 5
 };
 
-function createPage({ handOver = {}, itemMetadataScope = {}, path = '/player/movie/false?fromDetails=true' } = {}) {
+function createPage({
+    handOver = {},
+    itemMetadataScope = {},
+    path = '/player/movie/false?fromDetails=true',
+    SubtitleStyles = { getCurrentFontId: () => null },
+    FontLoader = { loadFont: () => Promise.resolve() }
+} = {}) {
     const item = deferred();
     const queue = deferred();
     const prepare = deferred();
@@ -117,8 +123,9 @@ function createPage({ handOver = {}, itemMetadataScope = {}, path = '/player/mov
         platformInfo: { isAndroid: false, isWebOS: true },
         webosAdapter: { setKeepScreenOn: noop },
         androidAdapter: { setOrientation: noop },
-        SubtitleStyles: { getCurrentFontId: () => null },
-        FontLoader: { loadFont: () => Promise.resolve() },
+        SubtitleStyles,
+        FontLoader,
+        sanitizeSubtitleText: (text) => text,
         // Prewarm cache manager mock providing query and invalidation hooks
         PlaybackTiming: class { mark() {} },
         prewarmManager: { cancelNext() {}, getPrewarmedItem: () => null, clear() {} },
@@ -128,7 +135,14 @@ function createPage({ handOver = {}, itemMetadataScope = {}, path = '/player/mov
         BackdropManager: { getBackdropUrl: () => null }
     });
     const methods = vm.runInContext(
-        `({\n${['async onInit() {', 'async _startPlayback() {', 'destroy() {'].map(extractMethod).join(',\n')}\n})`,
+        `({\n${[
+            'async onInit() {',
+            'async _startPlayback() {',
+            '_renderCuesIntoOverlay(overlay, cues, isHdr, isSecondary = false) {',
+            '_styleSubtitleLines(overlay, isHdr, isSecondary, useSystemFont = false) {',
+            '_loadTextSubtitleFont() {',
+            'destroy() {'
+        ].map(extractMethod).join(',\n')}\n})`,
         context
     );
     // Page.destroy() (super.destroy() in PlayerPage.destroy())
@@ -422,4 +436,133 @@ test('A multipart choice does not hand off the primary item or its track selecti
     assert.equal(handOver['player:timingRequest'].item, null);
     assert.equal(handOver['player:initialMediaSourceId'], null);
     assert.equal(handOver['player:initialAudioIndex'], null);
+});
+
+function createFontPlayback() {
+    const loads = [];
+    const overlays = new Map();
+    const fonts = new Set();
+    const failed = new Set();
+    let selectedFont = 'typewriter';
+    let textColor = 'white';
+    const getStyles = (size) => [
+        { name: 'fontFamily', value: selectedFont },
+        { name: 'fontSize', value: size },
+        { name: 'color', value: textColor }
+    ];
+    const playback = createPage({
+        SubtitleStyles: {
+            getCurrentFontId: () => selectedFont,
+            getTextStyles: () => getStyles('30px'),
+            getSecondaryTextStyles: () => getStyles('24px'),
+            applyStyles: (span, styles) => styles.forEach(({ name, value }) => (span.style[name] = value))
+        },
+        FontLoader: {
+            isFontLoaded: (fontId) => fonts.has(fontId),
+            hasFontFailed: (fontId) => failed.has(fontId),
+            loadFont(fontId) {
+                const request = deferred();
+                loads.push({ fontId, resolve(loaded) {
+                    (loaded ? fonts : failed).add(fontId);
+                    request.resolve(loaded);
+                } });
+                return request.promise;
+            }
+        }
+    });
+    playback.page.el = { classList, querySelector: (selector) => overlays.get(selector) };
+    return {
+        ...playback,
+        loads,
+        selectFont: (fontId) => (selectedFont = fontId),
+        selectColor: (color) => (textColor = color),
+        makeOverlay(selector) {
+            let html = '';
+            let spans = [];
+            const classes = new Set(['hidden']);
+            const overlay = {
+                get innerHTML() { return html; },
+                set innerHTML(value) {
+                    html = value;
+                    spans = value ? [{ style: {} }] : [];
+                },
+                classList: {
+                    contains: (name) => classes.has(name),
+                    add: (name) => classes.add(name),
+                    remove: (name) => classes.delete(name)
+                },
+                querySelectorAll: () => spans,
+                get cueStyle() { return spans[0]?.style; }
+            };
+            overlays.set(selector, overlay);
+            return overlay;
+        }
+    };
+}
+
+test('A pending text font cannot delay player startup or hide the first primary or secondary cue', async () => {
+    const { page, item, queue, calls, loads, makeOverlay, selectColor } = createFontPlayback();
+    const opening = page.onInit();
+    item.resolve({ Id: 'movie', Type: 'Movie', Name: 'Movie' });
+    queue.resolve();
+    await flush();
+    assert.equal(calls.initPlayer, 1);
+    await opening;
+    assert.equal(loads.length, 1);
+
+    const primary = makeOverlay('#subtitle-overlay');
+    const top = makeOverlay('#subtitle-top-overlay');
+    const secondary = makeOverlay('#secondary-subtitle-overlay');
+    page._renderCuesIntoOverlay(primary, [{ text: 'First cue' }], false);
+    page._renderCuesIntoOverlay(top, [{ text: 'Sign' }], false);
+    page._renderCuesIntoOverlay(secondary, [{ text: 'Translation' }], false, true);
+    for (const overlay of [primary, top, secondary]) {
+        assert.equal(overlay.classList.contains('hidden'), false);
+        assert.equal(overlay.cueStyle.fontFamily, 'sans-serif');
+    }
+    assert.equal(loads.length, 1);
+
+    // The cue and style preference may both have changed while the font loaded.
+    page._renderCuesIntoOverlay(primary, [{ text: 'Current cue' }], false);
+    page._renderCuesIntoOverlay(top, [], false);
+    const currentCue = primary.cueStyle;
+    selectColor('yellow');
+    loads[0].resolve(true);
+    await flush();
+    assert.match(primary.innerHTML, /Current cue/);
+    assert.equal(primary.cueStyle, currentCue);
+    assert.equal(primary.cueStyle.fontFamily, 'typewriter');
+    assert.equal(primary.cueStyle.color, 'yellow');
+    assert.equal(primary.cueStyle.fontSize, '30px');
+    assert.equal(secondary.cueStyle.fontFamily, 'typewriter');
+    assert.equal(secondary.cueStyle.fontSize, '24px');
+    assert.equal(top.innerHTML, '');
+    assert.equal(top.classList.contains('hidden'), true);
+});
+
+test('A failed or obsolete text font leaves a readable cue without applying stale styles', async () => {
+    const { page, loads, makeOverlay, selectFont } = createFontPlayback();
+    const overlay = makeOverlay('#subtitle-overlay');
+    const draw = () => page._renderCuesIntoOverlay(overlay, [{ text: 'Cue' }], false);
+    draw();
+    selectFont('print');
+    draw();
+    loads[0].resolve(true);
+    await flush();
+    assert.equal(overlay.cueStyle.fontFamily, 'sans-serif');
+    loads[1].resolve(false);
+    await flush();
+    draw();
+    assert.equal(overlay.cueStyle.fontFamily, 'sans-serif');
+    assert.equal(loads.length, 2);
+});
+
+test('A text font finishing after player teardown cannot restyle its cues', async () => {
+    const { page, loads, makeOverlay } = createFontPlayback();
+    const overlay = makeOverlay('#subtitle-overlay');
+    page._renderCuesIntoOverlay(overlay, [{ text: 'Cue' }], false);
+    page._isDestroyed = true;
+    loads[0].resolve(true);
+    await flush();
+    assert.equal(overlay.cueStyle.fontFamily, 'sans-serif');
 });

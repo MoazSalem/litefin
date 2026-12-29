@@ -96,7 +96,7 @@ function createSession() {
         }
     });
     const methods = vm.runInContext(
-        `({\n${['async onInit() {', 'destroy() {'].map(extractMethod).join(',\n')}\n})`,
+        `({\n${['async onInit() {', '_loadTextSubtitleFont() {', 'destroy() {'].map(extractMethod).join(',\n')}\n})`,
         context
     );
     // Component.on() and Component.destroy() (super.destroy() in PlayerPage.destroy())
