@@ -824,3 +824,50 @@ body:not(.mobile-topbar-visible) #page-container {
     padding-top: 0 !important;
 }
 
+
+/* Light themes need an opaque scrim behind the dark top bar controls, even over artwork. */
+html:is([data-theme-mode="classic-light"], [data-theme-mode="frost"], [data-theme-mode="paper"]) .mobile-topbar {
+    background: linear-gradient(
+        to bottom,
+        var(--jf-background) 72%,
+        rgba(var(--jf-background-rgb), 0) 100%
+    ) !important;
+}
+
+html:is([data-theme-mode="classic-light"], [data-theme-mode="frost"], [data-theme-mode="paper"]) .mobile-topbar-brand,
+html:is([data-theme-mode="classic-light"], [data-theme-mode="frost"], [data-theme-mode="paper"]) .mobile-topbar-clock,
+html:is([data-theme-mode="classic-light"], [data-theme-mode="frost"], [data-theme-mode="paper"]) .mobile-topbar-avatar svg {
+    color: var(--jf-text-primary);
+}
+
+html:is([data-theme-mode="classic-light"], [data-theme-mode="frost"], [data-theme-mode="paper"]) .mobile-topbar-btn,
+html:is([data-theme-mode="classic-light"], [data-theme-mode="frost"], [data-theme-mode="paper"]) .mobile-topbar-btn.mobile-topbar-back {
+    background: var(--jf-button-bg) !important;
+    border-color: var(--jf-input-border) !important;
+    color: var(--jf-text-primary) !important;
+}
+
+html:is([data-theme-mode="classic-light"], [data-theme-mode="frost"], [data-theme-mode="paper"]) .mobile-topbar-btn:active,
+html:is([data-theme-mode="classic-light"], [data-theme-mode="frost"], [data-theme-mode="paper"]) .mobile-topbar-btn.mobile-topbar-back:active {
+    background: var(--jf-button-hover) !important;
+}
+
+/* Follow Theme uses the light palette. The other navbar styles have their own surfaces. */
+html:is([data-theme-mode="classic-light"], [data-theme-mode="frost"], [data-theme-mode="paper"]) .mobile-navbar:is(.bg-theme, :not([class*="bg-"])) {
+    background: var(--jf-background-alt) !important;
+    border-top-color: var(--jf-input-border) !important;
+}
+
+html:is([data-theme-mode="classic-light"], [data-theme-mode="frost"], [data-theme-mode="paper"]) .mobile-navbar:is(.bg-theme, :not([class*="bg-"])) .mobile-nav-item {
+    color: var(--jf-text-secondary);
+}
+
+html:is([data-theme-mode="classic-light"], [data-theme-mode="frost"], [data-theme-mode="paper"]) .mobile-navbar:is(.bg-theme, :not([class*="bg-"])) .mobile-nav-item.active {
+    background: var(--jf-button-hover) !important;
+    color: var(--jf-text-primary) !important;
+}
+
+html:is([data-theme-mode="classic-light"], [data-theme-mode="frost"], [data-theme-mode="paper"]) .mobile-navbar:is(.bg-theme, :not([class*="bg-"])) .mobile-nav-item.active .mobile-nav-icon svg,
+html:is([data-theme-mode="classic-light"], [data-theme-mode="frost"], [data-theme-mode="paper"]) .mobile-navbar:is(.bg-theme, :not([class*="bg-"])) .mobile-nav-item.active .mobile-nav-label {
+    color: inherit;
+}

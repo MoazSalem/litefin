@@ -1511,6 +1511,20 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         display: none !important;
     }
 
+    html:is([data-theme-mode="classic-light"], [data-theme-mode="frost"], [data-theme-mode="paper"]) .settings-page {
+        --mobile-settings-card-bg: var(--jf-input-bg);
+        --mobile-settings-button-bg: var(--jf-button-bg);
+        --mobile-settings-pressed-bg: var(--jf-button-hover);
+        --mobile-settings-border: var(--jf-input-border);
+        --mobile-settings-chevron: var(--jf-text-secondary);
+    }
+
+    html:is([data-theme-mode="classic-light"], [data-theme-mode="frost"], [data-theme-mode="paper"]) .settings-page .setting-item .btn-option.active {
+        background: var(--jf-btn-primary-bg) !important;
+        border-color: var(--jf-btn-primary-border) !important;
+        color: var(--jf-btn-primary-color) !important;
+    }
+
     /* Header styling with title and subtitle */
     html[data-litefin-scaled] .settings-page .settings-sidebar-header,
     html[data-litefin-portrait] .settings-page .settings-sidebar-header,
@@ -1594,8 +1608,8 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         padding: 16px 20px !important;
         box-sizing: border-box !important;
         border-radius: 18px !important;
-        background: rgba(255, 255, 255, 0.04) !important;
-        border: 1px solid rgba(255, 255, 255, 0.08) !important;
+        background: var(--mobile-settings-card-bg, rgba(255, 255, 255, 0.04)) !important;
+        border: 1px solid var(--mobile-settings-border, rgba(255, 255, 255, 0.08)) !important;
         -webkit-backdrop-filter: blur(16px) !important;
         backdrop-filter: blur(16px) !important;
         cursor: pointer !important;
@@ -1696,7 +1710,7 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         width: 26px !important;
         height: 26px !important;
         min-width: 26px !important;
-        color: rgba(255, 255, 255, 0.35) !important;
+        color: var(--mobile-settings-chevron, rgba(255, 255, 255, 0.35)) !important;
         margin-left: 10px !important;
         flex-shrink: 0 !important;
     }
@@ -1761,7 +1775,7 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         font-size: 2.6rem !important;
         font-weight: 700 !important;
         letter-spacing: -0.6px !important;
-        color: #ffffff !important;
+        color: var(--jf-text-primary, #ffffff) !important;
         margin: 0 0 8px 0 !important;
         padding-bottom: 0 !important;
         line-height: 1.15 !important;
@@ -1777,7 +1791,7 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         margin: 0 0 24px 0 !important;
         padding-bottom: 18px !important;
         line-height: 1.45 !important;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+        border-bottom: 1px solid var(--mobile-settings-border, rgba(255, 255, 255, 0.08)) !important;
     }
 
     /*
@@ -1820,8 +1834,8 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         margin: 12px 0 !important;
         min-height: 72px !important;
         border-radius: 20px !important;
-        background: rgba(255, 255, 255, 0.04) !important;
-        border: 1px solid rgba(255, 255, 255, 0.07) !important;
+        background: var(--mobile-settings-card-bg, rgba(255, 255, 255, 0.04)) !important;
+        border: 1px solid var(--mobile-settings-border, rgba(255, 255, 255, 0.07)) !important;
         box-sizing: border-box !important;
         gap: 16px !important;
         transition: background-color 0.15s ease, border-color 0.15s ease !important;
@@ -1831,7 +1845,7 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
     html[data-litefin-scaled] .settings-page .setting-item:active,
     html[data-litefin-portrait] .settings-page .setting-item:active,
     .settings-page.mobile-portrait .setting-item:active {
-        background: rgba(255, 255, 255, 0.06) !important;
+        background: var(--mobile-settings-pressed-bg, rgba(255, 255, 255, 0.06)) !important;
     }
 
     html[data-litefin-scaled] .settings-page .setting-item .setting-label,
@@ -1852,7 +1866,7 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         font-size: 1.35rem !important;
         font-weight: 600 !important;
         letter-spacing: -0.3px !important;
-        color: #ffffff !important;
+        color: var(--jf-text-primary, #ffffff) !important;
         margin-bottom: 4px !important;
         line-height: 1.25 !important;
     }
@@ -1893,9 +1907,9 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         font-size: 1.15rem !important;
         font-weight: 500 !important;
         border-radius: 12px !important;
-        background: rgba(255, 255, 255, 0.08) !important;
-        border: 1px solid rgba(255, 255, 255, 0.12) !important;
-        color: #ffffff !important;
+        background: var(--mobile-settings-button-bg, rgba(255, 255, 255, 0.08)) !important;
+        border: 1px solid var(--mobile-settings-border, rgba(255, 255, 255, 0.12)) !important;
+        color: var(--jf-text-primary, #ffffff) !important;
         display: inline-flex !important;
         align-items: center !important;
         justify-content: center !important;
@@ -1923,9 +1937,9 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         font-size: 1.15rem !important;
         font-weight: 500 !important;
         border-radius: 12px !important;
-        background: rgba(255, 255, 255, 0.08) !important;
-        border: 1px solid rgba(255, 255, 255, 0.12) !important;
-        color: #ffffff !important;
+        background: var(--mobile-settings-button-bg, rgba(255, 255, 255, 0.08)) !important;
+        border: 1px solid var(--mobile-settings-border, rgba(255, 255, 255, 0.12)) !important;
+        color: var(--jf-text-primary, #ffffff) !important;
         display: inline-flex !important;
         align-items: center !important;
         justify-content: space-between !important;
@@ -1949,7 +1963,7 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
     html[data-litefin-portrait] .settings-page .setting-item .select-btn:active,
     .settings-page.mobile-portrait .setting-item .select-btn:active {
         transform: scale(0.98) !important;
-        background: rgba(255, 255, 255, 0.14) !important;
+        background: var(--mobile-settings-pressed-bg, rgba(255, 255, 255, 0.14)) !important;
     }
 
     /* Range sliders and select inputs appropriately bounded on the right */
@@ -2056,7 +2070,7 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
     .mobile-portrait .settings-modal .modal-header h2 {
         font-size: 1.55rem !important;
         font-weight: 700 !important;
-        color: #ffffff !important;
+        color: var(--jf-text-primary, #ffffff) !important;
         padding: 4px 0 !important;
     }
 
