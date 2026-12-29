@@ -18,8 +18,8 @@ extern "C" int http_reader_open(const char *url,const char *auth_token,HttpReade
         auto transport=wnk::net::make_curl_transport();
         if(!transport)return 0;
         HttpStreamOptions options;
-        // The existing service accepts private HTTP IPv4 only. Do not let
-        // redirects bypass that restriction; proxies are disabled by transport.
+        // Keep the credential on the configured server: do not follow
+        // redirects; proxies are disabled by transport.
         options.max_redirects=0;
         // HttpStream copies these headers for every Range request and reconnect.
         options.headers.emplace_back("Authorization", std::string("MediaBrowser Token=\"") + auth_token + "\"");
