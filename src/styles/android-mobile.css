@@ -137,7 +137,7 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
  * to fit smaller vertical bounds cleanly.
  */
 @media (orientation: landscape) {
-    html[data-litefin-scaled] .home-rows {
+    html[data-litefin-scaled] #home-hero-placeholder:not(:empty) + .home-rows {
         /* Reduce negative top margin to keep rows below landscape hero text */
         margin-top: -160px !important;
     }
@@ -2203,7 +2203,19 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         contain: none !important;
     }
 
-    /* Vertical stacked episode card button with rich dark backdrop */
+    html[data-theme-mode="classic-light"] .episode-row,
+    html[data-theme-mode="frost"] .episode-row,
+    html[data-theme-mode="paper"] .episode-row {
+        --mobile-episode-bg: var(--jf-card-bg);
+        --mobile-episode-border: var(--jf-input-border);
+        --mobile-episode-pressed-bg: var(--jf-background-alt);
+        --mobile-episode-pressed-border: var(--jf-text-secondary);
+        --mobile-episode-info-bg: transparent;
+        --mobile-episode-overview: var(--jf-text-secondary);
+        --mobile-episode-rating: #805900;
+    }
+
+    /* Vertically stacked episode card */
     html[data-litefin-scaled] .episode-row-card,
     html[data-litefin-portrait] .episode-row-card {
         display: flex !important;
@@ -2213,8 +2225,8 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         height: auto !important;
         min-height: 0 !important;
         /* Rich dark card container with glass blur */
-        background: rgba(14, 14, 18, 0.92) !important;
-        border: 1px solid rgba(255, 255, 255, 0.12) !important;
+        background: var(--mobile-episode-bg, rgba(14, 14, 18, 0.92)) !important;
+        border: 1px solid var(--mobile-episode-border, rgba(255, 255, 255, 0.12)) !important;
         -webkit-backdrop-filter: blur(20px) !important;
         backdrop-filter: blur(20px) !important;
         border-radius: 20px !important;
@@ -2247,8 +2259,8 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
     html[data-litefin-portrait] .episode-row-card:active,
     html[data-litefin-touch] .episode-row-card:active {
         transform: scale(0.98) !important;
-        background: rgba(22, 22, 28, 0.96) !important;
-        border-color: rgba(255, 255, 255, 0.25) !important;
+        background: var(--mobile-episode-pressed-bg, rgba(22, 22, 28, 0.96)) !important;
+        border-color: var(--mobile-episode-pressed-border, rgba(255, 255, 255, 0.25)) !important;
         box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5) !important;
     }
 
@@ -2283,7 +2295,7 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         border-radius: 0 !important;
     }
 
-    /* Episode information column positioned cleanly below thumbnail with black tint for superior readability */
+    /* Episode information below the thumbnail */
     html[data-litefin-scaled] .episode-row-info,
     html[data-litefin-portrait] .episode-row-info {
         display: flex !important;
@@ -2296,7 +2308,7 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         box-sizing: border-box !important;
         justify-content: flex-start !important;
         /* Black tint behind text to enhance contrast over bright backdrops */
-        background: rgba(8, 8, 12, 0.88) !important;
+        background: var(--mobile-episode-info-bg, rgba(8, 8, 12, 0.88)) !important;
         -webkit-backdrop-filter: blur(12px) !important;
         backdrop-filter: blur(12px) !important;
         overflow: visible !important;
@@ -2349,7 +2361,7 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
     html[data-litefin-portrait] .episode-row-rating {
         display: inline-flex !important;
         align-items: center !important;
-        color: #f5c518 !important;
+        color: var(--mobile-episode-rating, #f5c518) !important;
         font-weight: 700 !important;
     }
 
@@ -2373,7 +2385,7 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         text-overflow: ellipsis !important;
         font-size: 1.25rem !important;
         line-height: 1.5 !important;
-        color: rgba(255, 255, 255, 0.78) !important;
+        color: var(--mobile-episode-overview, rgba(255, 255, 255, 0.78)) !important;
         margin: 0 !important;
         opacity: 1 !important;
         width: 100% !important;
@@ -2388,8 +2400,8 @@ html[data-litefin-touch] .sidebar:not(#nonexistent) .sidebar-item.focused:not(#s
         display: flex !important;
         align-items: center !important;
         justify-content: center !important;
-        background: rgba(14, 14, 18, 0.92) !important;
-        border: 1.5px dashed rgba(255, 255, 255, 0.2) !important;
+        background: var(--mobile-episode-bg, rgba(14, 14, 18, 0.92)) !important;
+        border: 1.5px dashed var(--mobile-episode-border, rgba(255, 255, 255, 0.2)) !important;
         box-shadow: none !important;
     }
 

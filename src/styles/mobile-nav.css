@@ -804,6 +804,12 @@ body.mobile-topbar-visible .discover-content {
     padding-top: calc(145px + env(safe-area-inset-top, 0px)) !important;
 }
 
+/* Clear the fixed topbar when the home rows start without a carousel. */
+body.mobile-topbar-visible #home-hero-placeholder:empty + .home-rows {
+    padding-top: 145px;
+    padding-top: calc(145px + env(safe-area-inset-top, 0px));
+}
+
 /*
  * Settings Page Layout Adjustments Under Mobile Topbar
  * Ensure the portrait category selection screen and the drilled-down tab detail screen
