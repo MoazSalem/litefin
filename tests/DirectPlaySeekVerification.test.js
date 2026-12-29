@@ -66,6 +66,7 @@ test('TizenAVPlayer: DirectPlay seek verification guard structure and integratio
 globalThis.window = globalThis.window || { innerWidth: 1920, innerHeight: 1080 };
 globalThis.localStorage = globalThis.localStorage || { getItem: () => null, setItem() {}, removeItem() {} };
 globalThis.document = globalThis.document || {
+    addEventListener() {},
     documentElement: {},
     createElement: () => ({}),
     body: { appendChild() {} }

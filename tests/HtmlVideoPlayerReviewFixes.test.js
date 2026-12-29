@@ -205,7 +205,9 @@ test('HtmlVideoPlayer: stop() drops a Play queued behind a seek', async (t) => {
     video.paused = true;
     video.seeking = true;
     player.unpause(); // queued behind the seek
-    await player.stop(); // Back, or the next item, within 500 ms
+    const stopped = player.stop(); // Back, or the next item, within 500 ms
+    t.mock.timers.tick(32); // Let the compositor fallback finish.
+    await stopped;
 
     // The next item starts paused (SyncPlay starts items with autoPlay: false)
     await playAndStart(player, { url: 'http://srv/Videos/b/stream.mp4', mediaSource, autoPlay: false });

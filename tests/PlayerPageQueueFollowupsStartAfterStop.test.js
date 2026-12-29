@@ -152,10 +152,11 @@ test('PlayerPage: a second restart while the start report waits sends no start f
     page._onPlayerRestarting();
     await flush();
     const startingS3 = sessionPlays('S3');
-    await startingS3;
+    await flush();
+    assert.deepStrictEqual(requests, ['stop:S1', 'stop:S2']);
 
     stopS1.resolve(null);
-    await startingS2;
+    await Promise.all([startingS2, startingS3]);
 
     assert.deepStrictEqual(requests, ['stop:S1', 'stop:S2', 'start:S3']);
 });

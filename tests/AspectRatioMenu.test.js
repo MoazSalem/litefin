@@ -12,6 +12,7 @@ globalThis.localStorage = {
     removeItem: () => {}
 };
 globalThis.document = {
+    addEventListener() {},
     documentElement: { clientWidth: 1920, clientHeight: 1080 },
     createElement: () => ({
         classList: { add: () => {}, remove: () => {}, toggle: () => {} },

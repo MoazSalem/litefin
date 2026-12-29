@@ -113,7 +113,9 @@ test('HtmlVideoPlayer: a direct-play seek check does not fire after stop()', asy
     await playAndStart(player, { url: 'http://srv/Videos/a/stream.mkv', mediaSource, item: { Type: 'Movie' } });
 
     player.seek(600 * 10000000); // user seeks to 10:00
-    await player.stop(); // ...and backs out / the next episode starts
+    const stopped = player.stop(); // ...and backs out / the next episode starts
+    t.mock.timers.tick(32); // Let the compositor fallback finish.
+    await stopped;
     player._videoElement.currentTime = 0;
 
     t.mock.timers.tick(3000);
@@ -135,9 +137,10 @@ test('HtmlVideoPlayer: HLS seeks are not verified like progressive direct play',
 test('HtmlVideoPlayer: a load abandoned by stop() rejects and never acts on the next item', async () => {
     const { player } = createPlayer();
     const playA = player.play({ url: 'http://srv/Videos/a/stream.mkv', mediaSource, playerStartPositionTicks: 6000000000 });
+    const aborted = assert.rejects(playA, (err) => err.name === 'AbortError' && err.superseded === true);
     await flush();
     await player.stop();
-    await assert.rejects(playA, (err) => err.name === 'AbortError' && err.superseded === true);
+    await aborted;
 
     await playAndStart(player, { url: 'http://srv/Videos/b/stream.mkv', mediaSource });
     const video = player._videoElement;
@@ -153,7 +156,9 @@ test('HtmlVideoPlayer: the resume follow-up check is cleared by stop()', async (
     player._currentPlayOptions = { mediaSource };
 
     player._applyPlaybackResume(video, { playerStartPositionTicks: 6000000000 });
-    await player.stop();
+    const stopped = player.stop();
+    t.mock.timers.tick(32); // Let the compositor fallback finish.
+    await stopped;
     video.currentTime = 0;
     t.mock.timers.tick(3000);
 
