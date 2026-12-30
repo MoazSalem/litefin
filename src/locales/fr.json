@@ -48,7 +48,7 @@
     "AppLanguageDescription": "Choisissez la langue utilisée dans toute l'application (nécessite un redémarrage)",
     "AppleTV": "Apple TV",
     "ApplyingMetadata": "Application des métadonnées et des images...",
-    "AppVersion": "Version de l'application",
+    "AppVersion": "Version de l'application {0}",
     "ArabicNotoSans": "Arabe - Noto Sans",
     "Artists": "Artistes",
     "Ascending": "Croissant",
