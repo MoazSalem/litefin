@@ -78,6 +78,7 @@ jobs:
             artifacts: |
               *.deb
               *.AppImage
+              *.AppImage.zsync
               *.rpm
 
           - name: macOS
@@ -166,12 +167,36 @@ jobs:
       - name: Compile and Package Desktop Binary
         if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || !inputs.platform || inputs.platform == matrix.platform.id
         run: ${{ matrix.platform.script }}
+        env:
+          UPDATE_INFORMATION: ${{ matrix.platform.id == 'linux' && format('gh-releases-zsync|{0}|{1}|latest|*amd64.AppImage.zsync', github.repository_owner, github.event.repository.name) || '' }}
+
+      - name: Verify AppImage update metadata
+        if: matrix.platform.id == 'linux' && (github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || !inputs.platform || inputs.platform == 'linux')
+        shell: bash
+        env:
+          EXPECTED_UPDATE_INFORMATION: gh-releases-zsync|${{ github.repository_owner }}|${{ github.event.repository.name }}|latest|*amd64.AppImage.zsync
+        run: |
+          shopt -s nullglob
+          appimages=(*.AppImage)
+          if (( ${#appimages[@]} != 1 )); then
+            echo "::error::Expected exactly one Linux AppImage"
+            exit 1
+          fi
+          appimage="${appimages[0]}"
+          if [[ "$appimage" != *amd64.AppImage || ! -s "$appimage.zsync" ]]; then
+            echo "::error::Missing AppImage update asset matching *amd64.AppImage.zsync"
+            exit 1
+          fi
+          if [[ "$(./"$appimage" --appimage-updateinformation)" != "$EXPECTED_UPDATE_INFORMATION" ]]; then
+            echo "::error::Unexpected embedded update information in $appimage"
+            exit 1
+          fi
 
       # ------------------------------------------------------------------------
       # Step 8: Attach compiled desktop binaries to GitHub Release
       # ------------------------------------------------------------------------
       - name: Upload Binaries to GitHub Release
-        if: (github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || !inputs.platform || inputs.platform == matrix.platform.id) && (github.event_name == 'release' || startsWith(github.ref, 'refs/tags/') || inputs.tag_name != '') && !cancelled()
+        if: (github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || !inputs.platform || inputs.platform == matrix.platform.id) && (github.event_name == 'release' || startsWith(github.ref, 'refs/tags/') || inputs.tag_name != '') && success()
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.release.tag_name || inputs.tag_name || github.ref_name }}

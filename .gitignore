@@ -7,6 +7,7 @@ dist/
 *.msi
 *.deb
 *.AppImage
+*.AppImage.zsync
 *.dmg
 *.apk
 *.aab

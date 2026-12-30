@@ -186,9 +186,9 @@ export function cleanObsoleteArtifacts(currentVersion = getProjectVersion()) {
     // 1. Clean Stale Artifacts in Repository Root (./)
     // ------------------------------------------------------------------------
     // Scans root directory for Litefin release binaries (.apk, .aab, .exe, .msi,
-    // .deb, .AppImage, .rpm, .dmg, .wgt, .ipk, .zip) whose version does NOT match currentVersion.
+    // .deb, .AppImage, .zsync, .rpm, .dmg, .wgt, .ipk, .zip) whose version does NOT match currentVersion.
     const rootEntries = fs.readdirSync(rootDir, { withFileTypes: true });
-    const artifactExts = ['.apk', '.aab', '.exe', '.msi', '.deb', '.appimage', '.rpm', '.dmg', '.wgt', '.ipk', '.zip'];
+    const artifactExts = ['.apk', '.aab', '.exe', '.msi', '.deb', '.appimage', '.zsync', '.rpm', '.dmg', '.wgt', '.ipk', '.zip'];
 
     for (const entry of rootEntries) {
         if (!entry.isFile()) continue;
@@ -268,6 +268,7 @@ export async function moveTauriOutputs() {
         '.msi',        // Windows MSI Installer
         '.deb',        // Debian / Ubuntu package
         '.appimage',   // Standalone Linux AppImage
+        '.zsync',      // AppImage update metadata
         '.dmg',        // macOS Disk Image
         '.rpm',        // RedHat / Fedora package
         '.pkg'         // macOS Component package
