@@ -139,7 +139,7 @@ export class IdentifyModal {
                             <div class="identify-row-group">
                                 <div class="identify-input-row">
                                     <label for="identify-year">${i18n.t('LabelYear') || 'Year'}</label>
-                                    <input type="number" id="identify-year" class="identify-input" value="${item.ProductionYear || ''}" placeholder="YYYY" tabindex="0" />
+                                    <input type="text" inputmode="numeric" id="identify-year" class="identify-input" value="${item.ProductionYear || ''}" placeholder="YYYY" tabindex="0" />
                                 </div>
                                 <div class="identify-input-row">
                                     <label for="identify-tmdb">${i18n.t('LabelTmdbId') || 'TMDB ID'}</label>
@@ -187,14 +187,6 @@ export class IdentifyModal {
                 leaveUp: 'identify-form-inputs'
             });
 
-            // Set active section to the first input field
-            focusManager.setActiveSection('identify-form-inputs', false);
-            const firstInput = overlay.querySelector('#identify-name');
-            if (firstInput) {
-                focusManager.focusElement(firstInput);
-                firstInput.focus?.();
-            }
-
             // ── Wire Form Event Handlers ──────────────────────────────────────
             const toggleBtn = overlay.querySelector('#identify-toggle-images');
             if (toggleBtn) {
@@ -224,15 +216,60 @@ export class IdentifyModal {
                 };
             }
 
-            // Support pressing Enter key on input fields to initiate search
             inputsContainer.querySelectorAll('input').forEach((input) => {
+                let caretFrame = null;
+                const moveCaretToEnd = () => {
+                    const end = input.value.length;
+                    input.setSelectionRange(end, end);
+                };
+                const cancelCaretCorrection = () => {
+                    if (caretFrame !== null) {
+                        cancelAnimationFrame(caretFrame);
+                        caretFrame = null;
+                    }
+                };
+
+                // Seed the selection before native focus opens the text editor.
+                moveCaretToEnd();
+                input.addEventListener('focus', () => {
+                    moveCaretToEnd();
+                    // The platform can reset the selection while finishing native focus.
+                    caretFrame = requestAnimationFrame(() => {
+                        caretFrame = null;
+                        if (document.activeElement === input && input.selectionStart === 0 && input.selectionEnd === 0) {
+                            moveCaretToEnd();
+                        }
+                    });
+                });
+                input.addEventListener('blur', () => {
+                    cancelCaretCorrection();
+                    moveCaretToEnd();
+                });
+                input.addEventListener('pointerdown', cancelCaretCorrection);
+
                 input.addEventListener('keydown', (e) => {
+                    cancelCaretCorrection();
+
+                    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.keyCode === 37 || e.keyCode === 39) {
+                        // Keep native caret movement out of the document-level D-pad handler.
+                        e.stopPropagation();
+                        return;
+                    }
+
                     if (e.key === 'Enter') {
                         e.preventDefault();
                         executeSearch();
                     }
                 });
             });
+
+            // Focus after wiring the caret handler so the prefilled title is ready to edit.
+            focusManager.setActiveSection('identify-form-inputs', false);
+            const firstInput = overlay.querySelector('#identify-name');
+            if (firstInput) {
+                focusManager.focusElement(firstInput);
+                firstInput.focus?.();
+            }
         };
 
         // ── Execute Remote Search Request ─────────────────────────────────────
