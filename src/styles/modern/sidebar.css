@@ -1197,7 +1197,7 @@ html[data-layout-sidebar="floating-island"] #sidebar-sub-libraries {
     right: auto !important;
     width: 270px !important;
     min-width: 260px !important;
-    max-height: calc(100vh - 60px) !important;
+    max-height: calc(100% - 60px) !important;
     background: #18191c !important;
     background-color: #18191c !important;
     border: 1px solid rgba(255, 255, 255, 0.18) !important;
