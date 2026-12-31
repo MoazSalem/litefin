@@ -1,6 +1,4 @@
-import { focusManager } from '../../../ui/FocusManager.js';
-import { storage } from '../../../utils/StorageService.js';
-import { state } from '../../../core/StateManager.js';
+import { restoreCardFocus } from '../shared/CardFocus.js';
 import { seerr } from '../../../api/seerrClient.js';
 import { logger } from '../../../utils/Logger.js';
 
@@ -62,41 +60,7 @@ export const PersonLoading = {
         // ────────────────────────────────────────────────────────────
         requestAnimationFrame(() => {
             if (this._isDestroyed) return;
-            const stateKey = `seerr:person:lastFocusedItem:${this._personId}`;
-            let lastFocusedObj = null;
-
-            if (storage.getItem('pref:disableFocusRestore') !== 'true') {
-                lastFocusedObj = state.get(stateKey);
-            } else {
-                state.delete(stateKey);
-            }
-
-            let restoredFocus = false;
-
-            if (lastFocusedObj) {
-                const targetId = lastFocusedObj.itemId;
-                const sectionId = lastFocusedObj.sectionId;
-
-                const sectionConfig = focusManager.getSectionConfig(sectionId);
-                const sectionContainer = sectionConfig ? sectionConfig.container : this.el;
-
-                const savedCard = sectionContainer?.querySelector(
-                    `[data-item-id="${targetId}"], [data-id="${targetId}"]`
-                );
-
-                if (savedCard) {
-                    this.setActiveSection(sectionId, false);
-                    focusManager.focusElement(savedCard, { instantScroll: true });
-                    restoredFocus = true;
-                }
-
-                state.delete(stateKey);
-            }
-
-            if (!restoredFocus) {
-                // Default initial focus to the Tab Switcher
-                this.setActiveSection('person-tab-switcher');
-            }
+            if (!restoreCardFocus(this)) this.setActiveSection('person-tab-switcher');
         });
     }
 };

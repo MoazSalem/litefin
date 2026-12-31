@@ -1,6 +1,5 @@
 import { eventBus } from '../../../core/EventBus.js';
 import { state } from '../../../core/StateManager.js';
-import { prewarmManager } from '../../../player/core/PrewarmManager.js';
 import { animeMarkerService } from '../../../utils/AnimeMarkerService.js';
 
 export const DetailsEvents = {
@@ -49,18 +48,7 @@ export const DetailsEvents = {
             this._updateButtons();
 
             // Re-trigger prewarm with the updated authoritative resume position
-            if (
-                this._item.Type === 'Movie' ||
-                this._item.Type === 'Episode' ||
-                this._item.Type === 'Video' ||
-                this._item.Type === 'Trailer'
-            ) {
-                prewarmManager.prewarm(this._item, {
-                    mediaSourceId: this._selectedMediaSourceId || this._item.MediaSources?.[0]?.Id,
-                    audioStreamIndex: this._selectedAudioIndex,
-                    subtitleStreamIndex: this._selectedSubtitleIndex
-                });
-            }
+            this._prewarmSelectedTracks();
         };
         eventBus.on('remote:userdatachanged', this._onRemoteUserDataChanged);
 
@@ -78,9 +66,7 @@ export const DetailsEvents = {
                     : this._item?.SeriesId || this._item?.ParentId || this._parentSeries?.Id;
             if (!currentSeriesId) return;
             if (animeMarkerService.normalizeId(currentSeriesId) === animeMarkerService.normalizeId(loadedSeriesId)) {
-                this._seriesMarkers = markers;
-                this._updateHeroAnimeBadges();
-                this._updateEpisodeBadges();
+                this._applySeriesMarkers(markers);
             }
         });
     }

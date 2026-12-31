@@ -1,5 +1,5 @@
 import { i18n } from '../../../utils/i18n.js';
-import { getOverviewClampClass, getOverviewButtonText, shouldAlwaysShowOverviewButton } from '../../../utils/Utils.js';
+import { renderOverview } from '../shared/DetailsOverview.js';
 import { renderBackdrop } from '../shared/DetailsBackdrop.js';
 
 /** Only the library supplies an actions row and a named switcher container. */
@@ -26,10 +26,7 @@ export function renderPersonShell({ classes = '', actions = '', switcherId = '' 
                         <div class="details-meta-row" id="person-meta"></div>
 
                         <!-- Bio -->
-                        <div class="details-overview">
-                            <div class="overview-text ${getOverviewClampClass()}" id="person-bio" tabindex="-1"></div>
-                            <button class="see-more-btn" tabindex="0" data-i18n="${shouldAlwaysShowOverviewButton() ? 'DetailedView' : 'ShowMore'}" style="display: none;">${getOverviewButtonText()}</button>
-                        </div>
+                        ${renderOverview({ id: 'person-bio', hidden: true })}
 
                         ${actions}
                     </div>

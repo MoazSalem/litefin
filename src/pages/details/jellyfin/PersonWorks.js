@@ -1,7 +1,20 @@
-import MediaGrid from '../../../components/MediaGrid.js';
+import { appearancesTitle, destroyPersonGrids, mountPersonGrid } from '../person/PersonGrids.js';
 import { i18n } from '../../../utils/i18n.js';
 import { compareText } from '../../../utils/TextCollation.js';
 import CardRenderer from '../../../utils/CardRenderer.js';
+
+function mountAppearances(page, container) {
+    CardRenderer.clearCache();
+    const { appearances, includeTypes } = page._buildAppearancesList();
+    if (!appearances.length) return;
+    return mountPersonGrid(page, container, 'appearances', appearances, {
+        title: appearancesTitle(),
+        gridClass: 'person-grid person-appearances-grid',
+        limit: 100,
+        showSeeMoreIfFull: true,
+        moreUrl: `/library/all?personId=${page._personId}&personName=${encodeURIComponent(page._person?.Name || '')}&includeItemTypes=${includeTypes}`
+    });
+}
 
 export const PersonWorks = {
     /**
@@ -84,30 +97,10 @@ export const PersonWorks = {
         if (!worksContainer) return;
 
         // Destroy existing grid instances to prevent memory leaks on filter change
-        Object.values(this._grids).forEach((comp) => comp.destroy());
-        this._grids = {};
+        destroyPersonGrids(this);
         worksContainer.innerHTML = '';
 
-        // Invalidate card HTML cache so fresh media-type badges are generated
-        CardRenderer.clearCache();
-
-        const { appearances, includeTypes } = this._buildAppearancesList();
-
-        // Mount Appearances grid (7 per row, up to 100 items)
-        if (appearances.length > 0) {
-            this._grids.appearances = new MediaGrid({
-                id: 'person-appearances',
-                title: i18n.t('HeaderAppearances') || i18n.t('Appearances') || 'Appearances',
-                items: appearances,
-                type: 'poster',
-                gridClass: 'person-grid person-appearances-grid',
-                limit: 100,
-                showSeeMoreIfFull: true,
-                moreUrl: `/library/all?personId=${this._personId}&personName=${encodeURIComponent(this._person?.Name || '')}&includeItemTypes=${includeTypes}`,
-                onClick: (card) => this._saveStateAndNavigate('person-appearances-items', card)
-            });
-            this._grids.appearances.mount(worksContainer);
-        }
+        mountAppearances(this, worksContainer);
 
         // Register focus chain for the appearances grid only (episodes not yet in DOM)
         this._registerWorkSections();
@@ -134,19 +127,15 @@ export const PersonWorks = {
         }
 
         // Mount Episodes grid (landscape, 5 per row, 10 shown with see-more)
-        this._grids.episodes = new MediaGrid({
-            id: 'person-episodes',
+        mountPersonGrid(this, worksContainer, 'episodes', episodes, {
             title: i18n.t('Episodes'),
-            items: episodes,
             type: 'episode-primary',
             isLandscape: true,
             gridClass: 'person-grid landscape-grid person-episodes-grid',
             limit: 10,
             showSeeMoreIfFull: true,
-            moreUrl: `/library/all?personId=${this._personId}&personName=${encodeURIComponent(this._person?.Name || '')}&includeItemTypes=Episode&viewModeIndex=2`,
-            onClick: (card) => this._saveStateAndNavigate('person-episodes-items', card)
+            moreUrl: `/library/all?personId=${this._personId}&personName=${encodeURIComponent(this._person?.Name || '')}&includeItemTypes=Episode&viewModeIndex=2`
         });
-        this._grids.episodes.mount(worksContainer);
     },
 
     /**
@@ -177,34 +166,10 @@ export const PersonWorks = {
             worksContainer.appendChild(episodesEl);
         }
 
-        // Invalidate cache so badge labels reflect the current filter
-        CardRenderer.clearCache();
-
-        const { appearances, includeTypes } = this._buildAppearancesList();
-
-        // Mount fresh appearances grid before the episodes section in the DOM
-        if (appearances.length > 0) {
-            this._grids.appearances = new MediaGrid({
-                id: 'person-appearances',
-                title: i18n.t('HeaderAppearances') || i18n.t('Appearances') || 'Appearances',
-                items: appearances,
-                type: 'poster',
-                gridClass: 'person-grid person-appearances-grid',
-                limit: 100,
-                showSeeMoreIfFull: true,
-                moreUrl: `/library/all?personId=${this._personId}&personName=${encodeURIComponent(this._person?.Name || '')}&includeItemTypes=${includeTypes}`,
-                onClick: (card) => this._saveStateAndNavigate('person-appearances-items', card)
-            });
-
-            // Always mount into the live container so that onMounted() can use
-            // getElementById correctly (requires the element to be in the document).
-            // If episodes are already present we then reorder the appended node to
-            // sit before them, preserving the appearances → episodes visual order.
-            this._grids.appearances.mount(worksContainer);
-            if (episodesEl && worksContainer.contains(episodesEl)) {
-                // Move the newly appended appearances el to just before episodes
-                worksContainer.insertBefore(this._grids.appearances.el, episodesEl);
-            }
+        // Mount into the live document before moving the grid ahead of preserved episodes.
+        const grid = mountAppearances(this, worksContainer);
+        if (grid && episodesEl && worksContainer.contains(episodesEl)) {
+            worksContainer.insertBefore(grid.el, episodesEl);
         }
 
         // Re-link the full focus navigation chain (appearances + episodes if present)
@@ -222,33 +187,18 @@ export const PersonWorks = {
         worksContainer.innerHTML = '';
         this._grids = {};
 
-        // 1. Albums grid
-        if (albums.length > 0) {
-            this._grids.albums = new MediaGrid({
-                id: 'artist-albums',
-                title: i18n.t('Albums'),
-                items: albums,
+        const mountMusic = (key, items, label, type) => {
+            if (!items.length) return;
+            mountPersonGrid(this, worksContainer, key, items, {
+                id: 'artist-' + key,
+                title: i18n.t(label),
                 type: 'square',
                 limit: 10,
-                moreUrl: `/library/all?personId=${this._personId}&personName=${encodeURIComponent(this._item?.Name || '')}&includeItemTypes=MusicAlbum`,
-                onClick: (card) => this._saveStateAndNavigate('artist-albums-items', card)
+                moreUrl: `/library/all?personId=${this._personId}&personName=${encodeURIComponent(this._item?.Name || '')}&includeItemTypes=${type}`
             });
-            this._grids.albums.mount(worksContainer);
-        }
-
-        // 2. Songs grid
-        if (songs.length > 0) {
-            this._grids.songs = new MediaGrid({
-                id: 'artist-songs',
-                title: i18n.t('Songs'),
-                items: songs,
-                type: 'square',
-                limit: 10,
-                moreUrl: `/library/all?personId=${this._personId}&personName=${encodeURIComponent(this._item?.Name || '')}&includeItemTypes=Audio`,
-                onClick: (card) => this._saveStateAndNavigate('artist-songs-items', card)
-            });
-            this._grids.songs.mount(worksContainer);
-        }
+        };
+        mountMusic('albums', albums, 'Albums', 'MusicAlbum');
+        mountMusic('songs', songs, 'Songs', 'Audio');
 
         // Register focus sections for the music grids
         this._registerArtistSections();

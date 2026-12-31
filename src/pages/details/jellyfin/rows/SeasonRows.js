@@ -7,10 +7,20 @@ import { animeMarkerService } from '../../../../utils/AnimeMarkerService.js';
 
 const log = logger.create('DetailsPage');
 
+function renderSeasonEpisodes(page) {
+    if (page._isDestroyed || !page._episodes.length) return;
+    page._renderEpisodes();
+    if (!page._nextUp?.length) {
+        const target = page._episodes.find((ep) => !ep.UserData?.Played) || page._episodes[0];
+        if (target) prewarmManager.prewarm(target);
+    }
+}
+
 export const SeasonRows = {
     async _loadSeasons() {
         try {
             const response = await api.getSeasons(this._itemId);
+            if (this._isDestroyed) return;
             this._seasons = response.Items || [];
 
             if (this._seasons.length > 0) {
@@ -38,32 +48,24 @@ export const SeasonRows = {
     async _loadEpisodes(seriesId, seasonId) {
         const cacheKey = `details:episodes:${seriesId}:${seasonId}`;
         const cached = state.get(cacheKey);
+        const showContent = storage.getItem('pref:detailsShowAnimeContentBadges') === 'true';
+        const showAudio = storage.getItem('pref:detailsShowAudioBadges') === 'true';
+        const shouldFetch = showContent || showAudio;
         if (cached) {
             this._episodes = cached;
-            // Query anime markers if user has enabled details content or audio badges
-            const showContent = storage.getItem('pref:detailsShowAnimeContentBadges') === 'true';
-            const showAudio = storage.getItem('pref:detailsShowAudioBadges') === 'true';
-            const shouldFetch = showContent || showAudio;
 
             if (!this._seriesMarkers && seriesId && shouldFetch) {
                 animeMarkerService
                     .fetchSeriesMarkers(seriesId)
                     .then((markers) => {
-                        if (markers) {
-                            this._seriesMarkers = markers;
-                            this._updateHeroAnimeBadges();
+                        if (markers && !this._isDestroyed) {
+                            this._applySeriesMarkers(markers);
                             this._renderEpisodes();
                         }
                     })
                     .catch(() => {});
             }
-            if (this._episodes.length > 0) {
-                this._renderEpisodes();
-                if (!this._nextUp || this._nextUp.length === 0) {
-                    const targetEp = this._episodes.find((ep) => !ep.UserData?.Played) || this._episodes[0];
-                    if (targetEp) prewarmManager.prewarm(targetEp);
-                }
-            }
+            renderSeasonEpisodes(this);
             return;
         }
 
@@ -78,9 +80,6 @@ export const SeasonRows = {
             // -----------------------------------------------------------------
             // Queries companion anime classifications only if user opted in
             // -----------------------------------------------------------------
-            const showContent = storage.getItem('pref:detailsShowAnimeContentBadges') === 'true';
-            const showAudio = storage.getItem('pref:detailsShowAudioBadges') === 'true';
-            const shouldFetch = showContent || showAudio;
 
             const [response, markers] = await Promise.all([
                 api.getEpisodes(seriesId, { SeasonId: seasonId }),
@@ -88,6 +87,7 @@ export const SeasonRows = {
                     ? animeMarkerService.fetchSeriesMarkers(seriesId).catch(() => null)
                     : Promise.resolve(null)
             ]);
+            if (this._isDestroyed) return;
             this._episodes = response.Items || [];
 
             // Reconcile episodes list with authoritative client state
@@ -106,13 +106,7 @@ export const SeasonRows = {
 
             state.set(cacheKey, this._episodes);
 
-            if (this._episodes.length > 0) {
-                this._renderEpisodes();
-                if (!this._nextUp || this._nextUp.length === 0) {
-                    const targetEp = this._episodes.find((ep) => !ep.UserData?.Played) || this._episodes[0];
-                    if (targetEp) prewarmManager.prewarm(targetEp);
-                }
-            }
+            renderSeasonEpisodes(this);
         } catch (error) {
             log.warn('Failed to load episodes', error);
             if (this.$('#episodes-section')) {

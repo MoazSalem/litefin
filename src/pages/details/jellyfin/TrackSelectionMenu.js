@@ -1,3 +1,4 @@
+import { registerOptionsFocus } from './OptionsOverlay.js';
 import { focusManager } from '../../../ui/FocusManager.js';
 import { i18n } from '../../../utils/i18n.js';
 import { languageManager } from '../../../utils/LanguageManager.js';
@@ -113,38 +114,22 @@ export const TrackSelectionMenu = {
         `;
 
         // Focus management - Register as a new section
-        const optionsContainer = overlay.querySelector('.modal-options');
-        const actionsContainer = overlay.querySelector('.modal-actions');
         const optionsSection = 'details-track-menu';
         const actionsSection = 'details-track-menu-actions';
 
         this._isTrackMenuOpen = true;
 
-        // Register the options section
-        focusManager.register(optionsSection, optionsContainer, {
-            orientation: 'vertical',
-            leaveDown: actionsSection,
-            leaveUp: actionsSection,
-            enterTo: 'active-element',
-            defaultElement:
-                overlay.querySelector('.modal-option-btn.selected') || overlay.querySelector('.modal-option-btn')
-        });
-
-        // Register the actions section (Cancel button)
-        focusManager.register(actionsSection, actionsContainer, {
-            orientation: 'horizontal',
-            leaveUp: optionsSection,
-            onMove: (direction) => {
-                if (direction === 'down') {
-                    focusManager.setActiveSection(optionsSection, true, null, { enterTo: 'first' });
-                    return true;
-                }
-                return false;
-            }
-        });
-
-        // Set active immediately
-        focusManager.setActiveSection(optionsSection);
+        registerOptionsFocus(
+            overlay,
+            optionsSection,
+            actionsSection,
+            {
+                enterTo: 'active-element',
+                defaultElement:
+                    overlay.querySelector('.modal-option-btn.selected') || overlay.querySelector('.modal-option-btn')
+            },
+            true
+        );
 
         // Helper to close menu
         this._closeTrackMenu = () => {

@@ -30,13 +30,7 @@ export const SecondaryContent = {
             // Fetch series markers in background and update DOM when resolved
             animeMarkerService
                 .fetchSeriesMarkers(seriesId)
-                .then((markers) => {
-                    if (markers) {
-                        this._seriesMarkers = markers;
-                        this._updateHeroAnimeBadges();
-                        this._updateEpisodeBadges();
-                    }
-                })
+                .then((markers) => this._applySeriesMarkers(markers))
                 .catch(() => {});
         }
 
@@ -47,6 +41,7 @@ export const SecondaryContent = {
              * and positioned directly above the Seasons row.
              */
             await this._loadNextUp();
+            if (this._isDestroyed) return;
             await this._loadSeasons();
         } else if (this._item.Type === 'Season') {
             /*
@@ -61,11 +56,13 @@ export const SecondaryContent = {
              * Visually positioned right above the episode list to streamline resumption.
              */
             await this._loadNextUp();
+            if (this._isDestroyed) return;
             await this._loadEpisodes(seriesId, this._itemId);
         } else if (this._item.Type === 'Episode') {
             this._parentSeries = state.get(`details:series:${this._item.SeriesId}`);
             // More from Season is above Guest Stars visually
             await this._loadMoreFromSeason();
+            if (this._isDestroyed) return;
             const hideCast = storage.getItem('pref:hideCastSection') === 'true';
             if (!hideCast) {
                 await this._loadGuestStars();
@@ -82,6 +79,7 @@ export const SecondaryContent = {
             await this._loadPlaylistItems();
         }
 
+        if (this._isDestroyed) return;
         // Render people if available
         this._people = this._item.People || [];
         const hideCast = storage.getItem('pref:hideCastSection') === 'true';
@@ -95,11 +93,13 @@ export const SecondaryContent = {
         // Additional Parts for multi-part video items (e.g. multi-part movies)
         if (['Movie', 'Video'].includes(this._item?.Type) || this._item?.PartCount > 1) {
             await this._loadAdditionalParts();
+            if (this._isDestroyed) return;
         }
 
         // Special Features
         if (['Movie', 'Series', 'Season', 'Episode', 'Trailer', 'MusicVideo'].includes(this._item.Type)) {
             await this._loadSpecialFeatures();
+            if (this._isDestroyed) return;
         }
 
         // Load Artists (Music/Albums)

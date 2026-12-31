@@ -95,6 +95,10 @@ class DetailsPage extends Page {
         return getActionTooltipsMode();
     }
 
+    get _focusStateKey() {
+        return `details:lastFocusedItem:${this._itemId}`;
+    }
+
     async onInit() {
         bindMediaActions(this, {
             groups: () => [
@@ -106,7 +110,7 @@ class DetailsPage extends Page {
                 this._episodeGrid?.items
             ],
             remember: (card, sectionId) =>
-                state.set(`details:lastFocusedItem:${this._itemId}`, {
+                state.set(this._focusStateKey, {
                     itemId: card.dataset.itemId,
                     sectionId
                 }),

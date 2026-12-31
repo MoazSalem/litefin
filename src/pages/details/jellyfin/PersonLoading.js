@@ -1,6 +1,5 @@
+import { restoreCardFocus } from '../shared/CardFocus.js';
 import { api } from '../../../api/index.js';
-import { focusManager } from '../../../ui/FocusManager.js';
-import { storage } from '../../../utils/StorageService.js';
 import { state } from '../../../core/StateManager.js';
 import { logger } from '../../../utils/Logger.js';
 
@@ -29,15 +28,12 @@ export const PersonLoading = {
             // ────────────────────────────────────────────────────────────
             // 3. Check if there is a saved focus state to restore
             // ────────────────────────────────────────────────────────────
-            const focusStateKey = `person:lastFocusedItem:${this._personId}`;
+            const focusStateKey = this._focusStateKey;
             const savedFocusObj = state.get(focusStateKey);
             if (savedFocusObj?.filter) {
                 // Restore the previously active tab filter
                 this._selectedFilter = savedFocusObj.filter;
             }
-
-            const hasFocusTarget =
-                this._pendingNavState || (storage.getItem('pref:disableFocusRestore') !== 'true' && savedFocusObj);
 
             // ────────────────────────────────────────────────────────────
             // 4. Load works in visual order
@@ -75,7 +71,7 @@ export const PersonLoading = {
                 this._renderArtistWorks(albums, songs);
 
                 // Dismiss loading after artist works are mounted
-                this._finishLoading(hasFocusTarget, focusStateKey, savedFocusObj);
+                this._finishLoading(savedFocusObj);
             } else {
                 // 4b. Movies/Shows/Episodes — fetch all items first
                 const result = await api.getPersonItems(this._personId);
@@ -107,7 +103,7 @@ export const PersonLoading = {
                 this._setSmartBackdrop();
 
                 // Dismiss loading / restore focus now that appearances are visible
-                this._finishLoading(hasFocusTarget, focusStateKey, savedFocusObj);
+                this._finishLoading(savedFocusObj);
 
                 // ── Phase 2: Mount episodes grid in the next event loop tick ──
                 // This ensures the browser paints + yields focus before we do more DOM work.
@@ -128,55 +124,15 @@ export const PersonLoading = {
         }
     },
 
-    /**
-     * Finalizes page load: places focus (restoring saved state if available) and
-     * dismisses the loading overlay. Called after the primary appearances grid is
-     * mounted so the user can interact without waiting for the episodes grid.
-     *
-     * @param {boolean} hasFocusTarget - Whether a saved focus target exists to restore.
-     * @param {string}  focusStateKey  - State key used to look up the saved focus object.
-     * @param {object}  savedFocusObj  - The previously saved focus state object (may be null).
-     */
-    _finishLoading(hasFocusTarget, focusStateKey, savedFocusObj) {
+    _finishLoading(savedFocusObj) {
         requestAnimationFrame(() => {
             if (this._isDestroyed) return;
-            let lastFocusedObj = null;
-
-            if (storage.getItem('pref:disableFocusRestore') !== 'true') {
-                lastFocusedObj = savedFocusObj;
-            } else {
-                state.delete(focusStateKey);
-            }
-
-            let restoredFocus = false;
-
-            if (lastFocusedObj) {
-                const targetId = lastFocusedObj.itemId;
-                const sectionId = lastFocusedObj.sectionId;
-
-                const sectionConfig = focusManager.getSectionConfig(sectionId);
-                const sectionContainer = sectionConfig ? sectionConfig.container : this.el;
-
-                const savedCard = sectionContainer?.querySelector(
-                    `[data-item-id="${targetId}"], [data-id="${targetId}"]`
-                );
-
-                if (savedCard) {
-                    const actualSectionId = sectionConfig ? sectionId : 'person-appearances-items';
-                    this.setActiveSection(actualSectionId, false);
-                    focusManager.focusElement(savedCard, { instantScroll: true });
-                    restoredFocus = true;
-                }
-
-                state.delete(focusStateKey);
-            }
-
-            if (!restoredFocus) {
-                // Default: land focus on the action bar (favorite button, etc.)
+            // Restore the snapshot that also determined the active filter before fetching works.
+            if (
+                !restoreCardFocus(this, { snapshot: () => savedFocusObj, fallbackSection: 'person-appearances-items' })
+            ) {
                 this.setActiveSection('person-fav-actions');
             }
-
-            // Page is now interactive — hide the loading overlay
             this.setLoading(false);
         });
     }

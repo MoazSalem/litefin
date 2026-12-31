@@ -1,9 +1,15 @@
-import { getActionTooltipsMode, bindActionTooltips, disposeActionTooltips } from '../shared/DetailsTooltips.js';
+import { initPerson, stopPerson } from '../person/PersonLifecycle.js';
+import { destroyPersonGrids } from '../person/PersonGrids.js';
+import {
+    tooltipClasses,
+    renderTooltip,
+    getActionTooltipsMode,
+    bindActionTooltips,
+    disposeActionTooltips
+} from '../shared/DetailsTooltips.js';
 import { renderPersonShell } from '../person/PersonShell.js';
 import { bindPersonSwitcher } from '../person/PersonSwitcher.js';
 import Page from '../../Page.js';
-import { bindMediaActions } from '../../../ui/MediaCardActions.js';
-import { router } from '../../../core/Router.js';
 import { focusManager } from '../../../ui/FocusManager.js';
 import { logger } from '../../../utils/Logger.js';
 import { composePage } from '../shared/ComposePage.js';
@@ -54,26 +60,12 @@ class PersonPage extends Page {
         return this._personId;
     }
 
+    get _focusStateKey() {
+        return `person:lastFocusedItem:${this._personId}`;
+    }
+
     onInit() {
-        bindMediaActions(this, {
-            groups: () => Object.values(this._grids).map((grid) => grid.items)
-        });
-        this._personId = this.params.id;
-
-        if (!this._personId) {
-            log.error('No person ID provided');
-            router.back();
-            return;
-        }
-
-        try {
-            this._setupFocus();
-            this._setupTooltipListener();
-            this._loadPersonDetails();
-        } catch (err) {
-            log.error('onInit critical failure', err);
-            this.showError('Critical Error: ' + err.message);
-        }
+        initPerson(this, log);
     }
 
     /**
@@ -88,20 +80,12 @@ class PersonPage extends Page {
     }
 
     render() {
-        // Resolve action tooltips display mode (floating text default, name cards, or hidden)
         const tooltipMode = this._getActionTooltipsMode();
-        // Hide tooltips class used for layout adjustments when tooltips are disabled
-        const tooltipsClass = tooltipMode === 'hidden' ? 'tooltips-disabled' : '';
-        // Modifier class indicating whether floating or card style is active
-        const tooltipModeClass = `tooltip-mode-${tooltipMode}`;
-
         return renderPersonShell({
-            classes: ` ${tooltipsClass} ${tooltipModeClass}`,
+            classes: ` ${tooltipClasses(tooltipMode)}`,
             switcherId: ' id="person-tab-switcher-container"',
             actions: `<div class="person-actions-row" id="person-fav-actions">
-                                <div class="action-btn-tooltip-bar style-${tooltipMode}" id="action-tooltip-bar">
-                                    <span class="action-btn-tooltip-text" id="action-tooltip-text"></span>
-                                </div>
+                                ${renderTooltip(tooltipMode)}
                             </div>`
         });
     }
@@ -129,11 +113,9 @@ class PersonPage extends Page {
     }
 
     destroy() {
-        this._isDestroyed = true;
+        stopPerson(this);
         if (this._episodesTimer != null) clearTimeout(this._episodesTimer);
         this._episodesTimer = null;
-        if (this._biographyFrame != null) cancelAnimationFrame(this._biographyFrame);
-        this._biographyFrame = null;
         disposeActionTooltips(this);
 
         if (this._favBtn) {
@@ -158,8 +140,7 @@ class PersonPage extends Page {
         }
 
         // Destroy sub-components
-        Object.values(this._grids).forEach((comp) => comp.destroy());
-        this._grids = {};
+        destroyPersonGrids(this);
         super.destroy();
     }
 }

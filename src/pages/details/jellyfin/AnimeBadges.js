@@ -1,7 +1,27 @@
 import { storage } from '../../../utils/StorageService.js';
 import { animeMarkerService } from '../../../utils/AnimeMarkerService.js';
 
+function patchPills(container, existing, pills, options) {
+    if (!pills.length) {
+        if (typeof existing?.remove === 'function') existing.remove();
+        else if (existing?.parentNode) existing.parentNode.removeChild(existing);
+        return;
+    }
+    const html = animeMarkerService.renderPillsHtml(pills, options);
+    if (existing) existing.outerHTML = html;
+    else container.insertAdjacentHTML('beforeend', html);
+}
+
 export const AnimeBadges = {
+    _applySeriesMarkers(markers) {
+        // A fresh fetch both notifies subscribers and resolves with the same object.
+        if (this._isDestroyed || !markers || markers === this._lastAppliedMarkers) return;
+        this._lastAppliedMarkers = markers;
+        this._seriesMarkers = markers;
+        this._updateHeroAnimeBadges();
+        this._updateEpisodeBadges();
+    },
+
     /**
      * Renders anime content and audio classification badges for the details hero header.
      * Evaluates user preferences 'pref:detailsShowAnimeContentBadges' and 'pref:detailsShowAudioBadges'.
@@ -81,9 +101,6 @@ export const AnimeBadges = {
      * and Next Up cards in the active DOM once companion markers finish loading.
      */
     _updateEpisodeBadges() {
-        // First synchronize hero header badges
-        this._updateHeroAnimeBadges();
-
         if (!this._seriesMarkers) return;
 
         // Skip badge mounting if user settings are disabled
@@ -94,122 +111,32 @@ export const AnimeBadges = {
         // Resolve parent series object (supporting Series, Season, and nested view modes)
         const seriesObj = this._parentSeries || (this._item?.Type === 'Series' ? this._item : null);
 
-        // 1. Update Next Up row badges if present (supporting list view and horizontal card row)
-        if (this._nextUp && Array.isArray(this._nextUp)) {
-            this._nextUp.forEach((ep) => {
-                const pills = animeMarkerService.getEpisodePills(ep, this._seriesMarkers, {
-                    series: seriesObj || this._item,
-                    season: this._item?.Type === 'Season' ? this._item : null,
-                    showContentBadges: showContent,
-                    showAudioBadges: showAudio
-                });
-
-                // A. Handle list layout (.episode-row-card)
-                const row = this.$(`.episode-row-card[data-episode-id="${ep.Id}"]`);
-                if (row) {
-                    const meta = row.querySelector('.episode-row-meta');
-                    if (meta) {
-                        const existingPills = meta.querySelector('.anime-pills-row');
-                        if (pills.length > 0) {
-                            const newHtml = animeMarkerService.renderPillsHtml(pills, { compact: true });
-                            if (existingPills) {
-                                existingPills.outerHTML = newHtml;
-                            } else {
-                                meta.insertAdjacentHTML('beforeend', newHtml);
-                            }
-                        } else if (existingPills) {
-                            if (typeof existingPills.remove === 'function') {
-                                existingPills.remove();
-                            } else if (existingPills.parentNode) {
-                                existingPills.parentNode.removeChild(existingPills);
-                            }
-                        }
-                    }
-                }
-
-                // B. Handle card layout (.media-card thumbnail)
-                const card = this.$(`.media-card[data-item-id="${ep.Id}"], .media-card[data-episode-id="${ep.Id}"]`);
-                if (card) {
-                    const cardImage = card.querySelector('.card-image') || card;
-                    const existingPills = card.querySelector('.card-anime-pills');
-                    if (pills.length > 0) {
-                        const newHtml = animeMarkerService.renderPillsHtml(pills, {
-                            compact: true,
-                            className: 'card-anime-pills'
-                        });
-                        if (existingPills) {
-                            existingPills.outerHTML = newHtml;
-                        } else {
-                            cardImage.insertAdjacentHTML('beforeend', newHtml);
-                        }
-                    } else if (existingPills) {
-                        if (typeof existingPills.remove === 'function') {
-                            existingPills.remove();
-                        } else if (existingPills.parentNode) {
-                            existingPills.parentNode.removeChild(existingPills);
-                        }
-                    }
-                }
+        const update = (ep, isNextUp) => {
+            const pills = animeMarkerService.getEpisodePills(ep, this._seriesMarkers, {
+                series: seriesObj || this._item,
+                season: this._item?.Type === 'Season' ? this._item : null,
+                showContentBadges: showContent,
+                showAudioBadges: showAudio
             });
-        }
+            const row = this.$(`.episode-row-card[data-episode-id="${ep.Id}"]`);
+            const meta = row?.querySelector('.episode-row-meta');
+            if (meta)
+                patchPills(
+                    meta,
+                    meta.querySelector('.anime-pills-row'),
+                    pills,
+                    isNextUp ? { compact: true } : undefined
+                );
 
-        // 2. Update Season episode rows in vertical list if present
-        if (this._episodes && Array.isArray(this._episodes)) {
-            this._episodes.forEach((ep) => {
-                const pills = animeMarkerService.getEpisodePills(ep, this._seriesMarkers, {
-                    series: seriesObj || this._item,
-                    season: this._item?.Type === 'Season' ? this._item : null,
-                    showContentBadges: showContent,
-                    showAudioBadges: showAudio
+            const card = this.$(`.media-card[data-item-id="${ep.Id}"], .media-card[data-episode-id="${ep.Id}"]`);
+            if (card && (isNextUp || card !== row)) {
+                patchPills(card.querySelector('.card-image') || card, card.querySelector('.card-anime-pills'), pills, {
+                    compact: true,
+                    className: 'card-anime-pills'
                 });
-
-                // A. Handle vertical list layout
-                const row = this.$(`.episode-row-card[data-episode-id="${ep.Id}"]`);
-                if (row) {
-                    const meta = row.querySelector('.episode-row-meta');
-                    if (meta) {
-                        const existingPills = meta.querySelector('.anime-pills-row');
-                        if (pills.length > 0) {
-                            const newHtml = animeMarkerService.renderPillsHtml(pills);
-                            if (existingPills) {
-                                existingPills.outerHTML = newHtml;
-                            } else {
-                                meta.insertAdjacentHTML('beforeend', newHtml);
-                            }
-                        } else if (existingPills) {
-                            if (typeof existingPills.remove === 'function') {
-                                existingPills.remove();
-                            } else if (existingPills.parentNode) {
-                                existingPills.parentNode.removeChild(existingPills);
-                            }
-                        }
-                    }
-                }
-
-                // B. Handle card layout if season renders horizontal cards
-                const card = this.$(`.media-card[data-item-id="${ep.Id}"], .media-card[data-episode-id="${ep.Id}"]`);
-                if (card && card !== row) {
-                    const cardImage = card.querySelector('.card-image') || card;
-                    const existingPills = card.querySelector('.card-anime-pills');
-                    if (pills.length > 0) {
-                        const newHtml = animeMarkerService.renderPillsHtml(pills, {
-                            compact: true,
-                            className: 'card-anime-pills'
-                        });
-                        if (existingPills) {
-                            existingPills.outerHTML = newHtml;
-                        } else {
-                            cardImage.insertAdjacentHTML('beforeend', newHtml);
-                        }
-                    } else if (existingPills) {
-                        if (typeof existingPills.remove === 'function') {
-                            existingPills.remove();
-                        } else if (existingPills.parentNode) {
-                            existingPills.parentNode.removeChild(existingPills);
-                        }
-                    }
-                }
-            });
-        }
+            }
+        };
+        if (Array.isArray(this._nextUp)) this._nextUp.forEach((ep) => update(ep, true));
+        if (Array.isArray(this._episodes)) this._episodes.forEach((ep) => update(ep, false));
     }
 };

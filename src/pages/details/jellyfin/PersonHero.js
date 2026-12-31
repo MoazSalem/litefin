@@ -1,10 +1,9 @@
+import { firstBlurHash, mountPoster } from './Poster.js';
 import { showBiography, updateBiographyFocus } from '../person/PersonBiography.js';
 import { api } from '../../../api/index.js';
 import { router } from '../../../core/Router.js';
 import { focusManager } from '../../../ui/FocusManager.js';
 import { imageService } from '../../../utils/ImageService.js';
-import { storage } from '../../../utils/StorageService.js';
-import { platformInfo } from '../../../utils/PlatformInfo.js';
 import { i18n } from '../../../utils/i18n.js';
 import { state } from '../../../core/StateManager.js';
 import FavoriteButton from '../../../components/FavoriteButton.js';
@@ -12,7 +11,6 @@ import { seerr } from '../../../api/seerrClient.js';
 import DescriptionModal from '../../../components/DescriptionModal.js';
 import BackdropManager from '../../../utils/BackdropManager.js';
 import CardRenderer from '../../../utils/CardRenderer.js';
-import { customHeaders } from '../../../utils/CustomHeaders.js';
 import { detailsIcons } from '../../../utils/Icons.js';
 import { logger } from '../../../utils/Logger.js';
 
@@ -28,14 +26,7 @@ export const PersonHero = {
         // for graceful degradation (the artist's own poster/backdrop will be used if available).
         const backdropUrl = BackdropManager.getPersonBackdropUrl(this._person, this._items || []);
 
-        // Resolve backdrop blurhash from person object
-        let backdropBlurHash = '';
-        if (this._person.ImageBlurHashes?.Backdrop) {
-            const keys = Object.keys(this._person.ImageBlurHashes.Backdrop);
-            if (keys.length > 0) {
-                backdropBlurHash = this._person.ImageBlurHashes.Backdrop[keys[0]];
-            }
-        }
+        const backdropBlurHash = firstBlurHash(this._person.ImageBlurHashes?.Backdrop);
 
         if (backdropUrl) {
             BackdropManager.applyBackdrop(backdropEl, backdropUrl, backdropBlurHash);
@@ -169,6 +160,7 @@ export const PersonHero = {
 
             // Wait for next frame to ensure DOM is ready
             requestAnimationFrame(() => {
+                if (this._isDestroyed || !this._favBtn) return;
                 focusManager.invalidateCache('person-fav-actions');
                 log.debug('Action buttons cache invalidated. Button offsetParent:', this._favBtn.el?.offsetParent);
             });
@@ -209,107 +201,14 @@ export const PersonHero = {
                     ...(primaryTag ? { tag: primaryTag } : {})
                 });
 
-                // Resolve person poster blurhash if enabled in preferences (defaults to off on c26)
-                const blurhashPref = storage.getItem('litefin:disableBlurhash');
-                const isBlurHashDisabled =
-                    blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome;
-                let posterBlurHash = '';
-                if (!isBlurHashDisabled && p.ImageBlurHashes?.Primary) {
-                    const keys = Object.keys(p.ImageBlurHashes.Primary);
-                    if (keys.length > 0) {
-                        posterBlurHash = p.ImageBlurHashes.Primary[keys[0]];
-                    }
-                }
-
                 posterContainer.innerHTML = '';
-
-                // Render dynamic BlurHash canvas placeholder while image loads
-                let posterCanvas = null;
-                if (posterBlurHash) {
-                    posterCanvas = document.createElement('canvas');
-                    posterCanvas.className = 'blurhash-canvas poster-blurhash';
-                    posterCanvas.style.position = 'absolute';
-                    posterCanvas.style.top = '0';
-                    posterCanvas.style.left = '0';
-                    posterCanvas.style.width = '100%';
-                    posterContainer.appendChild(posterCanvas);
-
-                    // Decode blurhash at a lightweight resolution asynchronously
-                    import('../../../utils/BlurHashDecoder.js')
-                        .then(({ default: BlurHashDecoder }) => {
-                            const pixels = BlurHashDecoder.decode(posterBlurHash, 32, 48);
-                            if (pixels && posterCanvas) {
-                                posterCanvas.width = 32;
-                                posterCanvas.height = 48;
-                                const ctx = posterCanvas.getContext('2d');
-                                const imageData = ctx.createImageData(32, 48);
-                                imageData.data.set(pixels);
-                                ctx.putImageData(imageData, 0, 0);
-                            }
-                        })
-                        .catch((err) => log.error('Failed to decode person poster blurhash', err));
-                }
-
-                // Helper to display initials gradient fallback on permanent failure
-                const showFallback = () => {
-                    if (posterCanvas && posterCanvas.parentNode) {
-                        posterCanvas.parentNode.removeChild(posterCanvas);
-                    }
-                    posterContainer.innerHTML = fallbackHtml;
-                };
-
-                // Instantiates and renders the person portrait image element
-                const applyPoster = (effectivePosterUrl) => {
-                    const img = new Image();
-                    img.onload = () => {
-                        img.classList.add('loaded');
-                        // Fade out and remove canvas when image completes loading
-                        if (posterCanvas) {
-                            posterCanvas.style.opacity = '0';
-                            setTimeout(() => {
-                                if (posterCanvas && posterCanvas.parentNode) {
-                                    posterCanvas.parentNode.removeChild(posterCanvas);
-                                }
-                            }, 250);
-                        }
-                    };
-                    img.onerror = () => {
-                        log.warn(`Failed to load person poster from ${effectivePosterUrl}`);
-                        // If native direct request failed, fallback to authenticated JS fetch & blob
-                        if (customHeaders?.hasCustomHeaders?.() && effectivePosterUrl === posterUrl) {
-                            customHeaders
-                                .resolveImageUrl(posterUrl, null, { bypassNative: true })
-                                .then((blobUrl) => {
-                                    if (blobUrl && blobUrl !== posterUrl) {
-                                        img.src = blobUrl;
-                                        return;
-                                    }
-                                    showFallback();
-                                })
-                                .catch(() => showFallback());
-                            return;
-                        }
-                        showFallback();
-                    };
-                    img.src = effectivePosterUrl;
-                    img.alt = p.Name;
-                    posterContainer.appendChild(img);
-                };
-
-                // Check if reverse proxy headers are active for the Jellyfin server
-                if (customHeaders?.hasCustomHeaders?.()) {
-                    const cached = customHeaders.getCachedBlobUrl(posterUrl);
-                    if (cached) {
-                        applyPoster(cached);
-                    } else {
-                        customHeaders
-                            .resolveImageUrl(posterUrl)
-                            .then((resolvedUrl) => applyPoster(resolvedUrl))
-                            .catch(() => applyPoster(posterUrl));
-                    }
-                } else {
-                    applyPoster(posterUrl);
-                }
+                mountPoster(posterContainer, posterUrl, {
+                    name: p.Name,
+                    hashes: p.ImageBlurHashes?.Primary,
+                    fallback: () => fallbackHtml,
+                    log,
+                    kind: 'person'
+                });
             } else {
                 posterContainer.innerHTML = fallbackHtml;
             }

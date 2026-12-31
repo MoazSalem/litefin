@@ -1,3 +1,4 @@
+import { restoreCardFocus } from '../shared/CardFocus.js';
 import { detailsFields, fetchDetails } from './DetailsData.js';
 import { api } from '../../../api/index.js';
 import { selectedSource } from '../../../core/MediaActions.js';
@@ -18,6 +19,7 @@ export const DetailsLoading = {
         this.setLoading(true);
         this._hasEnteredEpisodesGrid = false;
         this._seriesMarkers = null;
+        this._lastAppliedMarkers = null;
 
         try {
             // ────────────────────────────────────────────────────────────────────────
@@ -108,7 +110,7 @@ export const DetailsLoading = {
             //    This prevents a visible "focus jump" where the page content appears
             //    and then focus snaps to a restored card a frame later.
             // ────────────────────────────────────────────────────────────────────────
-            const focusStateKey = `details:lastFocusedItem:${this._itemId}`;
+            const focusStateKey = this._focusStateKey;
             const hasFocusTarget = this._pendingNavState || state.get(focusStateKey);
             if (hasFocusTarget) {
                 this._deferredLoading = true;
@@ -166,45 +168,12 @@ export const DetailsLoading = {
 
             requestAnimationFrame(() => {
                 if (this._isDestroyed) return;
-                const stateKey = `details:lastFocusedItem:${this._itemId}`;
-                let lastFocusedObj = null;
-
-                if (storage.getItem('pref:disableFocusRestore') !== 'true') {
-                    lastFocusedObj = state.get(stateKey);
-                } else {
-                    state.delete(stateKey);
-                }
-
-                let restoredFocus = false;
-
-                if (lastFocusedObj) {
-                    const targetId = lastFocusedObj.itemId;
-                    const sectionId = lastFocusedObj.sectionId;
-
-                    const virtualRow = this._virtualRows ? this._virtualRows[sectionId] : null;
-
-                    if (virtualRow) {
+                const restoredFocus = restoreCardFocus(this, {
+                    resolveRow: (row, itemId, sectionId) => {
                         this.setActiveSection(sectionId, false);
-                        const node = virtualRow.ensureItemRendered(targetId);
-                        if (node) {
-                            focusManager.focusElement(node, { instantScroll: true });
-                            restoredFocus = true;
-                        }
-                    } else {
-                        const sectionConfig = focusManager.getSectionConfig(sectionId);
-                        const sectionContainer = sectionConfig ? sectionConfig.container : this.el;
-                        const savedCard = sectionContainer.querySelector(
-                            `[data-item-id="${targetId}"], [data-id="${targetId}"]`
-                        );
-                        if (savedCard) {
-                            this.setActiveSection(sectionId, false);
-                            focusManager.focusElement(savedCard, { instantScroll: true });
-                            restoredFocus = true;
-                        }
+                        return row.ensureItemRendered(itemId);
                     }
-
-                    state.delete(stateKey);
-                }
+                });
 
                 if (!restoredFocus) {
                     if (this._pendingNavState) {

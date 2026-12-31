@@ -1,3 +1,13 @@
+export function creditMediaType(item) {
+    return (
+        item.mediaType ||
+        item.media_type ||
+        item._mediaType ||
+        (item.Type === 'Series' ? 'tv' : item.Type === 'Movie' ? 'movie' : '') ||
+        (item.title || item.releaseDate || item.release_date ? 'movie' : 'tv')
+    );
+}
+
 export const PersonCredits = {
     /**
      * Consolidates repeating credit entries for the same movie or series into a single work.
@@ -22,12 +32,7 @@ export const PersonCredits = {
             if (!item) continue;
 
             // Resolve standardized media type ('movie' or 'tv')
-            const itemMediaType =
-                item.mediaType ||
-                item.media_type ||
-                item._mediaType ||
-                (item.Type === 'Series' ? 'tv' : item.Type === 'Movie' ? 'movie' : '') ||
-                (item.title || item.releaseDate || item.release_date ? 'movie' : 'tv');
+            const itemMediaType = creditMediaType(item);
 
             // Resolve TMDB item ID
             const tmdbId = item.id || item._tmdbId || item.Id;

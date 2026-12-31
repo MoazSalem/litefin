@@ -12,6 +12,15 @@ import { storage } from '../../../utils/StorageService.js';
 const log = logger.create('DetailsPage');
 
 export const TrackSelection = {
+    _prewarmSelectedTracks(mediaSourceId = this._selectedMediaSourceId || this._item?.MediaSources?.[0]?.Id) {
+        if (!['Movie', 'Episode', 'Video', 'Trailer'].includes(this._item?.Type)) return;
+        prewarmManager.prewarm(this._item, {
+            mediaSourceId,
+            audioStreamIndex: this._selectedAudioIndex,
+            subtitleStreamIndex: this._selectedSubtitleIndex
+        });
+    },
+
     /**
      * Restore saved audio and subtitle track selections for the active media source.
      * Uses MediaHelper.resolveSavedTrack to ensure that if Jellyfin re-indexed streams
@@ -163,20 +172,7 @@ export const TrackSelection = {
         // =====================================================================
         // Trigger background prewarm for playable media items with the reconciled tracks
         const isGameItem = this._isGame(this._item);
-        if (
-            !isGameItem &&
-            this._item &&
-            (this._item.Type === 'Movie' ||
-                this._item.Type === 'Episode' ||
-                this._item.Type === 'Video' ||
-                this._item.Type === 'Trailer')
-        ) {
-            prewarmManager.prewarm(this._item, {
-                mediaSourceId: this._selectedMediaSourceId || source.Id,
-                audioStreamIndex: this._selectedAudioIndex,
-                subtitleStreamIndex: this._selectedSubtitleIndex
-            });
-        }
+        if (!isGameItem) this._prewarmSelectedTracks(this._selectedMediaSourceId || source.Id);
     },
 
     _versionSelected(id) {
@@ -210,18 +206,6 @@ export const TrackSelection = {
         // Re-render hero header and technical details to reflect the selected version
         this._renderHeroText();
         // Re-trigger zero-latency prewarm for the newly selected version
-        if (
-            this._item &&
-            (this._item.Type === 'Movie' ||
-                this._item.Type === 'Episode' ||
-                this._item.Type === 'Video' ||
-                this._item.Type === 'Trailer')
-        ) {
-            prewarmManager.prewarm(this._item, {
-                mediaSourceId: id,
-                audioStreamIndex: this._selectedAudioIndex,
-                subtitleStreamIndex: this._selectedSubtitleIndex
-            });
-        }
+        this._prewarmSelectedTracks(id);
     }
 };

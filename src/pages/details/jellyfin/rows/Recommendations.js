@@ -1,3 +1,4 @@
+import { rememberCard } from '../../shared/CardFocus.js';
 import { api } from '../../../../api/index.js';
 import { parentSeries, seerrTarget } from '../../../../core/MediaActions.js';
 import { router } from '../../../../core/Router.js';
@@ -200,13 +201,7 @@ export const Recommendations = {
 
                 if (tmdbId) {
                     // Record last focused item for back-navigation restoration
-                    const stateKey = `details:lastFocusedItem:${this._itemId}`;
-                    if (storage.getItem('pref:disableFocusRestore') !== 'true') {
-                        state.set(stateKey, {
-                            itemId: cardId || target?.Id || tmdbId,
-                            sectionId: 'details-seerr-recommendations'
-                        });
-                    }
+                    rememberCard(this, cardId || target?.Id || tmdbId, 'details-seerr-recommendations');
 
                     log.info(`Navigating to Seerr details page: /seerr/${mediaType}/${tmdbId}`);
                     router.navigate(`/seerr/${mediaType}/${tmdbId}`);

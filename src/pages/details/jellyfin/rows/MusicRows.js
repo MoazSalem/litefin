@@ -1,10 +1,9 @@
+import { rememberCard } from '../../shared/CardFocus.js';
 import { api } from '../../../../api/index.js';
 import { router } from '../../../../core/Router.js';
-import { state } from '../../../../core/StateManager.js';
 import MediaGrid from '../../../../components/MediaGrid.js';
 import { logger } from '../../../../utils/Logger.js';
 import { i18n } from '../../../../utils/i18n.js';
-import { storage } from '../../../../utils/StorageService.js';
 
 const log = logger.create('DetailsPage');
 
@@ -140,14 +139,8 @@ export const MusicRows = {
             isLandscape: true, // Landscape layout for mixed content
             onClick: (card) => {
                 // Save focus context so Back navigation returns to the same card
-                const stateKey = `details:lastFocusedItem:${this._itemId}`;
                 if (card.dataset.itemId) {
-                    if (storage.getItem('pref:disableFocusRestore') !== 'true') {
-                        state.set(stateKey, {
-                            itemId: card.dataset.itemId,
-                            sectionId: 'details-playlist-items'
-                        });
-                    }
+                    rememberCard(this, card.dataset.itemId, 'details-playlist-items');
                     router.navigate(`/details/${card.dataset.itemId}`);
                 }
             }
@@ -196,14 +189,8 @@ export const MusicRows = {
             moreUrl: `/library/all?parentId=${this._itemId}&includeItemTypes=Audio`,
             isLandscape: false, // Not landscape
             onClick: (card) => {
-                const stateKey = `details:lastFocusedItem:${this._itemId}`;
                 if (card.dataset.itemId) {
-                    if (storage.getItem('pref:disableFocusRestore') !== 'true') {
-                        state.set(stateKey, {
-                            itemId: card.dataset.itemId,
-                            sectionId: 'details-songs'
-                        });
-                    }
+                    rememberCard(this, card.dataset.itemId, 'details-songs');
                     // Start playback directly for songs?
                     // Or navigate to song details?
                     // Jellyfin usually plays. Litefin usually navigates.

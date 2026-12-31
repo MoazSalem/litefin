@@ -12,7 +12,7 @@ export const DetailsRefresh = {
      * @returns {Promise<void>}
      */
     async _refreshItem() {
-        if (!this._itemId) return;
+        if (this._isDestroyed || !this._itemId) return;
 
         try {
             log.info(`Re-fetching item metadata and visual assets for ${this._itemId}`);
@@ -24,7 +24,7 @@ export const DetailsRefresh = {
             // 2. Query fresh item details directly from server
             const item = await fetchDetails(this._itemId, fields);
 
-            if (!item) return;
+            if (this._isDestroyed || !item) return;
 
             // 3. Update active item reference in memory
             this._item = item;

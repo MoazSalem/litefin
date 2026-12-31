@@ -5,7 +5,6 @@ import {
     getEffectiveSubtitleMode
 } from '../../../player/core/StreamUtils.js';
 import { MediaHelper } from '../../../player/core/MediaHelper.js';
-import { prewarmManager } from '../../../player/core/PrewarmManager.js';
 import { logger } from '../../../utils/Logger.js';
 import { i18n } from '../../../utils/i18n.js';
 
@@ -54,19 +53,7 @@ export const TrackMenus = {
             // Re-render hero header to update the audio specifications pill
             this._renderHeroText();
             // Re-trigger zero-latency prewarm with updated audio track selection
-            if (
-                this._item &&
-                (this._item.Type === 'Movie' ||
-                    this._item.Type === 'Episode' ||
-                    this._item.Type === 'Video' ||
-                    this._item.Type === 'Trailer')
-            ) {
-                prewarmManager.prewarm(this._item, {
-                    mediaSourceId: this._selectedMediaSourceId || this._item.MediaSources?.[0]?.Id,
-                    audioStreamIndex: index,
-                    subtitleStreamIndex: this._selectedSubtitleIndex
-                });
-            }
+            this._prewarmSelectedTracks();
         });
     },
 
@@ -138,19 +125,7 @@ export const TrackMenus = {
             );
 
             // Re-trigger zero-latency prewarm with updated subtitle track selection
-            if (
-                this._item &&
-                (this._item.Type === 'Movie' ||
-                    this._item.Type === 'Episode' ||
-                    this._item.Type === 'Video' ||
-                    this._item.Type === 'Trailer')
-            ) {
-                prewarmManager.prewarm(this._item, {
-                    mediaSourceId: this._selectedMediaSourceId || this._item.MediaSources?.[0]?.Id,
-                    audioStreamIndex: this._selectedAudioIndex,
-                    subtitleStreamIndex: index
-                });
-            }
+            this._prewarmSelectedTracks();
         });
     }
 };

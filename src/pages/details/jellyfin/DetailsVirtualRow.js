@@ -1,11 +1,9 @@
-import { mountMediaRow } from '../media/MediaRow.js';
+import { rememberCard } from '../shared/CardFocus.js';
+import { mountMediaRow, mediaRowNavigation } from '../media/MediaRow.js';
 import { router } from '../../../core/Router.js';
-import { state } from '../../../core/StateManager.js';
-import { focusManager } from '../../../ui/FocusManager.js';
 import { lazyLoader } from '../../../utils/LazyLoader.js';
 import { scrollController } from '../../../ui/ScrollController.js';
 import { logger } from '../../../utils/Logger.js';
-import { storage } from '../../../utils/StorageService.js';
 
 const log = logger.create('DetailsPage');
 
@@ -46,12 +44,9 @@ export const DetailsVirtualRow = {
         this._warmVirtualRow(virtualRow);
 
         lazyLoader.observe(list);
+        const { onFocus, onMove, onEnter } = mediaRowNavigation(virtualRow);
 
-        list.addEventListener('focusin', (e) => {
-            if (e.target.classList.contains('media-card')) {
-                virtualRow.syncIndexFromNode(e.target);
-            }
-        });
+        list.addEventListener('focusin', onFocus);
 
         list.onclick = (e) => {
             const card = e.target.closest('.media-card');
@@ -66,25 +61,7 @@ export const DetailsVirtualRow = {
                     return;
                 }
 
-                // Save clicked item for exact focus restoration, scoped by current page item ID
-                // to prevent child DetailsPages from consuming parent state
-                const stateKey = `details:lastFocusedItem:${this._itemId}`;
-                if (card.dataset.itemId) {
-                    if (storage.getItem('pref:disableFocusRestore') !== 'true') {
-                        state.set(stateKey, {
-                            itemId: card.dataset.itemId,
-                            sectionId: focusSectionName
-                        });
-                    }
-                } else if (card.dataset.id) {
-                    // Fallback for some cards that might use data-id
-                    if (storage.getItem('pref:disableFocusRestore') !== 'true') {
-                        state.set(stateKey, {
-                            itemId: card.dataset.id,
-                            sectionId: focusSectionName
-                        });
-                    }
-                }
+                rememberCard(this, card.dataset.itemId || card.dataset.id, focusSectionName);
 
                 if (onClick) {
                     onClick(card);
@@ -117,34 +94,8 @@ export const DetailsVirtualRow = {
             leaveUp: upwardLink,
             leaveDown: leaveDownTarget,
             leaveLeft: 'sidebar',
-            onMove: (direction, currentElement) => {
-                if (!currentElement || currentElement.dataset.virtualIndex === undefined) {
-                    return false;
-                }
-
-                const currentIndex = parseInt(currentElement.dataset.virtualIndex, 10);
-                const nextNode = virtualRow.handleMove(direction, currentIndex);
-
-                if (nextNode) {
-                    // Manually sync the index immediately to prevent race conditions on rapid key presses.
-                    // This ensures the next 'handleMove' call uses the correct 'currentIndex' before focusin bubbles.
-                    virtualRow.syncIndexFromNode(nextNode);
-
-                    focusManager.focusElement(nextNode);
-                    return true;
-                }
-                return false;
-            },
-            onEnter: (fromElement, options) => {
-                // Only intercept for vertical entry.
-                // Instead of spatial X alignment, we restore the row's last focused index.
-                // This prevents rows from shifting and acting like grids.
-                if (fromElement && options && (options.direction === 'up' || options.direction === 'down')) {
-                    virtualRow._updateWindow(virtualRow.currentIndex);
-                    return virtualRow.domNodes.get(virtualRow.currentIndex);
-                }
-                return null;
-            },
+            onMove,
+            onEnter,
             onRestoreIndex: (index) => {
                 return virtualRow.focusByIndex(index);
             }

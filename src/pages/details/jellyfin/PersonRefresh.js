@@ -1,3 +1,4 @@
+import { createOptionsOverlay, registerOptionsFocus } from './OptionsOverlay.js';
 import { api } from '../../../api/index.js';
 import { focusManager } from '../../../ui/FocusManager.js';
 import { i18n } from '../../../utils/i18n.js';
@@ -19,17 +20,6 @@ export const PersonRefresh = {
         const prevFocus = transitionContext?.prevFocus || focusManager.getFocused();
         const prevSection = transitionContext?.prevSection || focusManager.getActiveSection();
 
-        // Clear existing refresh menu if present
-        let overlay = document.getElementById('details-refresh-menu');
-        if (overlay) overlay.remove();
-
-        // Create overlay container
-        overlay = document.createElement('div');
-        overlay.id = 'details-refresh-menu';
-        overlay.className = 'modal-overlay visible';
-        document.body.appendChild(overlay);
-
-        // Standard Jellyfin refresh modes
         const options = [
             {
                 id: 'scan',
@@ -51,31 +41,13 @@ export const PersonRefresh = {
             }
         ];
 
-        // Build option buttons
-        const optionsHtml = options
-            .map(
-                (opt) => `
-                <button class="modal-option-btn" data-id="${opt.id}" tabindex="0">
-                    <span>${opt.label}</span>
-                </button>
-            `
-            )
-            .join('');
-
-        // Mount refresh modal structure
-        overlay.innerHTML = `
-            <div class="settings-modal" role="dialog" aria-modal="true">
-                <div class="modal-header">
-                    <h2>${i18n.t('RefreshMetadata') || 'Refresh metadata'}</h2>
-                </div>
-                <div class="modal-options">
-                    ${optionsHtml}
-                </div>
-                <div class="modal-actions">
-                    <button class="modal-action-btn" id="btn-refresh-cancel" tabindex="0">${i18n.t('ButtonCancel') || 'Cancel'}</button>
-                </div>
-            </div>
-        `;
+        const overlay = createOptionsOverlay({
+            id: 'details-refresh-menu',
+            title: i18n.t('RefreshMetadata') || 'Refresh metadata',
+            options,
+            cancelId: 'btn-refresh-cancel',
+            cancelLabel: i18n.t('ButtonCancel') || 'Cancel'
+        });
 
         // Helper to close refresh modal and conditionally restore focus
         const _close = (restoreFocus = true) => {
@@ -127,19 +99,7 @@ export const PersonRefresh = {
         const section = 'person-refresh-menu';
         const actionsSection = 'person-refresh-actions';
 
-        // Register focus sections
-        focusManager.register(section, overlay.querySelector('.modal-options'), {
-            orientation: 'vertical',
-            circular: false,
-            leaveDown: actionsSection
-        });
-
-        focusManager.register(actionsSection, overlay.querySelector('.modal-actions'), {
-            orientation: 'horizontal',
-            leaveUp: section
-        });
-
-        focusManager.setActiveSection(section);
+        registerOptionsFocus(overlay, section, actionsSection, { circular: false });
 
         // Bind clicks on refresh option buttons
         overlay.querySelectorAll('.modal-option-btn').forEach((btn) => {
@@ -173,7 +133,7 @@ export const PersonRefresh = {
      * Clears cached responses and re-renders the header information and poster.
      */
     async _refreshItem() {
-        if (!this._personId) return;
+        if (this._isDestroyed || !this._personId) return;
 
         try {
             log.info(`Re-fetching person metadata and assets for ${this._personId}`);
@@ -184,11 +144,14 @@ export const PersonRefresh = {
             state.clearByPrefix(`person:${this._personId}`);
 
             // Re-fetch person data
-            this._person = await api.getPerson(this._personId);
+            const person = await api.getPerson(this._personId);
+            if (this._isDestroyed) return;
+            this._person = person;
             this.title = this._person.Name;
 
             // Re-render visual information and re-evaluate smart backdrop
             await this._renderPersonInfo();
+            if (this._isDestroyed) return;
             this._setSmartBackdrop();
         } catch (err) {
             log.error('Failed to refresh person details', err);

@@ -9,44 +9,23 @@ export const PersonRoles = {
      * Load character roles in background and update cards when ready
      */
     async _loadRolesInBackground() {
+        if (this._isDestroyed) return;
         try {
-            // Check if items already have roles attached via Litefin plugin
-            const hasPrePopulatedRoles = this._items?.some((item) => item.People && item.People.length > 0);
-
-            if (hasPrePopulatedRoles) {
-                this._roleMap = new Map();
-                this._items.forEach((item) => {
-                    if (item.People) {
-                        const person = item.People.find((p) => p.Id === this._personId);
-                        if (person?.Role) {
-                            this._roleMap.set(item.Id, person.Role);
-                        }
-                    }
-                });
-                this._applyRolesToCards();
-                log.debug(`Applied ${this._roleMap.size} character roles from plugin single-pass response`);
-                return;
+            // The Litefin plugin already includes people in the first response.
+            let items = this._items;
+            if (!items?.some((item) => item.People?.length)) {
+                const result = await api.getPersonItemsWithRoles(this._personId);
+                if (this._isDestroyed) return;
+                items = result.Items || [];
             }
 
-            // Fallback: Fetch roles via secondary API request if plugin is not available
-            const result = await api.getPersonItemsWithRoles(this._personId);
-            const itemsWithPeople = result.Items || [];
-
-            // Build role lookup map
             this._roleMap = new Map();
-            itemsWithPeople.forEach((item) => {
-                if (item.People) {
-                    const person = item.People.find((p) => p.Id === this._personId);
-                    if (person?.Role) {
-                        this._roleMap.set(item.Id, person.Role);
-                    }
-                }
+            items.forEach((item) => {
+                const person = item.People?.find((p) => p.Id === this._personId);
+                if (person?.Role) this._roleMap.set(item.Id, person.Role);
             });
-
-            // Apply roles to visible cards
             this._applyRolesToCards();
-
-            log.debug(`Added ${this._roleMap.size} character roles via fallback request`);
+            log.debug(`Applied ${this._roleMap.size} character roles`);
         } catch (error) {
             log.warn('Could not load character roles', error);
         }
@@ -59,7 +38,7 @@ export const PersonRoles = {
         if (!this._roleMap || this._roleMap.size === 0) return;
 
         this._roleMap.forEach((role, itemId) => {
-            const card = document.querySelector(`.media-card[data-item-id="${itemId}"]`);
+            const card = this.$(`.media-card[data-item-id="${itemId}"]`);
             if (card) {
                 const subtitle = card.querySelector('.card-subtitle');
                 if (subtitle) {

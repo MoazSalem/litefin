@@ -7,6 +7,16 @@ export function getActionTooltipsMode() {
     return pref === 'cards' ? 'cards' : 'floating';
 }
 
+export function tooltipClasses(mode) {
+    return `${mode === 'hidden' ? 'tooltips-disabled' : ''} tooltip-mode-${mode}`;
+}
+
+export function renderTooltip(mode) {
+    return `<div class="action-btn-tooltip-bar style-${mode}" id="action-tooltip-bar">
+                <span class="action-btn-tooltip-text" id="action-tooltip-text"></span>
+            </div>`;
+}
+
 /** The person action row can be rebuilt while its page is mounted. */
 export function bindActionTooltips(
     page,

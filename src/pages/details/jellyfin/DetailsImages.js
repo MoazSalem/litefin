@@ -1,7 +1,7 @@
+import { firstBlurHash, mountPoster } from './Poster.js';
 import { api } from '../../../api/index.js';
 import { router } from '../../../core/Router.js';
 import { imageService } from '../../../utils/ImageService.js';
-import { platformInfo } from '../../../utils/PlatformInfo.js';
 import BackdropManager from '../../../utils/BackdropManager.js';
 import { customHeaders } from '../../../utils/CustomHeaders.js';
 import { logger } from '../../../utils/Logger.js';
@@ -47,114 +47,13 @@ export const DetailsImages = {
                 tag: item.ImageTags.Primary
             });
 
-            // Resolve Poster BlurHash (defaults to disabled on c26 / ancient Chrome)
-            const blurhashPref = storage.getItem('litefin:disableBlurhash');
-            const isBlurHashDisabled = blurhashPref !== null ? blurhashPref === 'true' : platformInfo.isAncientChrome;
-            let posterBlurHash = '';
-            if (!isBlurHashDisabled && item.ImageBlurHashes?.Primary) {
-                const keys = Object.keys(item.ImageBlurHashes.Primary);
-                if (keys.length > 0) {
-                    posterBlurHash = item.ImageBlurHashes.Primary[keys[0]];
-                }
-            }
-
-            // Render dynamic BlurHash canvas placeholder
-            let posterCanvas = null;
-            if (posterBlurHash) {
-                posterCanvas = document.createElement('canvas');
-                posterCanvas.className = 'blurhash-canvas poster-blurhash';
-                posterCanvas.style.position = 'absolute';
-                posterCanvas.style.top = '0';
-                posterCanvas.style.left = '0';
-                posterCanvas.style.width = '100%';
-
-                posterContainer.appendChild(posterCanvas);
-
-                // Decode at a lightweight size asynchronously
-                import('../../../utils/BlurHashDecoder.js')
-                    .then(({ default: BlurHashDecoder }) => {
-                        const pixels = BlurHashDecoder.decode(posterBlurHash, 32, 48);
-                        if (pixels && posterCanvas) {
-                            posterCanvas.width = 32;
-                            posterCanvas.height = 48;
-                            const ctx = posterCanvas.getContext('2d');
-                            const imageData = ctx.createImageData(32, 48);
-                            imageData.data.set(pixels);
-                            ctx.putImageData(imageData, 0, 0);
-                        }
-                    })
-                    .catch((err) => log.error('Failed to decode poster blurhash', err));
-            }
-
-            /*
-             * ================================================================
-             * Primary Poster Artwork Presentation
-             * ================================================================
-             * Instantiates the primary poster image element. When custom headers
-             * are active (e.g. Cloudflare Access), resolves via CustomHeadersManager
-             * to fetch the authenticated blob URL so native WebViews display it.
-             * ================================================================
-             */
-            const showFallback = () => {
-                // Ensure BlurHash placeholder canvas is removed when falling back
-                if (posterCanvas && posterCanvas.parentNode) {
-                    posterCanvas.parentNode.removeChild(posterCanvas);
-                }
-                const isLandscape = posterType === 'landscape';
-                posterContainer.innerHTML = CardRenderer.getFallbackHtml(item, isLandscape);
-            };
-
-            const applyPoster = (effectivePosterUrl) => {
-                const img = new Image();
-                img.onload = () => {
-                    img.classList.add('loaded');
-                    // Fade out and remove canvas when image loads
-                    if (posterCanvas) {
-                        posterCanvas.style.opacity = '0';
-                        setTimeout(() => {
-                            if (posterCanvas && posterCanvas.parentNode) {
-                                posterCanvas.parentNode.removeChild(posterCanvas);
-                            }
-                        }, 250);
-                    }
-                };
-                img.onerror = () => {
-                    log.warn(`Failed to load details poster from ${effectivePosterUrl}`);
-                    // If native interception was used and the direct request failed, fallback to JS fetch & blob
-                    if (customHeaders?.hasCustomHeaders?.() && effectivePosterUrl === posterUrl) {
-                        customHeaders
-                            .resolveImageUrl(posterUrl, null, { bypassNative: true })
-                            .then((blobUrl) => {
-                                if (blobUrl && blobUrl !== posterUrl) {
-                                    img.src = blobUrl;
-                                    return;
-                                }
-                                showFallback();
-                            })
-                            .catch(() => showFallback());
-                        return;
-                    }
-                    showFallback();
-                };
-                img.src = effectivePosterUrl;
-                img.alt = item.Name;
-                posterContainer.appendChild(img);
-            };
-
-            // Check if reverse proxy headers are active for the Jellyfin server
-            if (customHeaders?.hasCustomHeaders?.()) {
-                const cached = customHeaders.getCachedBlobUrl(posterUrl);
-                if (cached) {
-                    applyPoster(cached);
-                } else {
-                    customHeaders
-                        .resolveImageUrl(posterUrl)
-                        .then((resolvedUrl) => applyPoster(resolvedUrl))
-                        .catch(() => applyPoster(posterUrl));
-                }
-            } else {
-                applyPoster(posterUrl);
-            }
+            mountPoster(posterContainer, posterUrl, {
+                name: item.Name,
+                hashes: item.ImageBlurHashes?.Primary,
+                fallback: () => CardRenderer.getFallbackHtml(item, posterType === 'landscape'),
+                log,
+                kind: 'details'
+            });
         } else {
             // No primary image, show gradient fallback
             const isLandscape = posterType === 'landscape';
@@ -175,14 +74,7 @@ export const DetailsImages = {
         });
         this._backdropUrl = backdropUrl;
 
-        // Resolve Backdrop BlurHash
-        let backdropBlurHash = '';
-        if (item.ImageBlurHashes?.Backdrop) {
-            const keys = Object.keys(item.ImageBlurHashes.Backdrop);
-            if (keys.length > 0) {
-                backdropBlurHash = item.ImageBlurHashes.Backdrop[keys[0]];
-            }
-        }
+        const backdropBlurHash = firstBlurHash(item.ImageBlurHashes?.Backdrop);
 
         if (backdropUrl) {
             BackdropManager.applyBackdrop(this.$('#backdrop'), backdropUrl, backdropBlurHash);

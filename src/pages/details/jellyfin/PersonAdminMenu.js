@@ -1,3 +1,4 @@
+import { createOptionsOverlay, registerOptionsFocus } from './OptionsOverlay.js';
 import { focusManager } from '../../../ui/FocusManager.js';
 import { i18n } from '../../../utils/i18n.js';
 import { state } from '../../../core/StateManager.js';
@@ -42,53 +43,20 @@ export const PersonAdminMenu = {
             this._hasModifiedArtwork = true;
         }
 
-        // Remove any stale overlay element from the DOM
-        let overlay = document.getElementById('details-more-menu');
-        if (overlay) {
-            overlay.remove();
-        }
-
-        // Construct modal background overlay
-        overlay = document.createElement('div');
-        overlay.id = 'details-more-menu';
-        overlay.className = 'modal-overlay visible';
-        document.body.appendChild(overlay);
-
-        // Core admin action options for person entities
         const options = [
             { id: 'refresh', label: i18n.t('RefreshMetadata') || 'Refresh metadata' },
             { id: 'edit-images', label: i18n.t('EditImages') || 'Edit Images' }
         ];
 
-        // Format options list HTML
-        const optionsHtml = options
-            .map(
-                (opt) => `
-                <button class="modal-option-btn" data-id="${opt.id}" tabindex="0">
-                    <span>${opt.label}</span>
-                </button>
-            `
-            )
-            .join('');
-
-        // Inject modal structure into DOM
-        overlay.innerHTML = `
-            <div class="settings-modal" role="dialog" aria-modal="true">
-                <div class="modal-header">
-                    <h2>${i18n.t('MoreOptions') || 'More Options'}</h2>
-                </div>
-                <div class="modal-options">
-                    ${optionsHtml}
-                </div>
-                <div class="modal-actions">
-                    <button class="modal-action-btn" id="btn-modal-cancel" tabindex="0">${i18n.t('ButtonCancel') || 'Cancel'}</button>
-                </div>
-            </div>
-        `;
+        const overlay = createOptionsOverlay({
+            id: 'details-more-menu',
+            title: i18n.t('MoreOptions') || 'More Options',
+            options,
+            cancelId: 'btn-modal-cancel',
+            cancelLabel: i18n.t('ButtonCancel') || 'Cancel'
+        });
 
         // Register focus sections with FocusManager
-        const optionsContainer = overlay.querySelector('.modal-options');
-        const actionsContainer = overlay.querySelector('.modal-actions');
         const optionsSection = 'person-more-menu';
         const actionsSection = 'person-more-menu-actions';
 
@@ -100,29 +68,7 @@ export const PersonAdminMenu = {
             moreBtn.classList.add('active');
         }
 
-        // Vertical navigation between option items
-        focusManager.register(optionsSection, optionsContainer, {
-            orientation: 'vertical',
-            leaveDown: actionsSection,
-            leaveUp: actionsSection,
-            enterTo: 'last'
-        });
-
-        // Horizontal navigation in footer actions
-        focusManager.register(actionsSection, actionsContainer, {
-            orientation: 'horizontal',
-            leaveUp: optionsSection,
-            onMove: (direction) => {
-                if (direction === 'down') {
-                    focusManager.setActiveSection(optionsSection, true, null, { enterTo: 'first' });
-                    return true;
-                }
-                return false;
-            }
-        });
-
-        // Direct focus immediately to first menu option
-        focusManager.setActiveSection(optionsSection);
+        registerOptionsFocus(overlay, optionsSection, actionsSection, { enterTo: 'last' }, true);
 
         // Helper to cleanly dismiss menu and restore focus
         this._closeMoreMenu = () => {

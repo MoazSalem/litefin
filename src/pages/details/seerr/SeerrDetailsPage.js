@@ -42,11 +42,14 @@ class SeerrDetailsPage extends Page {
         return getActionTooltipsMode();
     }
 
+    get _focusStateKey() {
+        return `seerr:lastFocusedItem:${this._item._tmdbId}`;
+    }
+
     async onInit() {
         bindMediaActions(this, {
             groups: () => Object.values(this._virtualRows || {}).map((row) => row.items),
-            remember: (card, sectionId) =>
-                state.set(`seerr:lastFocusedItem:${this._item._tmdbId}`, { itemId: card.dataset.itemId, sectionId })
+            remember: (card, sectionId) => state.set(this._focusStateKey, { itemId: card.dataset.itemId, sectionId })
         });
 
         const mediaType = this.params.mediaType === 'tv' || this.params.mediaType === 'series' ? 'tv' : 'movie';
@@ -98,6 +101,7 @@ class SeerrDetailsPage extends Page {
             if (mediaType === 'tv') {
                 // Fall back to allowing a request if the season check fails
                 const unrequested = await this._loadUnrequestedSeasons();
+                if (this._isDestroyed) return;
                 this._hasUnrequestedSeasons = unrequested === null ? true : unrequested;
             }
             try {

@@ -116,3 +116,194 @@ test('biography preserves provider text handling and wires both directions of re
         assert.equal(clicks, 1);
     }
 });
+
+test('saved card focus respects the preference, consumes one entry and preserves the selected filter', () => {
+    const state = new Map();
+    let disabled = false;
+    const calls = [];
+    const page = {
+        _focusStateKey: 'person:lastFocusedItem:7',
+        el: { querySelector: (selector) => (selector.includes('42') ? 'card' : null) },
+        setActiveSection: (id, focus) => calls.push([id, focus])
+    };
+    const { rememberCard, restoreCardFocus } = loadSection('shared/CardFocus', {
+        state,
+        storage: { getItem: () => String(disabled) },
+        focusManager: {
+            getSectionConfig: () => null,
+            focusElement: (node, options) => calls.push([node, options.instantScroll])
+        }
+    });
+    rememberCard(page, '42', 'episodes', 'tv');
+    assert.equal(state.get(page._focusStateKey).filter, 'tv');
+    assert.equal(restoreCardFocus(page, { fallbackSection: 'appearances' }), true);
+    assert.deepEqual(calls, [
+        ['appearances', false],
+        ['card', true]
+    ]);
+    assert.equal(restoreCardFocus(page), false);
+    rememberCard(page, '42', 'episodes');
+    disabled = true;
+    assert.equal(restoreCardFocus(page), false);
+    rememberCard(page, '42', 'episodes');
+    assert.equal(state.size, 0);
+});
+
+test('virtual rows keep first-entry policy and synchronize before a repeated D-pad move', () => {
+    for (const enterAtStart of [true, false]) {
+        const calls = [];
+        const { mediaRowNavigation } = loadSection('media/MediaRow', {
+            focusManager: { focusElement: (node) => calls.push('focus ' + node) }
+        });
+        const row = {
+            currentIndex: 3,
+            domNodes: new Map([
+                [0, 'first'],
+                [3, 'last'],
+                [4, 'next']
+            ]),
+            _updateWindow() {},
+            handleMove: (direction, index) => row.domNodes.get(index + 1),
+            syncIndexFromNode(node) {
+                calls.push('sync ' + node);
+                this.currentIndex = 4;
+            }
+        };
+        const nav = mediaRowNavigation(row, { enterAtStart });
+        assert.equal(nav.onEnter({}, { direction: 'down' }), enterAtStart ? 'first' : 'last');
+        assert.equal(nav.onEnter({}, { direction: 'left' }), null);
+        assert.equal(nav.onMove('right', { dataset: { virtualIndex: '3' } }), true);
+        assert.deepEqual(calls, ['sync next', 'focus next']);
+        assert.equal(nav.onEnter({}, { direction: 'up' }), 'next');
+    }
+});
+
+test('person grids link visible See More buttons and skip missing grids', () => {
+    const { registerPersonGrids } = loadSection('person/PersonGrids', {});
+    const links = {};
+    const page = {
+        _grids: { appearances: { id: 'person-appearances' }, episodes: { id: 'person-episodes' } },
+        $: (id) => ({
+            style: { display: 'none' },
+            offsetParent: id === '#person-appearances-btn' ? {} : null,
+            parentElement: {}
+        }),
+        registerFocusSection: (id, el, config) => {
+            links[id] = config;
+        }
+    };
+    registerPersonGrids(page, ['appearances', 'absent', 'episodes'], { moreButtons: true });
+    assert.equal(links['person-tab-switcher'].leaveDown, 'person-appearances-items');
+    assert.equal(links['person-appearances-items'].leaveDown, 'person-appearances-btn-zone');
+    assert.equal(links['person-appearances-btn-zone'].leaveDown, 'person-episodes-items');
+    assert.equal(links['person-episodes-items'].leaveUp, 'person-appearances-btn-zone');
+    assert.equal(links['person-episodes-items'].leaveDown, null);
+    registerPersonGrids(page, ['appearances', 'episodes']);
+    assert.equal(links['person-episodes-items'].leaveUp, 'person-appearances-items');
+});
+
+test('Jellyfin posters retry a failed direct image with headers and retain the page fallback', async () => {
+    const requests = [];
+    let authenticatedUrl = 'blob:poster';
+    const { mountPoster, firstBlurHash } = loadSection('jellyfin/Poster', {
+        storage: { getItem: () => 'true' },
+        Image: class {},
+        customHeaders: {
+            hasCustomHeaders: () => true,
+            getCachedBlobUrl: () => null,
+            async resolveImageUrl(url, unused, options) {
+                requests.push(!!options?.bypassNative);
+                return options?.bypassNative ? authenticatedUrl : url;
+            }
+        }
+    });
+    assert.equal(firstBlurHash({ first: 'abc', second: 'def' }), 'abc');
+    const container = {
+        appendChild(img) {
+            this.image = img;
+        }
+    };
+    const mount = () =>
+        mountPoster(container, 'direct', {
+            name: 'Actor',
+            hashes: { first: 'abc' },
+            fallback: () => 'fallback',
+            log: { warn() {} },
+            kind: 'person'
+        });
+    mount();
+    await new Promise(setImmediate);
+    assert.equal(container.image.src, 'direct');
+    container.image.onerror();
+    await new Promise(setImmediate);
+    assert.equal(container.image.src, 'blob:poster');
+    assert.deepEqual(requests, [false, true]);
+    // The authenticated request succeeded, but the browser cannot decode its blob.
+    container.image.onerror();
+    await new Promise(setImmediate);
+    assert.deepEqual(requests, [false, true], 'a broken blob must not trigger another fetch');
+    assert.equal(container.innerHTML, 'fallback');
+
+    // A separate image whose authenticated URL could not be resolved.
+    container.innerHTML = '';
+    authenticatedUrl = null;
+    mount();
+    await new Promise(setImmediate);
+    container.image.onerror();
+    await new Promise(setImmediate);
+    assert.equal(container.innerHTML, 'fallback');
+});
+
+test('media poster falls back when authenticated resolution rejects or returns the direct URL', async () => {
+    for (const reject of [true, false]) {
+        const requests = [];
+        const { mountPoster } = loadSection('jellyfin/Poster', {
+            storage: { getItem: () => 'true' },
+            Image: class {},
+            customHeaders: {
+                hasCustomHeaders: () => true,
+                getCachedBlobUrl: () => null,
+                async resolveImageUrl(url, unused, options) {
+                    requests.push(!!options?.bypassNative);
+                    if (reject && options?.bypassNative) throw new Error('image fetch failed');
+                    return url;
+                }
+            }
+        });
+        const container = {
+            appendChild(img) {
+                this.image = img;
+            }
+        };
+        mountPoster(container, 'direct', {
+            name: 'Episode',
+            fallback: () => 'landscape fallback',
+            log: { warn() {} },
+            kind: 'details'
+        });
+        await new Promise(setImmediate);
+        container.image.onerror();
+        await new Promise(setImmediate);
+        assert.deepEqual(requests, [false, true]);
+        assert.equal(container.innerHTML, 'landscape fallback');
+    }
+});
+
+test('menu focus wraps only for track and person action menus', () => {
+    const configs = new Map();
+    const activations = [];
+    const { registerOptionsFocus } = loadSection('jellyfin/OptionsOverlay', {
+        focusManager: {
+            register: (name, el, config) => configs.set(name, config),
+            setActiveSection: (name, focus, unused, opts) => activations.push([name, opts?.enterTo])
+        }
+    });
+    const overlay = { querySelector: () => ({}) };
+    registerOptionsFocus(overlay, 'list', 'footer', { enterTo: 'last' }, true);
+    assert.equal(configs.get('list').leaveUp, 'footer');
+    assert.equal(configs.get('footer').onMove('down'), true);
+    assert.deepEqual(activations.at(-1), ['list', 'first']);
+    registerOptionsFocus(overlay, 'list', 'footer', { circular: false });
+    assert.equal(configs.get('footer').onMove, undefined);
+    assert.equal(configs.get('list').leaveUp, undefined);
+});

@@ -27,6 +27,7 @@ export const Availability = {
             }
         }
 
+        if (this._isDestroyed) return;
         if (!jfId) {
             try {
                 const exact = await findCatalogMatch({ mediaType, tmdbId });
@@ -36,6 +37,7 @@ export const Availability = {
             }
         }
 
+        if (this._isDestroyed) return;
         if (!jfId && this._item && this._item.Name) {
             try {
                 const searchRaw = await api.getItems({
@@ -45,6 +47,7 @@ export const Availability = {
                     Fields: 'ProviderIds,ProductionYear',
                     Limit: 10
                 });
+                if (this._isDestroyed) return;
                 const searchRes = searchRaw?.Items || (Array.isArray(searchRaw) ? searchRaw : []);
                 if (searchRes.length > 0) {
                     const match = searchRes.find((item) => {
@@ -61,7 +64,7 @@ export const Availability = {
             }
         }
 
-        if (jfId) {
+        if (jfId && !this._isDestroyed) {
             this._jellyfinMediaId = jfId;
             this._updatePlayButton();
             this._registerFocus();

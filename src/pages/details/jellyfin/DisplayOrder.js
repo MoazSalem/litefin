@@ -1,3 +1,4 @@
+import { createOptionsOverlay, registerOptionsFocus } from './OptionsOverlay.js';
 import { api } from '../../../api/index.js';
 import MediaActionDialog from '../../../components/MediaActionDialog.js';
 import { router } from '../../../core/Router.js';
@@ -40,60 +41,24 @@ export const DisplayOrder = {
         const prevFocus = focusManager.getFocused();
         const prevSection = focusManager.getActiveSection();
 
-        let overlay = document.getElementById('details-display-order-menu');
-        if (overlay) overlay.remove();
-
-        overlay = document.createElement('div');
-        overlay.id = 'details-display-order-menu';
-        overlay.className = 'modal-overlay visible';
-        document.body.appendChild(overlay);
-
-        // Options according to jellyfin-web: Default (DateModified), SortName, PremiereDate
         const options = [
             { id: 'Default', label: i18n.t('OptionDateModified') || 'Date Modified' },
             { id: 'SortName', label: i18n.t('OptionSortName') || 'Sort Name' },
             { id: 'PremiereDate', label: i18n.t('OptionReleaseDate') || 'Release Date' }
         ];
 
-        const optionsHtml = options
-            .map(
-                (opt) => `
-                <button class="modal-option-btn" data-id="${opt.id}" tabindex="0">
-                    <span>${opt.label}</span>
-                </button>
-            `
-            )
-            .join('');
-
-        overlay.innerHTML = `
-            <div class="settings-modal" role="dialog" aria-modal="true">
-                <div class="modal-header">
-                    <h2>${i18n.t('LabelDisplayOrder') || 'Display Order'}</h2>
-                </div>
-                <div class="modal-options">
-                    ${optionsHtml}
-                </div>
-                <div class="modal-actions">
-                    <button class="modal-action-btn" id="btn-display-order-cancel" tabindex="0">${i18n.t('ButtonCancel')}</button>
-                </div>
-            </div>
-        `;
+        const overlay = createOptionsOverlay({
+            id: 'details-display-order-menu',
+            title: i18n.t('LabelDisplayOrder') || 'Display Order',
+            options,
+            cancelId: 'btn-display-order-cancel',
+            cancelLabel: i18n.t('ButtonCancel')
+        });
 
         const optionsSection = 'display-order-options';
         const actionsSection = 'display-order-actions';
 
-        focusManager.register(optionsSection, overlay.querySelector('.modal-options'), {
-            orientation: 'vertical',
-            leaveDown: actionsSection,
-            enterTo: 'last'
-        });
-
-        focusManager.register(actionsSection, overlay.querySelector('.modal-actions'), {
-            orientation: 'horizontal',
-            leaveUp: optionsSection
-        });
-
-        focusManager.setActiveSection(optionsSection);
+        registerOptionsFocus(overlay, optionsSection, actionsSection, { enterTo: 'last' });
 
         const closeMenu = () => {
             overlay.classList.remove('visible');

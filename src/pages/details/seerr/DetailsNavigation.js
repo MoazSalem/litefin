@@ -1,37 +1,22 @@
+import { restoreCardFocus } from '../shared/CardFocus.js';
 import { focusManager } from '../../../ui/FocusManager.js';
-import { storage } from '../../../utils/StorageService.js';
-import { state } from '../../../core/StateManager.js';
 
 export const DetailsNavigation = {
     _restoreLastFocusedItem() {
         if (!this._item) return;
 
-        const stateKey = `seerr:lastFocusedItem:${this._item._tmdbId}`;
-        if (storage.getItem('pref:disableFocusRestore') === 'true') {
-            state.delete(stateKey);
-            return;
-        }
-
-        const lastFocusedObj = state.get(stateKey);
-        if (!lastFocusedObj) return;
-
-        const targetId = lastFocusedObj.itemId;
-        const sectionId = lastFocusedObj.sectionId;
-        const virtualRow = this._virtualRows ? this._virtualRows[sectionId] : null;
-
-        if (virtualRow) {
-            const index = virtualRow.items.findIndex(
-                (i) => String(i.Id) === String(targetId) || String(i._tmdbId) === String(targetId)
-            );
-            if (index !== -1) {
+        restoreCardFocus(this, {
+            virtualOnly: true,
+            resolveRow: (row, itemId, sectionId) => {
+                if (!row) return null;
+                const index = row.items.findIndex(
+                    (item) => String(item.Id) === String(itemId) || String(item._tmdbId) === String(itemId)
+                );
+                if (index === -1) return null;
                 this.setActiveSection(sectionId, false);
-                const node = virtualRow.focusByIndex(index);
-                if (node) {
-                    focusManager.focusElement(node, { instantScroll: true });
-                }
+                return row.focusByIndex(index);
             }
-        }
-        state.delete(stateKey);
+        });
     },
 
     _registerFocus() {
@@ -57,40 +42,17 @@ export const DetailsNavigation = {
         const hasRecs = !this.$('#seerr-recommendations-section')?.classList.contains('hidden');
         const hasSimilar = !this.$('#seerr-similar-section')?.classList.contains('hidden');
 
-        const getDownFromActions = () => {
-            if (hasOverviewAction) return 'seerr-details-overview';
-            if (hasRichMeta) return 'details-rich-meta';
-            if (hasPeople) return 'seerr-details-people';
-            if (hasCollection) return 'seerr-details-collection';
-            if (hasRecs) return 'seerr-details-recommendations';
-            if (hasSimilar) return 'seerr-details-similar';
-            return null;
-        };
+        const sections = [
+            { active: hasAction, id: 'seerr-details-actions', selector: '#actions' },
+            { active: hasOverviewAction, id: 'seerr-details-overview', selector: '.details-overview', vertical: true },
+            { active: hasRichMeta, id: 'details-rich-meta', selector: '#rich-meta-container', vertical: true },
+            { active: hasPeople, id: 'seerr-details-people', selector: '#seerr-people-section' },
+            { active: hasCollection, id: 'seerr-details-collection', selector: '#seerr-collection-section' },
+            { active: hasRecs, id: 'seerr-details-recommendations', selector: '#seerr-recommendations-section' },
+            { active: hasSimilar, id: 'seerr-details-similar', selector: '#seerr-similar-section' }
+        ].filter((section) => section.active);
 
-        const getDownFromOverview = () => {
-            if (hasRichMeta) return 'details-rich-meta';
-            if (hasPeople) return 'seerr-details-people';
-            if (hasCollection) return 'seerr-details-collection';
-            if (hasRecs) return 'seerr-details-recommendations';
-            if (hasSimilar) return 'seerr-details-similar';
-            return null;
-        };
-
-        const getDownFromRichMeta = () => {
-            if (hasPeople) return 'seerr-details-people';
-            if (hasCollection) return 'seerr-details-collection';
-            if (hasRecs) return 'seerr-details-recommendations';
-            if (hasSimilar) return 'seerr-details-similar';
-            return null;
-        };
-
-        const getDownFromPeople = () => {
-            if (hasCollection) return 'seerr-details-collection';
-            if (hasRecs) return 'seerr-details-recommendations';
-            if (hasSimilar) return 'seerr-details-similar';
-            return null;
-        };
-
+        // Update links in place so virtual row callbacks and the current index survive late arrivals.
         const updateSection = (name, container, opts) => {
             const existing = focusManager.getSectionConfig(name);
             if (existing) {
@@ -104,105 +66,16 @@ export const DetailsNavigation = {
             }
         };
 
-        if (hasAction) {
-            updateSection('seerr-details-actions', this.$('#actions'), {
-                orientation: 'horizontal',
-                leaveLeft: 'sidebar',
-                leaveDown: getDownFromActions()
-            });
-        }
-
-        if (hasOverviewAction) {
-            updateSection('seerr-details-overview', this.$('.details-overview'), {
-                orientation: 'vertical',
-                leaveUp: hasAction ? 'seerr-details-actions' : null,
-                leaveDown: getDownFromOverview(),
-                leaveLeft: 'sidebar'
-            });
-        }
-
-        if (hasRichMeta) {
-            // Target the table element directly to avoid querying or filtering inactive chips on D-pad moves
-            updateSection('details-rich-meta', this.$('#rich-meta-container'), {
-                orientation: 'vertical',
-                selector: '#rich-meta',
-                leaveUp: hasOverviewAction ? 'seerr-details-overview' : hasAction ? 'seerr-details-actions' : null,
-                leaveDown: getDownFromRichMeta(),
-                leaveLeft: 'sidebar',
-                enterTo: 'first'
-            });
-        }
-
-        if (hasPeople) {
-            updateSection('seerr-details-people', this.$('#seerr-people-section'), {
-                orientation: 'horizontal',
-                leaveUp: hasRichMeta
-                    ? 'details-rich-meta'
-                    : hasOverviewAction
-                      ? 'seerr-details-overview'
-                      : hasAction
-                        ? 'seerr-details-actions'
-                        : null,
-                leaveDown: getDownFromPeople(),
-                leaveLeft: 'sidebar'
-            });
-        }
-
-        if (hasCollection) {
-            updateSection('seerr-details-collection', this.$('#seerr-collection-section'), {
-                orientation: 'horizontal',
-                leaveUp: hasPeople
-                    ? 'seerr-details-people'
-                    : hasRichMeta
-                      ? 'details-rich-meta'
-                      : hasOverviewAction
-                        ? 'seerr-details-overview'
-                        : hasAction
-                          ? 'seerr-details-actions'
-                          : null,
-                leaveDown: hasRecs ? 'seerr-details-recommendations' : hasSimilar ? 'seerr-details-similar' : null,
-                leaveLeft: 'sidebar'
-            });
-        }
-
-        if (hasRecs) {
-            updateSection('seerr-details-recommendations', this.$('#seerr-recommendations-section'), {
-                orientation: 'horizontal',
-                leaveUp: hasCollection
-                    ? 'seerr-details-collection'
-                    : hasPeople
-                      ? 'seerr-details-people'
-                      : hasRichMeta
-                        ? 'details-rich-meta'
-                        : hasOverviewAction
-                          ? 'seerr-details-overview'
-                          : hasAction
-                            ? 'seerr-details-actions'
-                            : null,
-                leaveDown: hasSimilar ? 'seerr-details-similar' : null,
-                leaveLeft: 'sidebar'
-            });
-        }
-
-        if (hasSimilar) {
-            updateSection('seerr-details-similar', this.$('#seerr-similar-section'), {
-                orientation: 'horizontal',
-                leaveUp: hasRecs
-                    ? 'seerr-details-recommendations'
-                    : hasCollection
-                      ? 'seerr-details-collection'
-                      : hasPeople
-                        ? 'seerr-details-people'
-                        : hasRichMeta
-                          ? 'details-rich-meta'
-                          : hasOverviewAction
-                            ? 'seerr-details-overview'
-                            : hasAction
-                              ? 'seerr-details-actions'
-                              : null,
-                leaveLeft: 'sidebar'
-            });
-        }
+        sections.forEach(({ id, selector, vertical }, index) => {
+            const options = { orientation: vertical ? 'vertical' : 'horizontal', leaveLeft: 'sidebar' };
+            if (id !== 'seerr-details-actions') options.leaveUp = sections[index - 1]?.id || null;
+            if (id !== 'seerr-details-similar') options.leaveDown = sections[index + 1]?.id || null;
+            if (id === 'details-rich-meta') {
+                options.selector = '#rich-meta';
+                options.enterTo = 'first';
+            }
+            updateSection(id, this.$(selector), options);
+        });
 
         if (hasAction) this.setActiveSection('seerr-details-actions');
         else if (hasOverviewAction) this.setActiveSection('seerr-details-overview');
