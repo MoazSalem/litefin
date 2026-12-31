@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #include "load_probe.h"
 #include "container_source.h"
+#include "video_rect.h"
 #include <dlfcn.h>
 #include <errno.h>
 #include <stdint.h>
@@ -144,8 +145,9 @@ void run_load_probe(char *out,size_t size){
     failure="region_failed";
     src=a.construct(comp,1,a.region,1,NULL);dst=a.construct(comp,1,a.region,1,NULL);
     if(!src||!dst)goto done;
-    /* wl_region.add: x, y, width, height; own region only, 16:9. */
-    a.marshal(src,1,0,0,media.width,media.height);a.marshal(dst,1,0,0,SURFACE_WIDTH,SURFACE_HEIGHT);
+    /* wl_region.add: x, y, width, height; own region only. The compositor stretches src to dst. */
+    const VideoRect fit=video_fit(media.width,media.height,media.sar_num,media.sar_den,SURFACE_WIDTH,SURFACE_HEIGHT);
+    a.marshal(src,1,0,0,media.width,media.height);a.marshal(dst,1,fit.x,fit.y,fit.width,fit.height);
     a.marshal(exported,1,src,dst);
     if(a.roundtrip(d)<0)goto done;
     region_ok=1;failure="none";

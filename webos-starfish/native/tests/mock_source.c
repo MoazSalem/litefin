@@ -24,7 +24,7 @@ int container_next(ContainerSource *s,MediaPacket *p){
     return 1;
 }
 
-MediaInfo container_info(void){return (MediaInfo){.width=640,.height=360,.fps_num=24,.fps_den=1,.dv_profile=-1,.dv_source=-1,.audio="AAC",.audio_rate=48000,.audio_channels=2,.seekable=getenv("MOCK_SEEK")!=NULL,.duration_ms=24000};}
+MediaInfo container_info(void){int dolby=getenv("MOCK_DOLBY")!=NULL;return (MediaInfo){.width=640,.height=360,.fps_num=24,.fps_den=1,.hevc=dolby,.dv_profile=dolby?5:-1,.dv_source=dolby?5:-1,.audio=dolby?"AC3 PLUS":"AAC",.audio_atmos=dolby,.audio_rate=48000,.audio_channels=2,.seekable=getenv("MOCK_SEEK")!=NULL,.duration_ms=24000};}
 int container_seek(ContainerSource *s,int64_t ms,MediaPacket *p){s->video=(unsigned)(ms*24/1000); s->audio=(unsigned)(ms*48000/1024000); if(s->audio<1125)s->audio++; static const unsigned char v[]={0,0,0,1,0x65,0x80};long long t=(long long)s->video*1000000000/24;s->video++;*p=(MediaPacket){v,sizeof v,1,t,t};return 1;}
 
 const char *container_hdr(void){return "";}

@@ -5,6 +5,7 @@
 #include "http_reader_bridge.h"
 #include "starfish_security.h"
 #include "track_metadata.h"
+#include "hevc_sei.h"
 #include <libavformat/avformat.h>
 #include <libavcodec/bsf.h>
 #include <libavcodec/avcodec.h>
@@ -90,7 +91,7 @@ void container_error_json(char *out,size_t size){
 void container_subtitle_tracks_json(char *out,size_t size){snprintf(out,size,"%s",subtitle_tracks[0]?subtitle_tracks:"[]");}
 void container_tracks_json(char *out,size_t size){snprintf(out,size,"%s",tracks[0]?tracks:"[]");}
 void container_rate_json(char *out,size_t size){
-    snprintf(out,size,"{\"configuredFps\":\"%d/%d\",\"video\":\"%s\",\"width\":%d,\"height\":%d,\"audio\":\"%s\",\"sourceAudio\":\"%s\",\"audioIndex\":%d,\"audioTracks\":%d,\"audioRate\":%d,\"audioChannels\":%d,\"sourceAudioChannels\":%d,\"sourceAudioRate\":%d,\"audioOutputBitrate\":%d,\"audioTranscoded\":%s,\"transfer\":%d,\"sourceDvProfile\":%d,\"dvCompatibility\":%d,\"outputDvProfile\":%d,\"rpuConverted\":%llu,\"elDropped\":%llu,\"fileBytes\":%lld,\"bitrate\":%lld,\"durationMs\":%lld,\"httpReadAhead\":%s}",info.fps_num,info.fps_den,info.hevc?"HEVC":"H264",info.width,info.height,info.audio?info.audio:"none",source_audio,aindex,audio_count,info.audio_rate,info.audio_channels,source_channels,source_rate,output_bitrate,audio_transcoded?"true":"false",info.transfer,info.dv_source,source_compat,info.dv_profile,rpu,el,file_size,bitrate,(long long)info.duration_ms,http_ring?"true":"false");
+    snprintf(out,size,"{\"configuredFps\":\"%d/%d\",\"video\":\"%s\",\"width\":%d,\"height\":%d,\"audio\":\"%s\",\"sourceAudio\":\"%s\",\"audioIndex\":%d,\"audioTracks\":%d,\"audioRate\":%d,\"audioChannels\":%d,\"sourceAudioChannels\":%d,\"sourceAudioRate\":%d,\"audioOutputBitrate\":%d,\"audioTranscoded\":%s,\"audioAtmos\":%s,\"transfer\":%d,\"sourceDvProfile\":%d,\"dvCompatibility\":%d,\"outputDvProfile\":%d,\"rpuConverted\":%llu,\"elDropped\":%llu,\"fileBytes\":%lld,\"bitrate\":%lld,\"durationMs\":%lld,\"httpReadAhead\":%s}",info.fps_num,info.fps_den,info.hevc?"HEVC":"H264",info.width,info.height,info.audio?info.audio:"none",source_audio,aindex,audio_count,info.audio_rate,info.audio_channels,source_channels,source_rate,output_bitrate,audio_transcoded?"true":"false",info.audio_atmos?"true":"false",info.transfer,info.dv_source,source_compat,info.dv_profile,rpu,el,file_size,bitrate,(long long)info.duration_ms,http_ring?"true":"false");
 }
 static int open_encoder(ContainerSource *s){
     const AVCodec *enc=avcodec_find_encoder(AV_CODEC_ID_AC3);
@@ -113,11 +114,11 @@ static void close_audio(ContainerSource *s){
 }
 static int configure_audio(ContainerSource *s){
     int rc=0;source_audio="none";source_channels=source_rate=output_bitrate=audio_transcoded=0;
-    info.audio=NULL;info.audio_rate=info.audio_channels=0;aindex=s->ai;
+    info.audio=NULL;info.audio_rate=info.audio_channels=info.audio_atmos=0;aindex=s->ai;
 #define FAIL(x,c) do{step=(x);return (c);}while(0)
     if(s->ai>=0){AVCodecParameters *a=s->fmt->streams[s->ai]->codecpar;source_audio=avcodec_get_name(a->codec_id);info.audio_rate=a->sample_rate;info.audio_channels=a->ch_layout.nb_channels;source_channels=info.audio_channels;source_rate=info.audio_rate;output_bitrate=a->bit_rate>0&&a->bit_rate<=2147483647?a->bit_rate:0;
         if(a->codec_id==AV_CODEC_ID_AC3)info.audio="AC3";
-        else if(a->codec_id==AV_CODEC_ID_EAC3)info.audio="AC3 PLUS";
+        else if(a->codec_id==AV_CODEC_ID_EAC3){info.audio="AC3 PLUS";info.audio_atmos=a->profile==AV_PROFILE_EAC3_DDP_ATMOS;}
         else if(a->codec_id==AV_CODEC_ID_AAC){info.audio="AAC";if(a->extradata_size<2||!a->extradata)FAIL("aac_config_missing",AVERROR_INVALIDDATA);
             const unsigned char *x=a->extradata;s->aac_index=((x[0]&7)<<1)|(x[1]>>7);s->aac_channels=(x[1]>>3)&15;
             if((x[0]>>3)!=2||s->aac_index>=13||s->aac_channels<1||s->aac_channels>7)FAIL("aac_lc_only",AVERROR(ENOSYS));}
@@ -230,6 +231,8 @@ ContainerSource *container_open(void){
     info.width=p->width;info.height=p->height;info.transfer=p->color_trc;
     if(info.width<=0||info.height<=0||info.width>3840||info.height>2160)FAIL("resolution_limit",AVERROR(EINVAL));
     if(!info.hevc&&(info.width>1920||info.height>1088))FAIL("h264_fhd_limit",AVERROR(EINVAL));
+    if(!info.hevc&&(p->profile==AV_PROFILE_H264_HIGH_10||p->profile==AV_PROFILE_H264_HIGH_10_INTRA||p->profile==AV_PROFILE_H264_HIGH_422||p->profile==AV_PROFILE_H264_HIGH_422_INTRA||p->profile==AV_PROFILE_H264_HIGH_444_PREDICTIVE))FAIL("h264_profile",AVERROR(ENOSYS));
+    AVRational sar=av_guess_sample_aspect_ratio(s->fmt,v,NULL);info.sar_num=sar.num;info.sar_den=sar.den;
     AVRational rate=v->avg_frame_rate;double fps=av_q2d(rate);
     if(!(fps>=1&&fps<=60.1)){rate=v->r_frame_rate;fps=av_q2d(rate);}
     if(!(fps>=1&&fps<=60.1)){rate=av_guess_frame_rate(s->fmt,v,NULL);fps=av_q2d(rate);}
@@ -242,7 +245,10 @@ ContainerSource *container_open(void){
         info.dv_source=d->dv_profile;source_compat=d->dv_bl_signal_compatibility_id;
         if(!info.hevc||!d->rpu_present_flag)FAIL("invalid_dovi_config",AVERROR_INVALIDDATA);
         if(d->dv_profile==7 && d->el_present_flag && source_compat==6)info.dv_profile=8;
-        else if(d->dv_profile==8&&!d->el_present_flag&&source_compat==1)info.dv_profile=8;
+        else if(d->dv_profile==8&&!d->el_present_flag&&(source_compat==1||source_compat==4))info.dv_profile=8;
+        /* No HDR10 picture underneath: the app sends it only to a TV with Dolby Vision. USB files
+         * do not go through that check. */
+        else if(d->dv_profile==5&&!d->el_present_flag&&!selected_local)info.dv_profile=5;
         else FAIL("unsupported_dovi_profile",AVERROR(ENOSYS));
     }
     if(info.transfer==16 && info.dv_profile<0){
@@ -306,6 +312,10 @@ int container_next(ContainerSource *s,MediaPacket *out){
         rc=av_bsf_receive_packet(s->bsf,s->video);
         if(rc==0){AVPacket *v=s->video;if(v->pts==AV_NOPTS_VALUE||v->size<=0||v->size>8*1024*1024)return AVERROR_INVALIDDATA;
             int64_t t=ns(v->pts,s->bsf->time_base_out)-s->start_ns;if(t<0)t=0;
+            if(info.hevc&&hevc_has_sei(v->data,(size_t)v->size)){
+                if((rc=av_packet_make_writable(v))<0)return rc;
+                av_shrink_packet(v,(int)hevc_strip_hdr10plus(v->data,(size_t)v->size));
+            }
             const unsigned char *p=v->data;size_t len=v->size;
             if(info.dv_source==7){if(rewrite_p7(p,len,&p,&len,&rpu,&el)<0)return AVERROR_INVALIDDATA;if(!len){av_packet_unref(v);continue;}}
             int64_t pace=v->dts==AV_NOPTS_VALUE?t:ns(v->dts,s->bsf->time_base_out)-s->start_ns;
