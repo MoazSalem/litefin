@@ -91,7 +91,7 @@ jobs:
               npm run sync:version &&
                 npm run build:desktop &&
                 npm run tauri -- build --target aarch64-apple-darwin &&
-                npm run move:tauri
+                mv src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg .
             artifacts: |
               *.dmg
 
@@ -210,6 +210,7 @@ jobs:
         with:
           tag_name: ${{ github.event.release.tag_name || inputs.tag_name || github.ref_name }}
           files: ${{ matrix.platform.artifacts }}
+          fail_on_unmatched_files: ${{ matrix.platform.id == 'macos' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -222,6 +223,7 @@ jobs:
         with:
           name: litefin-${{ matrix.platform.name }}
           path: ${{ matrix.platform.artifacts }}
+          if-no-files-found: ${{ matrix.platform.id == 'macos' && 'error' || 'warn' }}
 
   # ============================================================================
   # Job 2: Android Multi-Architecture Build (Split ABIs & Universal)
