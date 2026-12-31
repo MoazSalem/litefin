@@ -58,6 +58,11 @@ html[data-layout-login="modern"] .modern-server-buttons-row {
     align-items: stretch;
 }
 
+html[data-no-flex-gap][data-layout-login="modern"] .modern-server-buttons-row > * + * {
+    -webkit-margin-start: 16px;
+    margin-inline-start: 16px;
+}
+
 html[data-layout-login="modern"] .modern-server-buttons-row .connect-btn {
     flex: 1.4;
     height: 68px;
@@ -159,6 +164,11 @@ html[data-layout-login="modern"] .discovered-header-actions {
     gap: 8px;
 }
 
+html[data-no-flex-gap][data-layout-login="modern"] .discovered-header-actions > * + * {
+    -webkit-margin-start: 8px;
+    margin-inline-start: 8px;
+}
+
 html[data-layout-login="modern"] .clear-saved-servers-btn:hover,
 html[data-layout-login="modern"] .clear-saved-servers-btn:focus,
 html[data-layout-login="modern"] .clear-saved-servers-btn.focused {
@@ -251,6 +261,17 @@ html[data-layout-login="modern"] .server-item {
 
 html[data-layout-login="modern"] .server-item.empty {
     width: 100%;
+}
+
+/* Match the two-column tile widths and preserve the list's scroll padding. */
+
+html[data-no-flex-gap][data-layout-login="modern"] .server-item:nth-child(even):not(.empty) {
+    -webkit-margin-start: 24px;
+    margin-inline-start: 24px;
+}
+
+html[data-no-flex-gap][data-layout-login="modern"] .server-item:nth-child(n + 3) {
+    margin-top: 24px;
 }
 
 html[data-layout-login="modern"] .server-icon-box {

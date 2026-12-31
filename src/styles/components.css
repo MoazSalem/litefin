@@ -658,6 +658,13 @@ progress.card-progress::-moz-progress-bar {
     flex-shrink: 0;
 }
 
+[data-no-flex-gap] .modal-option-btn .track-badges > * + *,
+[data-no-flex-gap] .modal-option-btn .subtitle-track-meta > * + *,
+[data-no-flex-gap] .track-option .track-badges > * + * {
+    -webkit-margin-start: 10px;
+    margin-inline-start: 10px;
+}
+
 
 /* Base Badge Styling */
 .track-badge {
@@ -874,6 +881,21 @@ progress.card-progress::-moz-progress-bar {
     flex-shrink: 0;
     background: rgba(0, 0, 0, 0.2);
     border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.modal-actions.modal-actions-centered {
+    margin-top: 0;
+    justify-content: center;
+}
+
+.modal-actions-centered > .modal-action-btn {
+    margin-left: 0;
+    margin-right: 0;
+}
+
+.modal-actions-centered > .modal-action-btn + .modal-action-btn {
+    -webkit-margin-start: 16px;
+    margin-inline-start: 16px;
 }
 
 .modal-action-btn {
@@ -1141,6 +1163,10 @@ progress.card-progress::-moz-progress-bar {
     gap: 8px;
 }
 
+[data-no-flex-gap] .subtitle-placeholder-card > * + * {
+    margin-top: 8px;
+}
+
 .subtitle-placeholder-header {
     display: flex;
     align-items: center;
@@ -1148,6 +1174,11 @@ progress.card-progress::-moz-progress-bar {
     font-weight: 600;
     font-size: 1.05rem;
     color: var(--jf-text-primary);
+}
+
+[data-no-flex-gap] .subtitle-placeholder-header > * + * {
+    -webkit-margin-start: 12px;
+    margin-inline-start: 12px;
 }
 
 .subtitle-placeholder-desc {
@@ -2176,6 +2207,11 @@ html[data-layout-quirks="c26"] .media-fallback {
     border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
+[data-no-flex-gap] .modal-filter-pills > * + * {
+    -webkit-margin-start: 10px;
+    margin-inline-start: 10px;
+}
+
 .modal-filter-pills.has-slot-subrow {
     border-bottom: none;
     padding-bottom: 6px;
@@ -2189,6 +2225,11 @@ html[data-layout-quirks="c26"] .media-fallback {
     border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 
+[data-no-flex-gap] .modal-slot-pills > * + * {
+    -webkit-margin-start: 8px;
+    margin-inline-start: 8px;
+}
+
 .modal-slot-pill {
     padding: 8px 10px;
     font-size: 0.92rem;
@@ -2197,6 +2238,11 @@ html[data-layout-quirks="c26"] .media-fallback {
     justify-content: center;
     gap: 5px;
     min-width: 0;
+}
+
+[data-no-flex-gap] .modal-slot-pill > * + * {
+    -webkit-margin-start: 5px;
+    margin-inline-start: 5px;
 }
 
 .modal-slot-pill .slot-pill-title {
@@ -2373,6 +2419,11 @@ html[data-layout-quirks="c26"] .media-fallback {
     gap: 12px;
 }
 
+[data-no-flex-gap] .fav-lang-info > * + * {
+    -webkit-margin-start: 12px;
+    margin-inline-start: 12px;
+}
+
 /* Inline Favorite Star Indicator */
 .fav-lang-star {
     font-size: 1.3rem;
@@ -2446,11 +2497,20 @@ html[data-layout-quirks="c26"] .media-fallback {
     gap: 12px;
 }
 
+[data-no-flex-gap] .custom-headers-toolbar > * + * {
+    -webkit-margin-start: 12px;
+    margin-inline-start: 12px;
+}
+
 .custom-headers-presets-group {
     display: flex;
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+}
+
+[data-no-flex-gap] .custom-headers-presets-group > * {
+    margin: 4px;
 }
 
 .custom-headers-presets-label {
@@ -2500,6 +2560,11 @@ html[data-layout-quirks="c26"] .media-fallback {
     transition: background-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
 }
 
+[data-no-flex-gap] .add-header-action-btn > * + * {
+    -webkit-margin-start: 6px;
+    margin-inline-start: 6px;
+}
+
 .add-header-action-btn .add-header-plus {
     font-size: 1.1rem;
     font-weight: 700;
@@ -2522,6 +2587,11 @@ html[data-layout-quirks="c26"] .media-fallback {
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: rgba(255, 255, 255, 0.4);
+}
+
+[data-no-flex-gap] .custom-headers-col-headers > * + * {
+    -webkit-margin-start: 10px;
+    margin-inline-start: 10px;
 }
 
 .custom-headers-col-headers .col-head-key {
@@ -2561,6 +2631,11 @@ html[data-layout-quirks="c26"] .media-fallback {
     align-items: center;
     padding: 0 24px;
     margin-bottom: 10px;
+}
+
+[data-no-flex-gap] .custom-header-row > * + * {
+    -webkit-margin-start: 10px;
+    margin-inline-start: 10px;
 }
 
 .custom-header-row input,
@@ -2615,6 +2690,11 @@ html[data-layout-quirks="c26"] .media-fallback {
     cursor: pointer;
     box-shadow: none !important;
     transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+[data-no-flex-gap] .custom-header-toggle > * + * {
+    -webkit-margin-start: 6px;
+    margin-inline-start: 6px;
 }
 
 .custom-header-toggle .toggle-status-dot {

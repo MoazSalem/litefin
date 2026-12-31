@@ -183,7 +183,7 @@ export class ImageEditorModal {
                         </div>
 
                         <!-- Content Panels Area -->
-                        <div id="image-content-container" style="display: flex; flex-direction: column; gap: 20px;">
+                        <div id="image-content-container" class="image-content-container">
                             <div class="admin-modal-loading">
                                 <div class="loading-spinner-small"></div>
                                 <span>${i18n.t('LoadingImages') || 'Fetching images from providers...'}</span>

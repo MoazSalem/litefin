@@ -206,8 +206,11 @@
     align-items: center;
     margin-top: 0.3em;
     flex-wrap: wrap;
-    grid-gap: 0.6em; /* Legacy fallback */
     gap: 0.6em;
+}
+
+[data-no-flex-gap] .upnext-meta > * {
+    margin: 0.3em;
 }
 
 /* Episode title (primary — bold, white) */
@@ -232,12 +235,11 @@
     flex-wrap: wrap;
 }
 
-/* Fallback for 'gap: 0.6em' on older WebKit */
-.upnext-meta > *:not(:last-child) {
+html:not([data-no-flex-gap]) .upnext-meta > *:not(:last-child) {
     margin-right: 0.6em;
 }
 
-[dir="rtl"] .upnext-meta > *:not(:last-child) {
+html[dir="rtl"]:not([data-no-flex-gap]) .upnext-meta > *:not(:last-child) {
     margin-right: 0;
     margin-left: 0.6em;
 }

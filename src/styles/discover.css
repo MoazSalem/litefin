@@ -206,9 +206,18 @@ html[data-layout-media-rows="modern-posters"] .media-card.seerr-genre-card .card
     text-align: center;
 }
 
+[data-no-flex-gap] .discover-message > * + * {
+    margin-top: 16px;
+}
+
 .discover-message .discover-message-actions {
     display: flex;
     gap: 16px;
+}
+
+[data-no-flex-gap] .discover-message .discover-message-actions > * + * {
+    -webkit-margin-start: 16px;
+    margin-inline-start: 16px;
 }
 
 /* ========================================================================
@@ -265,6 +274,18 @@ html[data-layout-media-rows="modern-posters"] .media-card.seerr-genre-card .card
     margin-bottom: 20px;
 }
 
+.seerr-ratings-container {
+    display: inline-flex;
+    align-items: center;
+    -webkit-margin-start: 20px;
+    margin-inline-start: 20px;
+}
+
+.seerr-ratings-container > * + * {
+    -webkit-margin-start: 20px;
+    margin-inline-start: 20px;
+}
+
 .seerr-rating-item {
     display: inline-flex;
     align-items: center;
@@ -272,6 +293,11 @@ html[data-layout-media-rows="modern-posters"] .media-card.seerr-genre-card .card
     font-weight: 600;
     font-size: 1.3rem;
     color: var(--jf-text-primary, #ffffff);
+}
+
+[data-no-flex-gap] .seerr-rating-item > svg {
+    -webkit-margin-end: 6px;
+    margin-inline-end: 6px;
 }
 
 .seerr-rating-icon {
@@ -285,7 +311,6 @@ html[data-layout-media-rows="modern-posters"] .media-card.seerr-genre-card .card
 .seerr-meta-card {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
     background: rgba(255, 255, 255, 0.08);
     border: 1px solid rgba(255, 255, 255, 0.12);
     padding: 4px 10px;
@@ -322,7 +347,7 @@ html[data-layout-media-rows="modern-posters"] .media-card.seerr-genre-card .card
 
 .seerr-request-options {
     display: grid;
-    gap: 0.75rem;
+    grid-gap: 0.75rem;
     margin-top: 1rem;
 }
 
@@ -331,6 +356,10 @@ html[data-layout-media-rows="modern-posters"] .media-card.seerr-genre-card .card
     flex-direction: column;
     gap: 6px;
     margin-bottom: 4px;
+}
+
+[data-no-flex-gap] .seerr-request-as-group > * + * {
+    margin-top: 6px;
 }
 
 .seerr-option-label {
@@ -351,6 +380,11 @@ html[data-layout-media-rows="modern-posters"] .media-card.seerr-genre-card .card
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: var(--jf-border-radius, 8px);
     transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+[data-no-flex-gap] .seerr-user-select-btn > * + * {
+    -webkit-margin-start: 12px;
+    margin-inline-start: 12px;
 }
 
 /* Focused fill/border is already handled by the global adaptive .modal-option-btn:focus/.focused
@@ -383,6 +417,11 @@ html[data-layout-media-rows="modern-posters"] .media-card.seerr-genre-card .card
     gap: 12px;
     flex: 1;
     overflow: hidden;
+}
+
+[data-no-flex-gap] .seerr-user-preview > * + * {
+    -webkit-margin-start: 12px;
+    margin-inline-start: 12px;
 }
 
 .seerr-user-avatar-wrap {
@@ -440,6 +479,11 @@ html[data-layout-media-rows="modern-posters"] .media-card.seerr-genre-card .card
     border-radius: var(--jf-border-radius, 8px);
 }
 
+[data-no-flex-gap] .seerr-user-choice-btn > * + * {
+    -webkit-margin-start: 14px;
+    margin-inline-start: 14px;
+}
+
 .seerr-user-check {
     width: 20px;
     font-weight: 700;
@@ -455,6 +499,11 @@ html[data-layout-media-rows="modern-posters"] .media-card.seerr-genre-card .card
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+[data-no-flex-gap] .seerr-user-info > * + * {
+    -webkit-margin-start: 6px;
+    margin-inline-start: 6px;
 }
 
 .seerr-user-name {
@@ -473,6 +522,11 @@ html[data-layout-media-rows="modern-posters"] .media-card.seerr-genre-card .card
     justify-content: space-between;
     gap: 1rem;
     width: 100%;
+}
+
+[data-no-flex-gap] .seerr-option-select > * + * {
+    -webkit-margin-start: 1rem;
+    margin-inline-start: 1rem;
 }
 
 .seerr-option-value {
@@ -523,6 +577,11 @@ html[data-layout-media-rows="modern-posters"] .media-card.seerr-genre-card .card
     color: inherit;
     font-size: 0.95em;
     opacity: 0.95;
+}
+
+[data-no-flex-gap] .seerr-season-meta > * + * {
+    -webkit-margin-start: 12px;
+    margin-inline-start: 12px;
 }
 
 .seerr-season-badge {
@@ -581,7 +640,6 @@ html[data-layout-media-rows="modern-posters"] .media-card.seerr-genre-card .card
     border: 1px solid rgba(255, 82, 82, 0.35);
     display: flex;
     align-items: center;
-    gap: 8px;
 }
 
 /* ========================================================================

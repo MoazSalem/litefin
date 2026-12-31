@@ -350,6 +350,11 @@ body.app-splash-active .loading-section .loading-spinner {
     gap: 8px;
 }
 
+[data-no-flex-gap] .discovered-header-actions > * + * {
+    -webkit-margin-start: 8px;
+    margin-inline-start: 8px;
+}
+
 .discovered-servers h3 {
     color: #888;
     font-size: 0.8rem;

@@ -320,6 +320,11 @@ html[data-layout-tier="ultra-legacy"] .settings-menu-btn .menu-icon {
     gap: 16px;
 }
 
+[data-no-flex-gap] .audio-fallback-slot .setting-label > * + * {
+    -webkit-margin-start: 16px;
+    margin-inline-start: 16px;
+}
+
 /*
  * Fallback priority index badge (1, 2, 3...)
  * Uses the solid theme accent background paired with the dynamic contrast
@@ -718,8 +723,8 @@ html[data-layout-tier="ultra-legacy"] .settings-menu-btn .menu-icon {
 .identity-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    column-gap: 30px;
-    row-gap: 30px;
+    grid-column-gap: 30px;
+    grid-row-gap: 30px;
 }
 
 /*
@@ -782,7 +787,7 @@ html[data-layout-tier="ultra-legacy"] .identity-grid .identity-item:nth-child(ev
     /* Use minmax(0, 1fr) to prevent content blowout and ensure rigid two columns */
     grid-template-columns: repeat(2, minmax(0, 1fr));
     /* Uniform gutter between grid items */
-    gap: 18px;
+    grid-gap: 18px;
     margin-top: 16px;
     margin-bottom: 48px;
     width: 100%;
@@ -1044,6 +1049,11 @@ html[data-layout-tier="ultra-legacy"] .about-actions-grid .about-action-card:nth
     gap: 12px;
 }
 
+[data-no-flex-gap] .about-dialog-header h2 > svg {
+    -webkit-margin-end: 12px;
+    margin-inline-end: 12px;
+}
+
 .about-dialog-subtitle {
     font-size: 0.92rem;
     color: var(--jf-text-secondary, rgba(255, 255, 255, 0.65));
@@ -1065,6 +1075,11 @@ html[data-layout-tier="ultra-legacy"] .about-actions-grid .about-action-card:nth
     align-items: stretch;
     gap: 24px;
     width: 100%;
+}
+
+[data-no-flex-gap] .about-qr-grid > * + * {
+    -webkit-margin-start: 24px;
+    margin-inline-start: 24px;
 }
 
 /* Single QR card wrapper */
@@ -1175,7 +1190,7 @@ html[data-layout-tier="ultra-legacy"] .about-actions-grid .about-action-card:nth
 .about-device-specs-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: 16px;
+    grid-gap: 16px;
 }
 
 /* Legacy fallback for device specs grid */
@@ -1237,6 +1252,10 @@ html[data-layout-tier="ultra-legacy"] .about-device-specs-grid .about-device-til
     margin-top: 4px;
 }
 
+[data-no-flex-gap] .about-badge-cloud > * {
+    margin: 3px;
+}
+
 .about-codec-badge {
     display: inline-block;
     padding: 4px 9px;
@@ -1275,6 +1294,11 @@ html[data-layout-tier="ultra-legacy"] .about-device-specs-grid .about-device-til
     justify-content: flex-end;
     gap: 14px;
     background: rgba(255, 255, 255, 0.015);
+}
+
+[data-no-flex-gap] .about-dialog-actions > * + * {
+    -webkit-margin-start: 14px;
+    margin-inline-start: 14px;
 }
 
 /* Compact dismiss button positioned in dialog action bar */
@@ -1697,6 +1721,11 @@ html[data-layout-tier="ultra-legacy"] .toggle-switch.active::after {
     padding-right: 140px;
 }
 
+[data-no-flex-gap] .plugins-tab-header > * + * {
+    -webkit-margin-start: 24px;
+    margin-inline-start: 24px;
+}
+
 [dir="rtl"] .plugins-tab-header {
     padding-right: 0;
     padding-left: 140px;
@@ -1746,6 +1775,11 @@ html[data-layout-tier="ultra-legacy"] .toggle-switch.active::after {
                 border-color 0.2s ease !important;
 }
 
+[data-no-flex-gap] .btn-open-dashboard > * + * {
+    -webkit-margin-start: 10px;
+    margin-inline-start: 10px;
+}
+
 /* External link launcher icon inside button */
 .btn-open-dashboard .btn-icon-svg {
     width: 18px;
@@ -1791,6 +1825,12 @@ html[data-layout-tier="ultra-legacy"] .toggle-switch.active::after {
         gap: 16px;
         padding-right: 0 !important;
         padding-left: 0 !important;
+    }
+
+    [data-no-flex-gap] .plugins-tab-header > * + * {
+        -webkit-margin-start: 0;
+        margin-inline-start: 0;
+        margin-top: 16px;
     }
 
     .btn-open-dashboard {
@@ -1892,6 +1932,10 @@ html[data-litefin-portrait] .plugins-tab-header {
     border: 1px solid var(--jf-divider, rgba(255, 255, 255, 0.05));
 }
 
+[data-no-flex-gap] .home-layout-list > * + * {
+    margin-top: 8px;
+}
+
 .layout-row {
     display: flex;
     justify-content: space-between;
@@ -1938,6 +1982,11 @@ html[data-litefin-portrait] .plugins-tab-header {
 .layout-btns {
     display: flex;
     gap: 8px;
+}
+
+[data-no-flex-gap] .layout-btns > * + * {
+    -webkit-margin-start: 8px;
+    margin-inline-start: 8px;
 }
 
 .layout-row .btn-icon {
@@ -2071,7 +2120,7 @@ html[data-litefin-portrait] .plugins-tab-header {
 .theme-color-modal-grid {
     display: grid;
     grid-template-columns: repeat(10, 1fr);
-    gap: 16px;
+    grid-gap: 16px;
     justify-items: center;
     align-items: center;
     padding: 10px 0;
@@ -2350,6 +2399,11 @@ html[data-layout-quirks="c26"] .setting-control > * {
     overflow: hidden;
 }
 
+[data-no-flex-gap] .loader-style-modal-split > * + * {
+    -webkit-margin-start: 28px;
+    margin-inline-start: 28px;
+}
+
 /* Left Column: Interactive Option Buttons Scrollable List */
 .loader-style-options-column {
     flex: 1.15;
@@ -2362,6 +2416,10 @@ html[data-layout-quirks="c26"] .setting-control > * {
     padding: 12px 14px 16px 10px;
     scrollbar-width: thin;
     scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+[data-no-flex-gap] .loader-style-options-column > * + * {
+    margin-top: 16px;
 }
 
 .loader-style-options-column::-webkit-scrollbar {
@@ -2399,6 +2457,11 @@ html[data-layout-quirks="c26"] .setting-control > * {
                         border-color 0.2s ease;
 }
 
+[data-no-flex-gap] .loader-style-option-btn > * + * {
+    -webkit-margin-start: 18px;
+    margin-inline-start: 18px;
+}
+
 /* Mouse Hover State */
 .loader-style-option-btn:hover,
 .loader-style-option-btn.hovered {
@@ -2433,6 +2496,10 @@ html[data-layout-quirks="c26"] .setting-control > * {
     flex-direction: column;
     gap: 4px;
     flex: 1;
+}
+
+[data-no-flex-gap] .loader-style-option-info > * + * {
+    margin-top: 4px;
 }
 
 .loader-style-option-title {
@@ -2986,6 +3053,10 @@ html[data-layout-quirks="c26"] .loader-style-modal-split {
     width: 100%;
 }
 
+[data-no-flex-gap] .libraries-tab-container > * + * {
+    margin-top: 16px;
+}
+
 /* Button styling for admin libraries tab matching settings controls */
 .btn-scan-all-libraries,
 .btn-library-refresh-options {
@@ -3014,6 +3085,12 @@ html[data-layout-quirks="c26"] .loader-style-modal-split {
     backdrop-filter: none !important;
     -webkit-transition: -webkit-transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
     transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+
+[data-no-flex-gap] .btn-scan-all-libraries > * + *,
+[data-no-flex-gap] .btn-library-refresh-options > * + * {
+    -webkit-margin-start: 8px;
+    margin-inline-start: 8px;
 }
 
 .btn-scan-all-libraries .btn-icon-svg,

@@ -4,8 +4,12 @@
     padding-bottom: 30px;
     display: flex;
     flex-direction: column;
-    grid-gap: 28px; /* Balanced row gap for smooth TV scrolling */
-    gap: 28px;
+}
+
+/* Pre-Grid engines stack these rows as blocks with their own outer margins. */
+
+html[data-layout-tier="modern"] .library-rows-container > * + * {
+    margin-top: 28px;
 }
 
 .library-row {
@@ -91,7 +95,11 @@
     padding: 6px 16px;
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+}
+
+.header-static > * + * {
+    -webkit-margin-start: 8px;
+    margin-inline-start: 8px;
 }
 
 .header-focusable:focus,
@@ -243,7 +251,6 @@ html[data-layout-media-rows="modern-posters"] .genre-grid-items .media-card.focu
     grid-template-columns: repeat(auto-fill, 240px);
     grid-gap: 32px;
     justify-content: flex-start;
-    gap: 32px;
     padding: 24px 0px 0px 0px;
     width: 100%;
 }

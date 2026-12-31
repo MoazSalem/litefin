@@ -2063,9 +2063,7 @@ html[data-layout-tier="ultra-legacy"] .library-row {
 .view-mode-options {
     display: flex;
     flex-direction: row;
-    /* Intentionally no gap; border separators on buttons handle visual spacing */
     padding: 30px 30px 10px 30px;
-    /* gap: 16px not supported on Tizen 4 Chrome 56, use margin on children */
 }
 
 /*
@@ -2093,6 +2091,24 @@ html[data-layout-tier="ultra-legacy"] .library-row {
 }
 
 /* Active / selected mode gets an accent ring */
+/* Retain the base button margins, plus the extra spacing between choices. */
+
+#view-mode-options > * + * {
+    -webkit-margin-start: 18px;
+    margin-inline-start: 18px;
+}
+
+#grid-mode-options > * + *,
+#columns-options > * + * {
+    -webkit-margin-start: 20px;
+    margin-inline-start: 20px;
+}
+
+#vm-actions > * + * {
+    -webkit-margin-start: 35px;
+    margin-inline-start: 35px;
+}
+
 .view-mode-option-btn.selected {
     border-color: var(--jf-accent);
     background: rgba(255, 255, 255, 0.08);
@@ -2161,11 +2177,15 @@ html[data-layout-tier="ultra-legacy"] .library-row {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 14px;
     padding: 30px 20px 50px 20px;
     width: 100%;
     box-sizing: border-box;
     transition: opacity 0.25s ease;
+}
+
+.infinite-scroll-loader > * + * {
+    -webkit-margin-start: 14px;
+    margin-inline-start: 14px;
 }
 
 .infinite-scroll-loader.hidden {

@@ -148,6 +148,7 @@
 }
 
 /* Spacing fallback for flex header */
+
 .chapters-modal__header > * + *,
 .queue-modal__header > * + * {
     margin-left: 2em;
@@ -235,6 +236,7 @@
 }
 
 /* Spacing fallbacks instead of gap */
+
 .chapter-row > * + * {
     margin-left: 1.25em;
 }
@@ -357,6 +359,7 @@
 }
 
 /* Spacing fallbacks instead of gap */
+
 .chapter-row__info > * + * {
     margin-top: 0.3em;
 }
@@ -402,6 +405,7 @@
 }
 
 /* Spacing fallbacks instead of gap */
+
 .queue-row > * + * {
     margin-left: 1.1em;
 }
@@ -485,6 +489,7 @@
 }
 
 /* Spacing fallback for indicator */
+
 .queue-row__playing-indicator > * + * {
     margin-left: 2px;
 }
@@ -519,6 +524,7 @@
 }
 
 /* Spacing fallbacks instead of gap */
+
 .queue-row__info > * + * {
     margin-top: 0.3em;
 }
@@ -618,6 +624,11 @@
     gap: 16px;
     background: transparent;
     border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+[data-no-flex-gap] .confirm-exit-actions > * + * {
+    -webkit-margin-start: 16px;
+    margin-inline-start: 16px;
 }
 
 .confirm-exit-actions .modal-action-btn {

@@ -1601,7 +1601,6 @@ html[data-layout-media-rows="expanding"] .media-card.square.has-progress .card-a
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
     background: rgba(0, 164, 220, 0.22);
     color: #4dc2f8;
     border: 1px solid rgba(77, 194, 248, 0.5);
@@ -1654,6 +1653,10 @@ html[data-layout-media-rows="expanding"] .media-card.square.has-progress .card-a
     pointer-events: none;
 }
 
+[data-no-flex-gap] .anime-pills-row > * {
+    margin: 3px;
+}
+
 /* Card thumbnail overlay positioning */
 .anime-pills-row.card-anime-pills {
     position: absolute;
@@ -1675,7 +1678,6 @@ html[data-layout-media-rows="expanding"] .media-card.square.has-progress .card-a
 
 .details-hero-anime-pills {
     margin-right: 20px;
-    gap: 6px;
 }
 
 /* Base capsule pill typography, borders, and geometry */
@@ -2953,18 +2955,20 @@ html[data-card-label-style="hidden"] .person-grid .media-card {
     margin-bottom: 8px !important;
 }
 
-/* Grids: Library rows container gap */
-html[data-card-label-style="titleOnly"] .library-rows-container {
-    gap: 30px !important;
+/* Grids: Library row spacing */
+
+html[data-layout-tier="modern"][data-card-label-style="titleOnly"] .library-rows-container > * + * {
+    margin-top: 30px;
 }
-html[data-card-label-style="hidden"] .library-rows-container {
-    gap: 20px !important;
+
+html[data-layout-tier="modern"][data-card-label-style="hidden"] .library-rows-container > * + * {
+    margin-top: 20px;
 }
 
 /* Grids: Genre grids */
 html[data-card-label-style="hidden"] .genre-grid-items {
     padding-top: 12px !important;
-    gap: 20px !important;
+    grid-gap: 20px !important;
 }
 
 /* ============================================================================

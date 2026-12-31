@@ -416,7 +416,7 @@ html[data-light-music-player="true"] .audio-subtitle {
 .error-actions {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: 16px;
+    grid-gap: 16px;
     width: 100%;
     max-width: 720px;
     justify-content: center;
@@ -1042,6 +1042,11 @@ html[data-layout-tier="ultra-legacy"] .subtitle-line {
     max-width: 90vw;
 }
 
+[data-no-flex-gap] .reconnect-card > * + * {
+    -webkit-margin-start: 18px;
+    margin-inline-start: 18px;
+}
+
 .reconnect-spinner-wrap {
     position: relative;
     width: 32px;
@@ -1084,6 +1089,10 @@ html[data-layout-tier="ultra-legacy"] .subtitle-line {
     flex-direction: column;
     gap: 2px;
     text-align: left;
+}
+
+[data-no-flex-gap] .reconnect-details > * + * {
+    margin-top: 2px;
 }
 
 .reconnect-title {

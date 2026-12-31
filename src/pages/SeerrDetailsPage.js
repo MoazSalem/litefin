@@ -1651,10 +1651,6 @@ class SeerrDetailsPage extends Page {
         if (ratingItems.length > 0) {
             const container = document.createElement('div');
             container.className = 'seerr-ratings-container';
-            container.style.display = 'inline-flex';
-            container.style.gap = '20px';
-            container.style.alignItems = 'center';
-            container.style.marginLeft = '20px';
             container.innerHTML = ratingItems.join('');
 
             const tmdbItem = row.querySelector('.seerr-tmdb-rating');

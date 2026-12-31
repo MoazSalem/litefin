@@ -48,7 +48,7 @@ export class BackupModals {
                 <div class="modal-content" style="padding: 0 24px 24px; color: var(--text-color); font-size: 1.1rem; text-align: center;">
                     Are you sure you want to overwrite this backup snapshot? This will replace the stored settings with your current preferences.
                 </div>
-                <div class="modal-actions" id="overwrite-dialog-actions" style="margin-top: 0; justify-content: center; gap: 16px;">
+                <div class="modal-actions modal-actions-centered" id="overwrite-dialog-actions">
                     <button class="modal-action-btn" id="overwrite-dialog-no" tabindex="0">
                         ${i18n.t('ButtonCancel') || 'Cancel'}
                     </button>
@@ -122,7 +122,7 @@ export class BackupModals {
                 <div class="modal-content" style="padding: 0 24px 24px; color: var(--text-color); font-size: 1.1rem; text-align: center;">
                     ${i18n.t('RestoreSettingsWarning') || 'Restoring settings will overwrite all your current preferences. The app will reload to apply the changes. Do you want to continue?'}
                 </div>
-                <div class="modal-actions" id="restore-dialog-actions" style="margin-top: 0; justify-content: center; gap: 16px;">
+                <div class="modal-actions modal-actions-centered" id="restore-dialog-actions">
                     <button class="modal-action-btn" id="restore-dialog-no" tabindex="0">
                         ${i18n.t('ButtonCancel') || 'Cancel'}
                     </button>
@@ -192,7 +192,7 @@ export class BackupModals {
                 <div class="modal-content" style="padding: 0 24px 24px; color: var(--text-color); font-size: 1.1rem; text-align: center;">
                     ${i18n.t('DeleteBackupWarning') || 'Are you sure you want to permanently delete your settings backup from the server?'}
                 </div>
-                <div class="modal-actions" id="delete-backup-actions" style="margin-top: 0; justify-content: center; gap: 16px;">
+                <div class="modal-actions modal-actions-centered" id="delete-backup-actions">
                     <button class="modal-action-btn" id="delete-backup-no" tabindex="0">
                         ${i18n.t('ButtonCancel') || 'Cancel'}
                     </button>
@@ -259,7 +259,7 @@ export class BackupModals {
                 <div class="modal-content" style="padding: 0 24px 24px; color: var(--text-color); font-size: 1.1rem; text-align: center;">
                     ${i18n.t('ResetSettingsWarning')}
                 </div>
-                <div class="modal-actions" id="reset-dialog-actions" style="margin-top: 0; justify-content: center; gap: 16px;">
+                <div class="modal-actions modal-actions-centered" id="reset-dialog-actions">
                     <button class="modal-action-btn" id="reset-dialog-no" tabindex="0">
                         ${i18n.t('ButtonCancel') || 'Cancel'}
                     </button>
@@ -326,7 +326,7 @@ export class BackupModals {
                 <div class="modal-content" style="padding: 0 24px 24px; color: var(--text-color); font-size: 1.1rem; text-align: center;">
                     ${i18n.t('ResetUserToGlobalWarning')}
                 </div>
-                <div class="modal-actions" id="reset-user-dialog-actions" style="margin-top: 0; justify-content: center; gap: 16px;">
+                <div class="modal-actions modal-actions-centered" id="reset-user-dialog-actions">
                     <button class="modal-action-btn" id="reset-user-dialog-no" tabindex="0">
                         ${i18n.t('ButtonCancel') || 'Cancel'}
                     </button>

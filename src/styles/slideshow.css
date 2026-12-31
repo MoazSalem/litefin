@@ -219,7 +219,7 @@
 .exif-grid {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-    gap: 12px 32px;
+    grid-gap: 12px 32px;
 }
 
 .exif-row {

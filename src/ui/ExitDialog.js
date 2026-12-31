@@ -32,7 +32,7 @@ class ExitDialog {
                 <div class="modal-content" style="padding: 24px 24px; color: var(--text-color); font-size: 1.1rem; text-align: center;">
                     ${i18n.t('ConfirmAppExitMessage') || 'Are you sure you want to exit Litefin?'}
                 </div>
-                <div class="modal-actions" id="exit-dialog-actions" style="margin-top: 0; justify-content: center; gap: 16px;">
+                <div class="modal-actions modal-actions-centered" id="exit-dialog-actions">
                     <button class="modal-action-btn" id="exit-dialog-no" tabindex="0">
                         ${i18n.t('ButtonCancel') || 'Cancel'}
                     </button>

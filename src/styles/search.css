@@ -31,6 +31,11 @@
     box-sizing: border-box;
 }
 
+[data-no-flex-gap] .search-provider-toggle > * + * {
+    -webkit-margin-start: 6px;
+    margin-inline-start: 6px;
+}
+
 [dir="rtl"] .search-provider-toggle {
     margin-left: 0;
     margin-right: 20px;

@@ -122,6 +122,11 @@
     gap: 8px;
 }
 
+[data-no-flex-gap] .perf-hud-title-group > * + * {
+    -webkit-margin-start: 8px;
+    margin-inline-start: 8px;
+}
+
 /* Static flat status indicator dot (zero @keyframes animation loops) */
 .perf-status-dot {
     width: 8px;
@@ -153,6 +158,11 @@
     display: flex;
     align-items: center;
     gap: 5px;
+}
+
+[data-no-flex-gap] .perf-hud-controls > * + * {
+    -webkit-margin-start: 5px;
+    margin-inline-start: 5px;
 }
 
 .perf-btn-icon {
@@ -201,6 +211,11 @@
     background: #111116;
 }
 
+[data-no-flex-gap] .perf-hud-nav > * + * {
+    -webkit-margin-start: 6px;
+    margin-inline-start: 6px;
+}
+
 .perf-tab-btn {
     flex: 1;
     background: #181820;
@@ -237,6 +252,10 @@
     overflow-y: auto;
 }
 
+[data-no-flex-gap] .perf-hud-body > * + * {
+    margin-top: 10px;
+}
+
 /* Discreet scrollbar */
 .perf-hud-body::-webkit-scrollbar {
     width: 4px;
@@ -266,6 +285,11 @@
     display: flex;
     align-items: baseline;
     gap: 6px;
+}
+
+[data-no-flex-gap] .perf-hero-fps-box > * + * {
+    -webkit-margin-start: 6px;
+    margin-inline-start: 6px;
 }
 
 .perf-hero-fps-val {
@@ -307,7 +331,7 @@
 .perf-stats-grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 6px;
+    grid-gap: 6px;
 }
 
 .perf-stat-card {
@@ -319,6 +343,10 @@
     display: flex;
     flex-direction: column;
     gap: 3px;
+}
+
+[data-no-flex-gap] .perf-stat-card > * + * {
+    margin-top: 3px;
 }
 
 .perf-stat-label {
@@ -364,6 +392,10 @@
     gap: 4px;
 }
 
+[data-no-flex-gap] .perf-graph-container > * + * {
+    margin-top: 4px;
+}
+
 .perf-graph-header {
     display: flex;
     justify-content: space-between;
@@ -385,6 +417,10 @@
     gap: 8px;
 }
 
+[data-no-flex-gap] .perf-vitals-list > * + * {
+    margin-top: 8px;
+}
+
 .perf-vital-card {
     background: #16161e;
     border: 1px solid #262632;
@@ -393,6 +429,10 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
+}
+
+[data-no-flex-gap] .perf-vital-card > * + * {
+    margin-top: 6px;
 }
 
 .perf-vital-header {
@@ -405,6 +445,11 @@
     display: flex;
     align-items: baseline;
     gap: 6px;
+}
+
+[data-no-flex-gap] .perf-vital-name-group > * + * {
+    -webkit-margin-start: 6px;
+    margin-inline-start: 6px;
 }
 
 .perf-vital-acronym {
@@ -491,6 +536,10 @@
     gap: 8px;
 }
 
+[data-no-flex-gap] .perf-system-list > * + * {
+    margin-top: 8px;
+}
+
 .perf-system-row {
     display: flex;
     justify-content: space-between;
@@ -499,6 +548,15 @@
     background: #16161e;
     border: 1px solid #262632;
     border-radius: 8px;
+}
+
+.perf-system-row-stacked {
+    flex-direction: column;
+    align-items: stretch;
+}
+
+.perf-system-row-stacked > * + * {
+    margin-top: 4px;
 }
 
 .perf-system-label {
@@ -551,6 +609,11 @@
     pointer-events: auto;
 }
 
+[data-no-flex-gap] .perf-pill > * + * {
+    -webkit-margin-start: 10px;
+    margin-inline-start: 10px;
+}
+
 .perf-pill:hover {
     background: #1c1c24;
 }
@@ -564,6 +627,11 @@
     align-items: baseline;
     gap: 4px;
     font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+
+[data-no-flex-gap] .perf-pill-item > * + * {
+    -webkit-margin-start: 4px;
+    margin-inline-start: 4px;
 }
 
 .perf-pill-val {

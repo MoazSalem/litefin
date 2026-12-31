@@ -708,7 +708,11 @@ html[data-layout-media-rows="modern-posters"] .hero-poster .media-fallback {
     font-weight: 600;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+}
+
+.meta-tomato > svg {
+    -webkit-margin-end: 4px;
+    margin-inline-end: 4px;
 }
 
 .meta-tomato svg,
@@ -1666,7 +1670,11 @@ html[data-layout-tier="ultra-legacy"] .details-actions .btn-icon svg {
     margin-bottom: 44px;
     display: flex;
     align-items: center;
-    gap: 16px;
+}
+
+.person-actions-row > * + * {
+    -webkit-margin-start: 16px;
+    margin-inline-start: 16px;
 }
 
 .person-page.tooltips-disabled .person-actions-row {
@@ -1778,9 +1786,13 @@ html[data-layout-tier="ultra-legacy"] .details-actions .btn-icon svg {
     border: 2px solid var(--jf-action-btn-border, rgba(255, 255, 255, 0.2));
     border-radius: var(--jf-border-radius-lg, 16px);
     padding: 4px;
-    gap: 6px;
     height: 60px;
     box-sizing: border-box;
+}
+
+.person-tab-switcher > * + * {
+    -webkit-margin-start: 6px;
+    margin-inline-start: 6px;
 }
 
 [dir="rtl"] .person-tab-switcher {
@@ -2380,7 +2392,6 @@ html[dir="rtl"][data-layout-quirks="c26"] .episode-row-rating svg {
 .emulator-pause-badge {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
     padding: 6px 16px;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.1);
@@ -2390,6 +2401,11 @@ html[dir="rtl"][data-layout-quirks="c26"] .episode-row-rating svg {
     text-transform: uppercase;
     letter-spacing: 0.8px;
     margin-bottom: 20px;
+}
+
+.emulator-pause-badge > * + * {
+    -webkit-margin-start: 8px;
+    margin-inline-start: 8px;
 }
 
 .emulator-pause-title {
@@ -2411,8 +2427,11 @@ html[dir="rtl"][data-layout-quirks="c26"] .episode-row-rating svg {
 .emulator-pause-actions {
     display: flex;
     flex-direction: column;
-    gap: 14px;
     width: 100%;
+}
+
+.emulator-pause-actions > * + * {
+    margin-top: 14px;
 }
 
 .emulator-hud-btn {

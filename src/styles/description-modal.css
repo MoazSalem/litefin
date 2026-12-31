@@ -201,7 +201,11 @@
     font-weight: 700;
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+}
+
+.description-modal__meta-tomato > svg {
+    -webkit-margin-end: 4px;
+    margin-inline-end: 4px;
 }
 
 .description-modal__meta-tomato svg,

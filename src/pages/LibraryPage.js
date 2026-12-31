@@ -7167,7 +7167,7 @@ class LibraryPage extends Page {
                 <!-- Layout Style Category Section -->
                 <div class="view-mode-section" style="margin-bottom: 25px;">
                     <h3 class="section-subtitle" style="font-size: 1.2rem; opacity: 0.7; margin-bottom: 12px;">Layout Style</h3>
-                    <div class="view-mode-options" id="view-mode-options" style="display: flex; gap: 10px; margin-bottom: 10px;">
+                    <div class="view-mode-options" id="view-mode-options" style="display: flex; margin-bottom: 10px;">
                         ${modes
                             .map(
                                 (m) => `
@@ -7186,7 +7186,7 @@ class LibraryPage extends Page {
                 <!-- Grid Mode Toggle (Static vs Dynamic) -->
                 <div class="view-mode-section" id="section-grid-mode" style="margin-bottom: 25px; display: ${tempMode !== 'list' ? 'block' : 'none'};">
                     <h3 class="section-subtitle" style="font-size: 1.2rem; opacity: 0.7; margin-bottom: 12px;">Sizing Mode</h3>
-                    <div class="grid-mode-options" id="grid-mode-options" style="display: flex; gap: 10px; margin-bottom: 10px;">
+                    <div class="grid-mode-options" id="grid-mode-options" style="display: flex; margin-bottom: 10px;">
                         <button class="tab-btn grid-mode-btn ${tempGridMode === 'static' ? 'active' : ''}" data-gmode="static" tabindex="0">Static Columns</button>
                         <button class="tab-btn grid-mode-btn ${tempGridMode === 'dynamic' ? 'active' : ''}" data-gmode="dynamic" tabindex="0">Dynamic Columns</button>
                     </div>
@@ -7195,12 +7195,12 @@ class LibraryPage extends Page {
                 <!-- Dynamic Columns Options Selector -->
                 <div class="view-mode-section" id="section-columns" style="margin-bottom: 25px; display: ${tempMode !== 'list' && tempGridMode === 'dynamic' ? 'block' : 'none'};">
                     <h3 class="section-subtitle" style="font-size: 1.2rem; opacity: 0.7; margin-bottom: 12px;">Items Per Row</h3>
-                    <div class="columns-options" id="columns-options" style="display: flex; gap: 10px; margin-bottom: 10px;">
+                    <div class="columns-options" id="columns-options" style="display: flex; margin-bottom: 10px;">
                         <!-- Generated Dynamically -->
                     </div>
                 </div>
 
-                <div class="modal-actions-library" id="vm-actions" style="margin-top: 30px; display: flex; justify-content: flex-end; gap: 15px;">
+                <div class="modal-actions-library" id="vm-actions" style="margin-top: 30px;">
                     <button class="modal-action-btn close" id="btn-vm-close">${i18n.t('ButtonClose')}</button>
                     <button class="modal-action-btn apply" id="btn-vm-apply" !important;">${i18n.t('ButtonApply') || 'Apply'}</button>
                 </div>

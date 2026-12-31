@@ -53,7 +53,6 @@ class Toast {
             z-index: 2147483647 !important;
             display: flex !important;
             flex-direction: column !important;
-            gap: 12px;
             pointer-events: none !important;
             visibility: visible !important;
             opacity: 1 !important;
@@ -94,10 +93,13 @@ class Toast {
                 display: flex !important;
                 -webkit-flex-direction: column !important;
                 flex-direction: column !important;
-                gap: 12px;
                 pointer-events: none !important;
                 visibility: visible !important;
                 opacity: 1 !important;
+            }
+
+            .toast-container > .toast + .toast {
+                margin-top: 12px;
             }
 
             /* ============================================================ */
@@ -218,7 +220,8 @@ class Toast {
                 flex-shrink: 0;
                 width: 24px;
                 height: 24px;
-                margin-right: 16px;
+                -webkit-margin-end: 16px;
+                margin-inline-end: 16px;
                 fill: currentColor;
                 opacity: 0.8;
             }
@@ -356,7 +359,6 @@ class Toast {
         toastEl.style.cssText = `
             display: flex !important;
             align-items: center !important;
-            gap: 16px !important;
             padding: 16px 24px !important;
             background: var(--jf-overlay-bg, rgba(20, 20, 20, 0.8)) !important;
             backdrop-filter: blur(20px) !important;

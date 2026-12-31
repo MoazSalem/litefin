@@ -35,6 +35,11 @@
     transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+[data-no-flex-gap] .card-rating-badge > * + * {
+    -webkit-margin-start: 6px;
+    margin-inline-start: 6px;
+}
+
 .card-rating-badge svg {
     width: 18px;
     height: 18px;
@@ -57,6 +62,11 @@
     align-items: center;
     gap: 8px;
     pointer-events: none;
+}
+
+[data-no-flex-gap] .card-top-left-badges > * + * {
+    -webkit-margin-start: 8px;
+    margin-inline-start: 8px;
 }
 
 .card-top-left-badges > * {
@@ -86,6 +96,11 @@ html[data-media-rows-family="modern"] .card-top-left-badges {
     align-items: center;
     gap: 8px;
     pointer-events: none;
+}
+
+[data-no-flex-gap] .card-top-right-badges > * + * {
+    -webkit-margin-end: 8px;
+    margin-inline-end: 8px;
 }
 
 .card-top-right-badges > * {

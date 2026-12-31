@@ -41,6 +41,11 @@
     gap: 16px;
 }
 
+[data-no-flex-gap] .lock-container > * + * {
+    -webkit-margin-start: 16px;
+    margin-inline-start: 16px;
+}
+
 /* Compact circular progress indicator wrapping the lock icon */
 .lock-progress-wrapper {
     position: relative;
@@ -96,6 +101,10 @@
     align-items: flex-start;
     justify-content: center;
     gap: 2px;
+}
+
+[data-no-flex-gap] .lock-text-container > * + * {
+    margin-top: 2px;
 }
 
 .lock-message {

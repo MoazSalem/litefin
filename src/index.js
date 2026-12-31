@@ -37,6 +37,23 @@ if (typeof window !== 'undefined') {
 async function bootstrap() {
     log.info('Starting Bootstrap...');
 
+    // Grid can recognize gap even when Flexbox ignores it. Measure one flex layout
+    // before rendering any application views.
+    const flex = document.createElement('div');
+    flex.style.cssText =
+        'position:absolute;visibility:hidden;display:flex;flex-direction:column;gap:1px;padding:0;border:0';
+    for (let i = 0; i < 2; i++) {
+        const child = document.createElement('div');
+        child.style.cssText = 'flex:none;height:1px;margin:0;padding:0;border:0';
+        flex.appendChild(child);
+    }
+    document.body.appendChild(flex);
+    const hasFlexGap = flex.offsetHeight === 3;
+    document.body.removeChild(flex);
+    if (!hasFlexGap) {
+        document.documentElement.setAttribute('data-no-flex-gap', '');
+    }
+
     // Initialize the app
     // app.init() now owns the hardware, debug, layout, and auth sequence
     await app.init({

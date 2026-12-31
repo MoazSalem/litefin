@@ -790,7 +790,7 @@ export class PerformanceDiagnosticOverlay {
                     <div id="perf-tab-content-system" style="${this._activeTab === 'system' ? '' : 'display: none;'}">
                         <div class="perf-system-list">
                             <!-- Memory Heap Usage -->
-                            <div class="perf-system-row" style="flex-direction: column; align-items: stretch; gap: 4px;">
+                            <div class="perf-system-row perf-system-row-stacked">
                                 <div style="display: flex; justify-content: space-between;">
                                     <span class="perf-system-label">JS Heap Allocated</span>
                                     <span class="perf-system-val" id="perf-val-memory">Checking...</span>

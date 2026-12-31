@@ -249,6 +249,11 @@ html[data-osd-progress-color="theme-inverted"] {
     gap: 0.6rem;
 }
 
+[data-no-flex-gap] .osd-title-wrap > * + * {
+    -webkit-margin-start: 0.6rem;
+    margin-inline-start: 0.6rem;
+}
+
 .osd-title-main {
     display: flex;
     align-items: center;
@@ -950,6 +955,10 @@ body.webos-cursor-active .osd-btn.focused .osd-icon {
     gap: 8px;
 }
 
+[data-no-flex-gap] .osd-seek-tooltip > * + * {
+    margin-top: 8px;
+}
+
 .osd-seek-tooltip.visible {
     opacity: 1;
     visibility: visible;
@@ -1517,6 +1526,11 @@ body.webos-cursor-active .osd-btn.focused .osd-icon {
     flex-shrink: 0;
     gap: 10px;
     margin-left: auto !important; /* Forces badges to the far right on Tizen 4.0 */
+}
+
+[data-no-flex-gap] .track-option .track-badges > * + * {
+    -webkit-margin-start: 10px;
+    margin-inline-start: 10px;
 }
 
 .track-option-content {
@@ -2122,6 +2136,11 @@ html[data-light-music-player="true"] .lyric-line.current {
     
     /* Animation origin */
     transform-origin: center;
+}
+
+[data-no-flex-gap] .osd-syncplay-notification-glass > * + * {
+    -webkit-margin-start: 16px;
+    margin-inline-start: 16px;
 }
 
 .osd-syncplay-notification-icon {
@@ -2757,6 +2776,11 @@ body.resume-profile-selection-active .jellyfin-video-player {
     box-sizing: border-box;
 }
 
+[data-no-flex-gap] .osd-stealth-hud-pill > * + * {
+    -webkit-margin-start: 14px;
+    margin-inline-start: 14px;
+}
+
 .osd-stealth-icon-wrap {
     display: flex;
     align-items: center;
@@ -2807,6 +2831,11 @@ body.resume-profile-selection-active .jellyfin-video-player {
     filter: none !important;
     opacity: 1;
     transition: opacity 0.22s ease-out, transform 0.28s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+[data-no-flex-gap] .osd-hold-indicator > * + * {
+    -webkit-margin-start: 14px;
+    margin-inline-start: 14px;
 }
 
 .osd-hold-indicator.hidden {
@@ -2863,6 +2892,11 @@ body.resume-profile-selection-active .jellyfin-video-player {
         gap: 10px;
     }
 
+    [data-no-flex-gap] .osd-stealth-hud-pill > * + * {
+        -webkit-margin-start: 10px;
+        margin-inline-start: 10px;
+    }
+
     .osd-stealth-icon-wrap svg {
         width: 36px;
         height: 36px;
@@ -2876,6 +2910,11 @@ body.resume-profile-selection-active .jellyfin-video-player {
         bottom: 36px;
         padding: 10px 18px;
         gap: 10px;
+    }
+
+    [data-no-flex-gap] .osd-hold-indicator > * + * {
+        -webkit-margin-start: 10px;
+        margin-inline-start: 10px;
     }
 
     .osd-hold-label {
@@ -2933,6 +2972,7 @@ html[data-litefin-touch] .track-menu-title {
 }
 
 /* Compact spacing between options */
+
 html[data-litefin-scaled] .track-menu-options > * + *,
 html[data-litefin-touch] .track-menu-options > * + * {
     margin-top: 5px !important;
