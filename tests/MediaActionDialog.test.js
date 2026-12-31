@@ -145,3 +145,37 @@ test('late metadata cannot reopen a dismissed menu or grant missing delete permi
     await request;
     assert.equal(pending._loaded, false);
 });
+
+test('Seerr cards expose local actions only after matching both media type and provider ID', async () => {
+    const { dialog, ids, api, calls } = setup({ Id: 'tmdb-tv-42', Type: 'Series', _mediaType: 'tv', _tmdbId: 42 });
+    assert.deepEqual(ids(), ['seerr-details']);
+    dialog._watchlisted = false;
+    const candidates = [
+        { Id: 'unrelated', Type: 'Series', ProviderIds: { Tmdb: '99' } },
+        { Id: 'wrong-type', Type: 'Movie', ProviderIds: { Tmdb: '42' } }
+    ];
+    api.getItems = async () => ({ Items: candidates });
+    api.getItem = async (id) => {
+        calls.push(id);
+        return { Id: id, Type: 'Series' };
+    };
+    dialog._list();
+    await dialog._load();
+    assert.deepEqual(calls, []);
+    assert.deepEqual(ids(), ['seerr-details', 'watchlist']);
+    candidates.push({ Id: 'local', Type: 'Series', ProviderIds: { Tmdb: '42' } });
+    await dialog._load();
+    assert.deepEqual(calls, ['local']);
+    assert.ok(ids().includes('play') && ids().includes('watchlist'));
+    await dialog._choose('watched');
+    assert.deepEqual(calls[1], ['watched', 'local']);
+});
+
+test('search hints wait for user data before offering toggles', async () => {
+    const { dialog, ids, api } = setup({ UserData: undefined });
+    assert.ok(!ids().includes('favorite') && !ids().includes('watched'));
+    api.getItem = async () => ({ Id: 'movie', UserData: { Played: true, IsFavorite: true } });
+    await dialog._load();
+    assert.equal(dialog._visible.find((action) => action.id === 'watched').label, 'MarkUnwatched');
+    assert.equal(dialog._visible.find((action) => action.id === 'favorite').label, 'RemoveFromFavorites');
+});

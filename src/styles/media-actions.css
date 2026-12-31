@@ -1,5 +1,10 @@
 .media-actions .settings-modal {
     width: 680px;
+    max-height: 86vh;
+}
+
+.media-actions .settings-modal .modal-options {
+    max-height: none;
 }
 
 .media-actions .modal-header h2 {
@@ -40,9 +45,4 @@
     min-height: 64px;
     margin-bottom: 6px;
     padding: 12px 20px;
-}
-
-.media-actions [data-id="details"],
-.media-actions [data-id="delete"] {
-    margin-top: 12px;
 }

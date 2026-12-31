@@ -15,6 +15,8 @@ import '../styles/discover.css';
 import '../styles/details.css';
 
 import Page from './Page.js';
+import { findCatalogMatch } from '../core/MediaActions.js';
+import { bindMediaActions } from '../ui/MediaCardActions.js';
 import DescriptionModal from '../components/DescriptionModal.js';
 import SeerrRequestModal from '../components/SeerrRequestModal.js';
 import { RichMetadataTable } from '../components/RichMetadataTable.js';
@@ -189,6 +191,11 @@ class SeerrDetailsPage extends Page {
     }
 
     async onInit() {
+        bindMediaActions(this, {
+            groups: () => Object.values(this._virtualRows || {}).map(row => row.items),
+            remember: (card, sectionId) => state.set(`seerr:lastFocusedItem:${this._item._tmdbId}`, { itemId: card.dataset.itemId, sectionId })
+        });
+
         const mediaType = this.params.mediaType === 'tv' || this.params.mediaType === 'series' ? 'tv' : 'movie';
         this._mediaType = mediaType;
         const tmdbId = parseInt(this.params.tmdbId, 10);
@@ -543,24 +550,8 @@ class SeerrDetailsPage extends Page {
 
         if (!jfId) {
             try {
-                const jfRes = await api.getItems({
-                    Recursive: true,
-                    IncludeItemTypes: mediaType === 'tv' ? 'Series' : 'Movie',
-                    AnyProviderIdEquals: `tmdb.${tmdbId}`,
-                    Fields: 'ProviderIds,ProductionYear'
-                });
-                // api.getItems() resolves to {Items, TotalRecordCount}, not an array.
-                const jfItems = jfRes?.Items || (Array.isArray(jfRes) ? jfRes : []);
-                if (jfItems.length > 0) {
-                    // Never take "the first result": this query is not a strict
-                    // filter on every server version. Only an exact TMDB match
-                    // may be used, otherwise we would start a different movie.
-                    const exact = jfItems.find((item) => {
-                        const tmdbVal = item.ProviderIds?.Tmdb || item.ProviderIds?.tmdb;
-                        return tmdbVal && String(tmdbVal) === String(tmdbId);
-                    });
-                    jfId = exact ? exact.Id : null;
-                }
+                const exact = await findCatalogMatch({ mediaType, tmdbId });
+                jfId = exact?.Id;
             } catch (e) {
                 log.debug('Jellyfin media lookup failed for tmdb ID', tmdbId, e);
             }
@@ -737,21 +728,10 @@ class SeerrDetailsPage extends Page {
             const button = this.$('.seerr-watchlist-btn');
             button.disabled = true;
             try {
-                // 1. Send update to Seerr API
-                if (this._isWatchlisted) {
-                    await seerr.removeFromWatchlist(this._item);
-                } else {
-                    await seerr.addToWatchlist(this._item);
-                }
-
-                // 2. Toggle local button state and notify user
+                await seerr.setWatchlisted(this._item, !this._isWatchlisted);
                 this._isWatchlisted = !this._isWatchlisted;
                 this._updateWatchlistButton();
                 toast.show(i18n.t(this._isWatchlisted ? 'SeerrAddedToWatchlist' : 'SeerrRemovedFromWatchlist'));
-
-                // 3. Clear cached responses and invalidate Discover page so returning to it reflects
-                // watchlist updates. Seerr availability did not change, so keep the status cache.
-                seerr.clearResponseCache();
             } catch (err) {
                 log.warn('Unable to update Seerr watchlist', err);
                 toast.show(i18n.t('SeerrWatchlistFailed'));

@@ -11,6 +11,7 @@ import '../styles/library.css';
 import '../styles/library_rows.css';
 
 import Page from './Page.js';
+import { bindMediaActions } from '../ui/MediaCardActions.js';
 import { api } from '../api/index.js';
 import { router } from '../core/Router.js';
 import { focusManager } from '../ui/FocusManager.js';
@@ -497,6 +498,22 @@ class LibraryPage extends Page {
     // ========================================================================
 
     async onInit() {
+        const refresh = () => this._loadItems();
+        bindMediaActions(this, {
+            groups: () => {
+                const items = this.state.items || [];
+                return Array.isArray(items[0]?.items) ? items.map(row => row.items) : [items];
+            },
+            accept: card => !!card.closest('#library-content') && this.state.viewType !== 'Networks',
+            remember: (card, section) => this._saveState(section, card.dataset.itemId),
+            refresh,
+            afterUpdate: (_, action) => {
+                const filters = this.state.filters || {};
+                if (action === 'favorite' ? filters.IsFavorite || this.state.viewType === 'Favorites'
+                    : filters.IsPlayed || filters.IsUnplayed) return refresh();
+            }
+        });
+
         this.setLoading(true);
 
         // ANDROID PORTRAIT: re-resolve grid columns when the viewport rotates.

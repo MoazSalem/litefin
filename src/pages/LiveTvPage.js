@@ -14,6 +14,7 @@
 import '../styles/livetv.css';
 
 import Page from './Page.js';
+import { bindMediaActions } from '../ui/MediaCardActions.js';
 import { api } from '../api/index.js';
 import { focusManager } from '../ui/FocusManager.js';
 import { i18n } from '../utils/i18n.js';
@@ -142,6 +143,10 @@ class LiveTvPage extends Page {
     }
 
     async onInit() {
+        bindMediaActions(this, {
+            groups: () => [...this._mediaGrids, ...this._virtualRows].map(component => component.items),
+            refresh: () => this._loadTab(this._currentTab)
+        });
         this._isMounted = true;
 
         // Sync tab button active states to match _currentTab before doing anything else.

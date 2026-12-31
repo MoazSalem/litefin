@@ -7,6 +7,7 @@
  */
 
 import Page from './Page.js';
+import { bindMediaActions } from '../ui/MediaCardActions.js';
 import { api } from '../api/index.js';
 import { router } from '../core/Router.js';
 import { focusManager } from '../ui/FocusManager.js';
@@ -71,6 +72,9 @@ class PersonPage extends Page {
     }
 
     onInit() {
+        bindMediaActions(this, {
+            groups: () => Object.values(this._grids).map(grid => grid.items)
+        });
         this._personId = this.params.id;
 
         if (!this._personId) {

@@ -15,6 +15,7 @@
 import '../styles/discover.css';
 
 import Page from './Page.js';
+import { bindMediaActions } from '../ui/MediaCardActions.js';
 import { VirtualCardRow } from '../components/VirtualCardRow.js';
 import { seerr } from '../api/seerrClient.js';
 import { api } from '../api/ApiClient.js';
@@ -80,6 +81,23 @@ class DiscoverPage extends Page {
     }
 
     async onInit() {
+        bindMediaActions(this, {
+            groups: () => Array.from(this._rowRegistry.values(), entry => entry.virtualRow?.items),
+            options: {
+                onWatchlist: () => {
+                    // Avoid writing the old watchlist back when the route is rebuilt.
+                    this._watchlistChanged = true;
+                    router.reload();
+                }
+            },
+            remember: card => {
+                const rowId = card.closest('section[data-row-id]')?.dataset.rowId;
+                if (rowId) state.set('discover:lastFocusedItem', {
+                    rowId, itemId: card.dataset.itemId, index: this._rowRegistry.get(rowId)?.virtualRow.currentIndex || 0
+                });
+            }
+        });
+
         this.title = i18n.t('SeerrDiscover');
 
         // Show page loading indicator immediately to mask initial render and focus restoration
@@ -230,6 +248,7 @@ class DiscoverPage extends Page {
      * @private
      */
     _savePageCache() {
+        if (this._watchlistChanged) return;
         // Respect user preference — abort if caching is disabled in settings
         if (storage.getItem('pref:homeScreenCache') === 'false') return;
 

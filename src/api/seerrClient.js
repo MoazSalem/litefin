@@ -1194,6 +1194,12 @@ export class SeerrClient {
         );
     }
 
+    async setWatchlisted(item, enabled) {
+        if (enabled) await this.addToWatchlist(item);
+        else await this.removeFromWatchlist(item);
+        this.clearResponseCache();
+    }
+
     async addToWatchlist(item) {
         return this._request('/Watchlist', {
             method: 'POST',

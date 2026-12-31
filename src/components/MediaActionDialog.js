@@ -11,6 +11,7 @@ import { state } from '../core/StateManager.js';
 import { eventBus } from '../core/EventBus.js';
 import MediaPlayback, { isGame } from '../core/MediaPlayback.js';
 import {
+    findCatalogMatch,
     canPlayGhost,
     canShuffle,
     seerrTarget,
@@ -56,6 +57,10 @@ export default class MediaActionDialog extends Component {
         this._options = options;
         this._currentUser = options.user || state.get('user:data');
         this._loaded = !!options.details;
+        if (item._tmdbId && item._mediaType) {
+            this._catalogItem = item;
+            this._seerr = { mediaType: item._mediaType, tmdbId: item._tmdbId };
+        }
     }
 
     // Existing editors temporarily take over the active page's Back handler.
@@ -107,25 +112,36 @@ export default class MediaActionDialog extends Component {
         }
         const { local, remote } = new MediaPlayback(this, item).trailers;
         if (!game && (local || remote)) add('trailer', 'WatchTrailer');
-        if (!game && !['TvChannel', 'Program'].includes(item.Type)) {
+        if (!game && (this._loaded || item.UserData) && !['TvChannel', 'Program'].includes(item.Type)) {
             add('watched', data.Played ? 'MarkUnwatched' : 'MarkWatched');
         }
-        add('favorite', data.IsFavorite ? 'RemoveFromFavorites' : 'AddToFavorites');
+        if (this._loaded || item.UserData) add('favorite', data.IsFavorite ? 'RemoveFromFavorites' : 'AddToFavorites');
         if (progress) add('reset', 'ResetProgress');
-        add('details', 'ViewDetails');
+        add('details', this._catalogItem ? 'SeerrViewInJellyfin' : 'ViewDetails');
         if (item.Type === 'Episode' && item.SeasonId) add('go-to-season', 'GoToSeason');
         return options;
     }
 
     _actions() {
-        const options = this._options.details ? [] : this._primaryActions();
+        const options = [];
+        if (this._catalogItem) {
+            options.push({ id: 'seerr-details', label: i18n.t('SeerrDetails') });
+            if (typeof this._watchlisted === 'boolean') {
+                options.push({
+                    id: 'watchlist',
+                    label: i18n.t(this._watchlisted ? 'SeerrRemoveFromWatchlist' : 'SeerrAddToWatchlist')
+                });
+            }
+            if (!this._loaded) return options;
+        }
+        if (!this._options.details) options.push(...this._primaryActions());
         const item = this._item;
         if (['Episode', 'Season'].includes(item.Type) && item.SeriesId) {
             options.push({ id: 'go-to-series', label: i18n.t('GoToSeries') });
         } else if (item.Type === 'Audio' && item.AlbumId) {
             options.push({ id: 'go-to-album', label: i18n.t('GoToAlbum') });
         }
-        if (this._seerr) options.push({ id: 'seerr-details', label: i18n.t('SeerrDetails') });
+        if (this._seerr && !this._catalogItem) options.push({ id: 'seerr-details', label: i18n.t('SeerrDetails') });
         // Wait for item-specific permissions and media sources, never infer
         // destructive permissions from a cached Home card.
         if (!this._loaded) return options;
@@ -243,18 +259,30 @@ export default class MediaActionDialog extends Component {
         };
         this._list(null);
         focusManager.pushTrap(this.el, { orientation: 'vertical' });
+        if (this._catalogItem) {
+            seerr
+                .isWatchlisted(this._seerr.mediaType, this._seerr.tmdbId)
+                .then((value) => {
+                    this._watchlisted = value;
+                    if (this.el && !this._mode) this._list();
+                })
+                .catch((err) => log.warn('Watchlist status unavailable', err));
+        }
         this._load().catch((err) => log.warn('Could not load additional actions', err));
     }
 
     async _load() {
         if (!this._loaded) {
             try {
-                const full = await api.getItem(this._itemId, {
+                const target = this._catalogItem ? await findCatalogMatch(this._seerr) : this._item;
+                if (!this.el || !target?.Id) return;
+                const full = await api.getItem(target.Id, {
                     Fields: 'SeriesId,MediaSources,MediaStreams,CanDelete,ProviderIds,SeriesTmdbId,Tags,RemoteTrailers,RunTimeTicks'
                 });
-                if (!this.el || !full || full.Id !== this._itemId) return;
+                if (!this.el || !full || full.Id !== target.Id) return;
                 if (this._busy) return;
-                this._item = { ...this._item, ...full, CanDelete: full.CanDelete === true };
+                this._itemId = full.Id;
+                this._item = { ...target, ...full, CanDelete: full.CanDelete === true };
                 this._options.reconcile?.(this._item);
                 this._loaded = true;
                 this._list();
@@ -283,11 +311,14 @@ export default class MediaActionDialog extends Component {
         let title = this._options.details ? i18n.t('MoreOptions') : item.SeriesName || item.Name;
         let subtitle = '';
         if (!this._options.details) {
-            const episode =
-                item.IndexNumber != null
-                    ? [item.ParentIndexNumber, item.IndexNumber].filter((n) => n != null).join(' × ')
-                    : '';
-            subtitle = item.SeriesName ? [episode, item.Name].filter(Boolean).join(' · ') : item.ProductionYear;
+            if (item.Type === 'Episode' && item.IndexNumber != null) {
+                const season = item.ParentIndexNumber;
+                const episode = `E${String(item.IndexNumber).padStart(2, '0')}`;
+                const episodeNumber = season == null ? episode : `S${String(season).padStart(2, '0')} ${episode}`;
+                subtitle = item.SeriesName ? `${episodeNumber} - ${item.Name}` : episodeNumber;
+            } else {
+                subtitle = item.SeriesName ? item.Name : item.ProductionYear;
+            }
         }
         let options;
         if (mode === 'delete') {
@@ -420,6 +451,9 @@ export default class MediaActionDialog extends Component {
                 api.clearEtagCache();
                 state.delete('home:pageCache');
                 toast.show(i18n.t('Success'));
+            } else if (id === 'watchlist') {
+                await seerr.setWatchlisted(this._catalogItem, !this._watchlisted);
+                toast.show(i18n.t(this._watchlisted ? 'SeerrRemovedFromWatchlist' : 'SeerrAddedToWatchlist'));
             } else if (id === 'favorite') {
                 await setFavorite(item.Id, !data.IsFavorite);
                 item.UserData = { ...data, IsFavorite: !data.IsFavorite };
@@ -427,6 +461,21 @@ export default class MediaActionDialog extends Component {
                 await setPlayed(item, id === 'watched' && !data.Played);
             }
             if (!this.el) return;
+            if (
+                [
+                    'play',
+                    'resume',
+                    'ghost',
+                    'shuffle',
+                    'trailer',
+                    'details',
+                    'go-to-series',
+                    'go-to-season',
+                    'go-to-album',
+                    'seerr-details'
+                ].includes(id)
+            )
+                this._options.onNavigate?.();
             this.destroy();
             switch (id) {
                 case 'play':
@@ -452,12 +501,14 @@ export default class MediaActionDialog extends Component {
                     return router.navigate(`/seerr/${this._seerr.mediaType}/${this._seerr.tmdbId}`);
                 case 'display-order':
                     return this._options.onOrder();
+                case 'watchlist':
+                    return this._options.onWatchlist?.();
                 case 'confirm-delete':
                     return this._options.onDelete(item.Id);
                 case 'watched':
                 case 'reset':
                 case 'favorite':
-                    return this._options.onUserData?.(item);
+                    return await this._options.onUserData?.(item, id);
                 default:
                     if (this._mode === 'refresh') return this._options.onScan?.(item.Id);
                     return await this._openEditor(id);

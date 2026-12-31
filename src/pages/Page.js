@@ -240,6 +240,7 @@ class Page extends Component {
      * Hide the page and detach it from navigation without destroying it.
      */
     suspend() {
+        this._actionDialog?.destroy();
         if (this._suspended || !this.el) return;
         this._suspended = true;
         this._suspendedAt = Date.now();
@@ -325,6 +326,7 @@ class Page extends Component {
      * Clean up the page
      */
     destroy() {
+        this._actionDialog?.destroy();
         // Clean up lazy loader observers before removing DOM
         if (this.el) {
             lazyLoader.clearContainer(this.el);

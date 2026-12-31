@@ -186,7 +186,11 @@ class FocusManager {
             e?.preventDefault(); // Prevent native button click (we trigger it manually for D-pad)
             const card = this._focusedElement;
             // Gamepad events and accessibility keyup-only input have no pending release.
-            if (e?.type === 'keydown' && this._enterDown && card?.matches('.media-row .media-card')) {
+            if (
+                e?.type === 'keydown' &&
+                this._enterDown &&
+                (card?.matches('.media-row .media-card') || card?.matches('[data-media-actions] .media-card[data-item-id]'))
+            ) {
                 this._startCardPress(card);
                 return;
             }

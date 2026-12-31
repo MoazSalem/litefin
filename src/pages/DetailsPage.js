@@ -12,6 +12,7 @@ import '../styles/details.css';
 import '../styles/season.css';
 
 import Page from './Page.js';
+import { bindMediaActions } from '../ui/MediaCardActions.js';
 import { api } from '../api/index.js';
 import MediaPlayback, { isGame } from '../core/MediaPlayback.js';
 import { canPlayGhost, canShuffle, parentSeries, seerrTarget, selectedSource, setPlayed } from '../core/MediaActions.js';
@@ -443,6 +444,19 @@ class DetailsPage extends Page {
     }
 
     async onInit() {
+        bindMediaActions(this, {
+            groups: () => [
+                ...Object.values(this._virtualRows || {}).map(row => row.items),
+                this._episodes, this._nextUp, this._playlistGrid?.items, this._songsGrid?.items, this._episodeGrid?.items
+            ],
+            remember: (card, sectionId) => state.set(`details:lastFocusedItem:${this._itemId}`, {
+                itemId: card.dataset.itemId, sectionId
+            }),
+            options: {
+                reconcile: item => this._reconcileItemWithLastStopped(item)
+            }
+        });
+
         this._itemId = this.params.id;
 
         try {
@@ -6447,7 +6461,6 @@ class DetailsPage extends Page {
     }
 
     destroy() {
-        this._actionDialog?.destroy();
         // --------------------------------------------------------------------
         // Flag this instance as destroyed.
         // This acts as a circuit breaker for any pending, asynchronous API calls

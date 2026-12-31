@@ -10,6 +10,7 @@
 import '../styles/search.css';
 
 import Page from './Page.js';
+import { bindMediaActions } from '../ui/MediaCardActions.js';
 import { api } from '../api/index.js';
 import { seerr } from '../api/seerrClient.js';
 import { focusManager } from '../ui/FocusManager.js';
@@ -104,6 +105,16 @@ class SearchPage extends Page {
     }
 
     async onInit() {
+        const refresh = () => {
+            this._lastSearchedQuery = null;
+            return this._search();
+        };
+        bindMediaActions(this, {
+            groups: () => [this._results],
+            remember: (card, section) => this._saveCardState(section, card),
+            refresh
+        });
+
         this.title = i18n.t('Search');
         this._searchInput = this.$('#search-input');
         this._providerToggle = this.$('#search-provider-toggle');
@@ -788,7 +799,7 @@ class SearchPage extends Page {
         super.destroy();
     }
 
-    _saveStateAndNavigate(sectionId, card) {
+    _saveCardState(sectionId, card) {
         if (!card.dataset.itemId) return;
 
         if (storage.getItem('pref:disableFocusRestore') !== 'true') {
@@ -800,7 +811,11 @@ class SearchPage extends Page {
                 focusSectionId: sectionId
             });
         }
+    }
 
+    _saveStateAndNavigate(sectionId, card) {
+        if (!card.dataset.itemId) return;
+        this._saveCardState(sectionId, card);
         // Seerr navigation logic
         if (this._provider === 'seerr' || card.dataset.contextType === 'discover') {
             const cardId = card.dataset.itemId || card.getAttribute('data-id');

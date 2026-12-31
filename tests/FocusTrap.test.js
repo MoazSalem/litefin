@@ -234,6 +234,25 @@ test('row card taps and unclaimed holds activate once, and a menu can consume th
     }
 });
 
+test('OK holds on a standalone library grid use the same cancelable event as rows', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { card, key, clicks } = setupRemote();
+    card.matches = selector => selector === '[data-media-actions] .media-card[data-item-id]';
+    let holds = 0;
+    card.addEventListener('card:longpress', event => {
+        holds++;
+        event.preventDefault();
+    });
+    key('keydown');
+    t.mock.timers.tick(500);
+    key('keyup');
+    assert.equal(holds, 1);
+    assert.equal(clicks(), 0);
+    key('keydown');
+    key('keyup');
+    assert.equal(clicks(), 1);
+});
+
 test('blur and card recycling cancel pending OK activation', () => {
     const { key, card, clicks } = setupRemote();
     key('keydown');

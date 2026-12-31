@@ -184,3 +184,20 @@ export async function seerrTarget(item, cached) {
 
     return null;
 }
+
+/** Some servers ignore AnyProviderIdEquals. Never offer local actions on a loose match. */
+export async function findCatalogMatch({ mediaType, tmdbId }) {
+    if (!tmdbId || !['tv', 'movie'].includes(mediaType)) return null;
+    const type = mediaType === 'tv' ? 'Series' : 'Movie';
+    const result = await api.getItems({
+        Recursive: true,
+        IncludeItemTypes: type,
+        AnyProviderIdEquals: `tmdb.${tmdbId}`,
+        Fields: 'ProviderIds,ProductionYear'
+    });
+    const items = result?.Items || (Array.isArray(result) ? result : []);
+    return items.find((item) => {
+        const id = item.ProviderIds?.Tmdb || item.ProviderIds?.tmdb || item.ProviderIds?.TMDB;
+        return item.Id && item.Type === type && String(id) === String(tmdbId);
+    });
+}

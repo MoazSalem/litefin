@@ -9,6 +9,7 @@
  */
 
 import Page from './Page.js';
+import { bindMediaActions } from '../ui/MediaCardActions.js';
 import { router } from '../core/Router.js';
 import { focusManager } from '../ui/FocusManager.js';
 import { storage } from '../utils/StorageService.js';
@@ -53,6 +54,9 @@ class SeerrPersonPage extends Page {
     }
 
     onInit() {
+        bindMediaActions(this, {
+            groups: () => Object.values(this._grids).map(grid => grid.items)
+        });
         this._personId = this.params.id;
 
         // Verify valid person ID parameter

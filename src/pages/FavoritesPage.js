@@ -1,4 +1,5 @@
 import Page from './Page.js';
+import { bindMediaActions } from '../ui/MediaCardActions.js';
 import { api } from '../api/index.js';
 import { router } from '../core/Router.js';
 import { state } from '../core/StateManager.js';
@@ -34,6 +35,13 @@ class FavoritesPage extends Page {
     }
 
     async onInit() {
+        bindMediaActions(this, {
+            groups: () => Object.values(this._virtualRows || {}).map(row => row.items),
+            remember: (card, sectionId) => state.set('favorites:lastFocusedItem', { itemId: card.dataset.itemId, sectionId }),
+            afterUpdate: (_, action) => {
+                if (action === 'favorite') router.reload();
+            }
+        });
         this.title = i18n.t('Favorites');
         this._bindNavigation();
         await this._loadFavorites();
