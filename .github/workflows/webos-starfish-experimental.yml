@@ -74,11 +74,12 @@ jobs:
           sudo apt-get install -y build-essential cmake pkg-config python3 curl xz-utils openssl libcurl4t64 zip
       - name: Verify focused integration tests
         run: |
-          node --test tests/Phase4Starfish.test.js tests/Phase4Ui.test.js tests/Phase4Usb.test.js tests/StarfishAvailability.test.js
+          node --test tests/Phase4Starfish.test.js tests/Phase4Ui.test.js tests/Phase4Usb.test.js tests/StarfishAvailability.test.js tests/StarfishFallback.test.js
           bash webos-starfish/native/tests/run-security-test.sh
           bash webos-starfish/native/tests/run-track-metadata-test.sh
           bash webos-starfish/native/tests/run-http-test.sh
           bash webos-starfish/native/tests/run-mock.sh
+          bash webos-starfish/native/tests/run-picture-test.sh
           python3 webos-starfish/native/tests/run-usb-test.py
           python3 webos-starfish/native/tests/run-usb-resume-test.py
           python3 webos-starfish/TEST-IPK.py

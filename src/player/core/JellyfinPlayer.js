@@ -25,6 +25,7 @@ import { MediaHelper } from './MediaHelper.js';
 import { shouldAutoRemuxDolbyVision, isRawPlayback } from './DolbyVisionRemuxPolicy.js';
 import { buildJellyfinProfile, getPreferredMediaSource } from '../../api/DeviceProfile.js';
 import { BaseProfile } from '../../api/profiles/BaseProfile.js';
+import { isDolbyVisionEnabled } from '../../api/profiles/WebOSProfile.js';
 import SubtitleManager, { DeliveryMethod } from './SubtitleManager.js';
 import { logger } from '../../utils/Logger.js';
 import { PlayerSettings } from '../../utils/PlayerSettings.js';
@@ -1321,6 +1322,54 @@ export class JellyfinPlayer extends EventEmitter {
             }
 
             // ────────────────────────────────────────────────────────────────
+            // Starfish Runtime Failure → Regular webOS Player
+            // ────────────────────────────────────────────────────────────────
+            // Continue at the same position instead of ending in an error message.
+            // ────────────────────────────────────────────────────────────────
+            if (
+                event.data?.starfish &&
+                this._currentPlayOptions &&
+                !this._currentPlayOptions._skipStarfish &&
+                !this._isRestarting
+            ) {
+                log.warn('[Starfish] Playback failed. Continuing with the regular player...');
+                const restartOptions = {
+                    ...this._currentPlayOptions,
+                    audioStreamIndex: this._currentAudioStreamIndex,
+                    subtitleStreamIndex: this._currentSubtitleStreamIndex,
+                    secondarySubtitleStreamIndex: this._currentSecondarySubtitleStreamIndex,
+                    startPositionTicks: this.getCurrentPositionTicks() || this._currentPlayOptions.startPositionTicks || 0,
+                    _skipStarfish: true
+                };
+
+                this._currentPlayOptions = restartOptions;
+                this._lastPlayOptions = restartOptions;
+                this._isRestarting = true;
+                this._restartOwner = restartOptions;
+
+                this.emit(PlayerEvent.RESTARTING);
+
+                (async () => {
+                    try {
+                        await this.stop({ restart: true });
+                        await this._playAfterRestartPause(restartOptions, 500);
+                    } catch (fallbackErr) {
+                        log.error('[Starfish] The regular player failed too:', fallbackErr);
+                        // play() has already reported its own failure
+                        if (fallbackErr !== this._lastReportedPlayError) {
+                            this.emit(PlayerEvent.ERROR, event.data);
+                        }
+                    } finally {
+                        // Unless a newer restart has taken over meanwhile
+                        if (this._restartOwner === restartOptions) {
+                            this._isRestarting = false;
+                        }
+                    }
+                })();
+                return;
+            }
+
+            // ────────────────────────────────────────────────────────────────
             // DirectPlay / Remux Failure Transcode Escalation
             // ────────────────────────────────────────────────────────────────
             // When DirectPlay or Remux fails at startup or mid-playback (e.g.,
@@ -1846,6 +1895,8 @@ export class JellyfinPlayer extends EventEmitter {
         }
         // Set when the backend's load fails: the only failure a transcode restart can help
         let backendLoadFailed = false;
+        // The audio track asked for before Starfish picked its own (see the Starfish fallback below)
+        let audioBeforeStarfish;
 
         //log.info('Play requested:', options);
         /*
@@ -2115,9 +2166,11 @@ export class JellyfinPlayer extends EventEmitter {
                     item: options.item, source: mediaSource, options: {...options, playbackMode: this._userPlaybackMode || options.playbackMode},
                     api, manualBitrate: this._manualBitrate, forceTranscode: PlayerSettings.get('forceTranscode') || this._playbackMode === 'transcode',
                     subtitleBurnIn: PlayerSettings.get('subtitleBurnIn'),
-                    headers: url => customHeaders.getHeadersForUrl(url, this.serverUrl) });
+                    headers: url => customHeaders.getHeadersForUrl(url, this.serverUrl),
+                    dolbyVision: isDolbyVisionEnabled() });
                 this._backend.configureNative(phase4Request);
                 if (phase4Request) {
+                    audioBeforeStarfish = options.audioStreamIndex;
                     playMethod = 'DirectPlay';
                     this._playbackMode = 'auto';
                     mediaSource.SupportsDirectPlay = true;
@@ -2776,6 +2829,19 @@ export class JellyfinPlayer extends EventEmitter {
                     _backendFallbackAttempted: true,
                     _deviceProfile: html5Profile
                 });
+            }
+
+            // ────────────────────────────────────────────────────────────────
+            // Starfish Start Failure → Regular webOS Player
+            // ────────────────────────────────────────────────────────────────
+            // The native service refused the file or could not start it (metadata the
+            // server did not report, service missing or busy). The regular player may
+            // still play it, or have the server transcode it. _skipStarfish stays in
+            // the options, so later restarts of this item do not try Starfish again.
+            // ────────────────────────────────────────────────────────────────
+            if (error?.starfish && !options._skipStarfish) {
+                log.warn(`[Starfish] Could not start (${error.message}). Playing with the regular player instead.`);
+                return this.play({ ...options, audioStreamIndex: audioBeforeStarfish, _skipStarfish: true });
             }
 
             // ────────────────────────────────────────────────────────────────

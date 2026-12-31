@@ -137,6 +137,15 @@ function probeDts(video) {
 }
 
 /**
+ * Dolby Vision as the player should treat it: the user's setting, or what the TV reports on Auto.
+ * @returns {boolean}
+ */
+export function isDolbyVisionEnabled() {
+    const setting = PlayerSettings.get('enableDolbyVision');
+    return setting === 'enable' ? true : setting === 'disable' ? false : getDeviceCapabilities().dolbyVision;
+}
+
+/**
  * Resolves the LG webOS major release version.
  * Delegates to the centralized platformInfo single source of truth.
  *
@@ -403,9 +412,7 @@ export function buildJellyfinProfile(options = {}) {
     const enableHDR = hdrSetting === 'enable' ? true : hdrSetting === 'disable' ? false : caps.hdr10;
 
     // Hybrid Dolby Vision: Default to hardware capability unless the user explicitly flipped the setting.
-    const dolbyVisionSetting = PlayerSettings.get('enableDolbyVision');
-    const enableDolbyVision =
-        dolbyVisionSetting === 'enable' ? true : dolbyVisionSetting === 'disable' ? false : caps.dolbyVision;
+    const enableDolbyVision = isDolbyVisionEnabled();
 
     // Raw Dolby Vision Profile 5 ('DOVI') has no HDR10/SDR base layer. The HTML5 backend plays
     // HLS through hls.js + MSE, which cannot hand the DV metadata to the display, so Profile 5

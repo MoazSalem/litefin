@@ -15,13 +15,17 @@ replacement, or a public SDK player.
   where the device supports native seeking.
 - `src/webos/StarfishRouting.js`: opt-in routing for a single original movie/episode
   file (H.264/HEVC, MKV/MP4/M4V), plain HTTP Jellyfin original-file endpoint.
-  Auto mode additionally requires P7 or ≥50 Mbps. Unsupported inputs use the
-  normal Litefin selection at routing time; after native start a failure is
-  reported, not silently relabelled as successful playback.
+  Auto mode additionally requires P7 or ≥50 Mbps. Inputs the service refuses (video
+  above 3840x2160 or 60 fps, H.264 above 1080p or 10-bit, Dolby Vision other than
+  P5, P7, P8.1 and P8.4) use the normal Litefin selection at routing time. When the
+  service still cannot start a file, or fails during playback, the normal player
+  takes over at the same position; Playback Info then shows the normal player.
 - `native/`: GPL-3.0-or-later service, copied from the working Phase4 Buffered
   source. FFmpeg demux/bitstream conversion, bounded separate A/V packet queues
   and feeder, thread-safe commands, Wayland surface export, firmware Starfish
   API, local audio conversion and Dolby Vision RPU conversion. No video re-encode.
+  HDR10+ metadata is removed (LG TVs do not support it), E-AC-3 Atmos tracks are
+  declared as Atmos, and pictures that are not 16:9 keep their shape.
 - `phase3d-reference/`: exact source/header subset used by the native build and
   HTTP tests; original standalone Phase3D asynchronous HTTP/Range read-ahead and
   logging code. No standalone executable, assets, or companion launcher.
@@ -62,10 +66,11 @@ preparation environment.
 
 Optional host checks (Linux / WSL, from repo root):
 ```sh
-node --test tests/Phase4Starfish.test.js tests/Phase4Ui.test.js tests/Phase4Usb.test.js tests/StarfishAvailability.test.js
+node --test tests/Phase4Starfish.test.js tests/Phase4Ui.test.js tests/Phase4Usb.test.js tests/StarfishAvailability.test.js tests/StarfishFallback.test.js
 bash webos-starfish/native/tests/run-security-test.sh
 bash webos-starfish/native/tests/run-track-metadata-test.sh
 bash webos-starfish/native/tests/run-mock.sh
+bash webos-starfish/native/tests/run-picture-test.sh
 python3 webos-starfish/native/tests/run-usb-test.py
 bash webos-starfish/native/tests/run-http-test.sh
 python3 webos-starfish/native/tests/run-usb-resume-test.py
