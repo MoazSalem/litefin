@@ -1326,7 +1326,7 @@ body.webos-cursor-active .osd-btn.focused .osd-icon {
     padding: 1.8em;
     min-width: 750px;
     max-width: 90vw;
-    max-height: 70vh;
+    max-height: 90vh;
     overflow-y: auto;
 }
 
