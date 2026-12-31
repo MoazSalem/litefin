@@ -4293,6 +4293,11 @@ export class TizenAVPlayer {
      * Check if seeking is currently active, queued, or deferred
      * @returns {boolean} True if seek operation, queued seek, or cooldown deferral is active
      */
+    // AVPlay can enter buffering loops if playback is disturbed just after its first frame.
+    get canSeekImmediately() {
+        return Boolean(this._isPrepared && this._playbackStabilized && !this._isSuspended);
+    }
+
     get isSeeking() {
         return Boolean(
             this._nativeSeekInFlight ||

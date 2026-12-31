@@ -37,6 +37,7 @@ function setup(enabled = true, paused = false) {
         logger: {
             create: () => ({
                 info() {},
+                debug() {},
                 error(e, detail) {
                     throw new Error(e, { cause: detail });
                 },
@@ -55,6 +56,7 @@ function setup(enabled = true, paused = false) {
     const OSD = vm.runInContext(source + '\nOSDController;', context);
     const osd = Object.create(OSD.prototype);
     const seeks = [];
+    const pausedAtSeek = [];
     let position = 100 * 10000000;
     const tooltip = { classList: { add() {}, remove() {} }, style: {} };
     Object.assign(osd, {
@@ -90,6 +92,7 @@ function setup(enabled = true, paused = false) {
             },
             seek: (ticks) => {
                 seeks.push(ticks);
+                pausedAtSeek.push(paused);
                 position = ticks;
             }
         },
@@ -110,14 +113,15 @@ function setup(enabled = true, paused = false) {
         updatePlayPauseButton() {},
         _clearMagicHover() {},
         _updateFocus() {},
-        _executeAction(action) {
+        _executeAction(action, held) {
             if (action === 'togglePlay') paused = !paused;
-            else this._performDebouncedSeek((action === 'rewind' ? -5000 : 10000) * 10000);
+            else this._performDebouncedSeek((action === 'rewind' ? -5000 : 10000) * 10000, false, held);
         }
     });
     return {
         osd,
         seeks,
+        pausedAtSeek,
         timers,
         timerApi: { setTimeout: context.setTimeout, clearTimeout: context.clearTimeout },
         settings,
@@ -220,21 +224,31 @@ test('long hold accelerates, a new burst resets acceleration, and bounds clamp',
     assert.deepEqual(seeks, [0]);
 });
 
-test('disabled confirmSeek preserves 800ms debounce, pauses during scrub, and unpauses on commit', () => {
-    const { osd, seeks, advance } = setup(false);
-    osd.handleInput('right');
-    // While scrubbing (at 400ms), playback is temporarily paused when pausePlaybackOnScrub=true
-    assert.equal(osd._player.isPaused(), true);
-    advance(400);
-    osd.handleInput('right');
-    advance(799);
-    assert.deepEqual(seeks, []);
-    assert.equal(osd._player.isPaused(), true);
-    advance(1);
-    assert.deepEqual(seeks, [120 * 10000000]);
-    // Once debounced seek commits, playback is automatically resumed
-    assert.equal(osd._player.isPaused(), false);
-});
+for (const [backend, repeatDelay] of [
+    ['webos', 200], ['tizen', 300], ['starfish', 200],
+    ['exoplayer', 200], ['movi', 200], ['html5', 200]
+]) {
+    test(`${backend}: first skip is immediate and rapid reversals commit the final target`, () => {
+        const { osd, seeks, advance, position, pausedAtSeek } = setup(false);
+        osd._player.backendType = backend;
+        osd.handleInput('right');
+        assert.deepEqual(seeks, [110 * 10000000]);
+        assert.deepEqual(pausedAtSeek, [true]);
+
+        // A backend may still report its old clock after dispatch.
+        position(100 * 10000000);
+        advance(100);
+        osd.handleInput('right');
+        advance(100);
+        osd.handleInput('left');
+        advance(repeatDelay - 1);
+        assert.deepEqual(seeks, [110 * 10000000]);
+        assert.equal(osd._player.isPaused(), true);
+        advance(1);
+        assert.deepEqual(seeks, [110, 115].map((seconds) => seconds * 10000000));
+        assert.equal(osd._player.isPaused(), false);
+    });
+}
 
 /*
  * ============================================================================
@@ -252,22 +266,23 @@ for (const paused of [false, true]) {
         // Initialize OSD controller with confirmSeekWithOK disabled
         const { osd, seeks, advance } = setup(false, paused);
 
-        // Step forward 10s to start debounced seek session
+        // A second step within the burst starts the pending preview.
         osd.handleInput('right');
-        assert.equal(osd._seekTargetTicks, 110 * 10000000);
-        assert.deepEqual(seeks, []);
+        advance(100);
+        osd.handleInput('right');
+        assert.equal(osd._seekTargetTicks, 120 * 10000000);
+        assert.deepEqual(seeks, [110 * 10000000]);
 
         // Scrubbing pauses playback when pausePlaybackOnScrub is enabled
         assert.equal(osd._player.isPaused(), true);
 
-        // Advance 250ms into the 800ms debounce interval
-        advance(250);
+        advance(50);
 
         // User hits OK (Enter key) — acts as hidden confirm to commit immediately
         osd.handleInput('enter');
 
         // Confirm jump executed immediately to target position
-        assert.deepEqual(seeks, [110 * 10000000]);
+        assert.deepEqual(seeks, [110, 120].map((seconds) => seconds * 10000000));
 
         // Playback state matches pre-scrub state without ghost toggles
         assert.equal(osd._player.isPaused(), paused);
@@ -279,16 +294,16 @@ for (const paused of [false, true]) {
             osd.handleInput('enter');
         }
         assert.equal(osd._player.isPaused(), paused);
-        assert.deepEqual(seeks, [110 * 10000000]);
+        assert.equal(seeks.length, 2);
 
-        // Ensure original 800ms timer was cleared and doesn't seek twice
+        // The trailing timer must not seek again after confirmation.
         advance(1000);
-        assert.deepEqual(seeks, [110 * 10000000]);
+        assert.equal(seeks.length, 2);
     });
 }
 
 test('pausePlaybackOnScrub=false leaves playback unpaused throughout seek scrub', () => {
-    const { osd, seeks, advance, settings } = setup(false);
+    const { osd, seeks, advance, settings, pausedAtSeek } = setup(false);
     settings.pausePlaybackOnScrub = false;
     osd.handleInput('right');
     assert.equal(osd._player.isPaused(), false);
@@ -296,7 +311,55 @@ test('pausePlaybackOnScrub=false leaves playback unpaused throughout seek scrub'
     osd.handleInput('right');
     assert.equal(osd._player.isPaused(), false);
     advance(800);
-    assert.deepEqual(seeks, [120 * 10000000]);
+    assert.deepEqual(seeks, [110, 120].map((seconds) => seconds * 10000000));
+    assert.deepEqual(pausedAtSeek, [false, false]);
+    assert.equal(osd._player.isPaused(), false);
+});
+
+test('A delayed first key repeat still uses the trailing seek', () => {
+    const { osd, seeks, advance } = setup(false);
+    osd.handleInput('right', arrowEvent());
+    advance(650);
+    osd.handleInput('right', arrowEvent(true));
+    assert.deepEqual(seeks, [110 * 10000000]);
+    advance(200);
+    assert.deepEqual(seeks, [110, 120].map((seconds) => seconds * 10000000));
+});
+
+test('Tizen retains the startup delay before playback stabilizes', () => {
+    const { osd, seeks, advance } = setup(false);
+    osd._player.backendType = 'tizen';
+    osd._player.canSeekImmediately = false;
+    osd.handleInput('right');
+    advance(799);
+    assert.deepEqual(seeks, []);
+    advance(1);
+    assert.deepEqual(seeks, [110 * 10000000]);
+});
+
+test('ExoPlayer keeps only the latest target while a seek request is active', () => {
+    const { osd, seeks, advance } = setup(false);
+    osd._player.backendType = 'exoplayer';
+    osd._player.on = () => {};
+    const seek = osd._player.seek;
+    osd._player.seek = (ticks) => {
+        osd._player.isSeeking = true;
+        seek(ticks);
+    };
+    osd.handleInput('right');
+    advance(100);
+    osd.handleInput('right');
+    advance(200);
+    osd.handleInput('right');
+    advance(200);
+    assert.deepEqual(seeks, [110 * 10000000]);
+    osd._player.isSeeking = false;
+    osd._onPlayerSeeked();
+    assert.equal(osd._player.isPaused(), true);
+    advance(200);
+    assert.deepEqual(seeks, [110, 130].map((seconds) => seconds * 10000000));
+    osd._player.isSeeking = false;
+    osd._onPlayerSeeked();
     assert.equal(osd._player.isPaused(), false);
 });
 
@@ -313,11 +376,12 @@ test('slider drag pauses on start and unpauses on change commit', () => {
 test('confirmation cancels an older automatic timer', () => {
     const { osd, seeks, advance } = setup();
     osd._performDebouncedSeek(10 * 10000000);
+    osd._performDebouncedSeek(10 * 10000000);
     osd.handleInput('left');
     advance(1000);
-    assert.deepEqual(seeks, []);
+    assert.deepEqual(seeks, [110 * 10000000]);
     osd.handleInput('enter');
-    assert.deepEqual(seeks, [95 * 10000000]);
+    assert.deepEqual(seeks, [110, 105].map((seconds) => seconds * 10000000));
 });
 
 test('direct slider click replaces pending preview and seeks immediately', () => {
@@ -340,9 +404,10 @@ test('quick seek remains automatic and does not commit pending preview', () => {
 test('cleanup cancels timers and preview state', () => {
     const { osd, seeks, advance } = setup();
     osd._performDebouncedSeek(10 * 10000000);
+    osd._performDebouncedSeek(10 * 10000000);
     osd._clearSeekState();
     advance(1000);
-    assert.deepEqual(seeks, []);
+    assert.deepEqual(seeks, [110 * 10000000]);
     assert.equal(osd._seekTargetTicks, null);
     assert.equal(osd._seekDebounceTimer, null);
 });
@@ -608,7 +673,7 @@ test('enableSeekAcceleration=false locks seek speed to 1x during continuous seek
     // Repeated seeking over 15 seconds (150 steps of 100ms) - past 12s 10x threshold
     for (let i = 0; i < 150; i++) {
         advance(100);
-        const previousTarget = osd._seekTargetTicks;
+        const previousTarget = osd._seekTargetTicks ?? 110 * 10000000;
         osd.handleInput('right');
 
         // Step size must strictly remain 10 seconds without acceleration scaling
@@ -774,7 +839,7 @@ test('OSDController: a backend that holds post-seek play itself is resumed right
 
 test('OSDController: debounced seek defers playback resumption until seeked event fires', () => {
     // Initialize controller with confirmSeekWithOK disabled and initial playback active
-    const { osd, advance } = setup(false, false);
+    const { osd } = setup(false, false);
     let isSeekingInHardware = false;
     const listeners = new Map();
 
@@ -794,9 +859,6 @@ test('OSDController: debounced seek defers playback resumption until seeked even
     // Scrub forward — pauses during scrub session
     osd.handleInput('right');
     assert.equal(osd._player.isPaused(), true);
-
-    // Let 800ms debounce timer fire to commit seek
-    advance(800);
 
     // Seek is in flight: playback MUST NOT resume at pre-seek timestamp
     assert.equal(isSeekingInHardware, true);
@@ -1006,8 +1068,8 @@ test('OSDController: consecutive confirmed seeks preserve resume intent across c
     assert.equal(osd._player.isPaused(), false);
 });
 
-test('Stealth layout: seeking uses debounced scrub pipeline with scrub pause and HUD without waking OSD', () => {
-    const { osd, advance, settings } = setup(false, false);
+test('Stealth layout: seek dispatches with scrub pause and HUD without waking OSD', () => {
+    const { osd, seeks, settings, pausedAtSeek } = setup(false, false);
     settings.osdLayout = 'hidden';
     osd._isOsdVisible = false;
 
@@ -1025,17 +1087,13 @@ test('Stealth layout: seeking uses debounced scrub pipeline with scrub pause and
     osd.handleInput('left', arrowEvent(false));
 
     // Must pause playback during scrub session
-    assert.equal(osd._player.isPaused(), true, 'Playback must pause on scrub start');
+    assert.deepEqual(pausedAtSeek, [true]);
     assert.equal(showCalled, false, 'Stealth seek must not wake Layer 1 OSD');
     assert.equal(hudCalls.length, 1);
     assert.equal(hudCalls[0].action, 'seekBack');
     assert.equal(hudCalls[0].param, 5); // 5000ms skipBackLength = 5s
 
-    // Verify seek has not been committed yet (debounced)
-    assert.equal(osd._seekTargetTicks, 95 * 10000000);
-
-    // After 800ms debounce expires, seek is committed to player and playback is restored
-    advance(800);
+    assert.deepEqual(seeks, [95 * 10000000]);
     assert.equal(osd._seekTargetTicks, null, 'Seek session state must be cleared after commit');
     assert.equal(osd._player.isPaused(), false, 'Playback must resume after seek commit');
 });

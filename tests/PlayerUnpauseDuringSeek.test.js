@@ -51,7 +51,7 @@ for (const backendType of ['webos', 'html5']) {
     test(`JellyfinPlayer: unpause() during a seek goes straight to the ${backendType} backend`, () => {
         const { player, calls } = createPlayer(backendType);
         player.unpause();
-        assert.deepStrictEqual(calls, ['emit:play', 'backend.unpause'], 'Play held back until a seeked event webOS may never send');
+        assert.deepStrictEqual(calls, ['backend.unpause', 'emit:play']);
         assert.strictEqual(player._isPaused, false);
         assert.strictEqual(player._pendingPlayAfterSeek, false);
     });

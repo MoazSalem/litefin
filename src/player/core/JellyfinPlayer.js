@@ -602,6 +602,10 @@ export class JellyfinPlayer extends EventEmitter {
         return Boolean(this._isSeeking);
     }
 
+    get canSeekImmediately() {
+        return this._backend?.canSeekImmediately !== false;
+    }
+
     /**
      * Whether the backend holds a play requested during a seek until the seek
      * lands, and starts it anyway when 'seeked' does not come (webOS carries out
@@ -2904,13 +2908,12 @@ export class JellyfinPlayer extends EventEmitter {
         this._isPaused = false;
         this._subtitleManager?.play();
 
-        // Notify listeners that playback has been resumed
+        // Dispatch playback before running synchronous OSD and reporting listeners.
+        // Backends may emit PLAY themselves, which _emitPlaybackEvent deduplicates.
+        this._backend?.unpause();
         if (this._pendingStartPositionTicks == null) {
             this._emitPlaybackEvent(PlayerEvent.PLAY);
         }
-
-        // Instruct active hardware backend to unpause
-        this._backend?.unpause();
     }
 
     /**

@@ -40,6 +40,10 @@ import '../../styles/description-modal.css';
 const log = logger.create('OSDController');
 const SEEK_HOLD_IDLE_MS = 300;
 const SEEK_HOLD_MAX_TICK_MS = 200;
+const SEEK_BURST_WINDOW_MS = 500;
+const SEEK_REPEAT_DELAY_MS = 200;
+const TIZEN_SEEK_REPEAT_DELAY_MS = 300;
+const TIZEN_STARTUP_SEEK_DELAY_MS = 800;
 
 /**
  * Parses a 6-digit hex color string into RGB channel values.
@@ -139,6 +143,7 @@ export default class OSDController extends Component {
         this._seekInitialPos = null;
         this._seekStartTime = null;
         this._seekDebounceTimer = null;
+        this._lastAutomaticSeek = null;
         this._seekRequiresConfirmation = false;
         this._seekLastInputTime = null;
         this._seekConfirmTime = null;
@@ -3140,7 +3145,7 @@ export default class OSDController extends Component {
              * In the stealth layout, directional keys should not wake up Layer 1:
              * - Left / Right: routes through the unified debounced seek pipeline
              *   (_performDebouncedSeek) so playback is cleanly paused during scrub,
-             *   inputs are debounced (800ms), and the hardware seek resumption
+             *   repeated inputs are grouped, and the hardware seek resumption
              *   gate is honored (no stray frames or audio during demuxing).
              * - Down: starts / maintains 2-second hold tracking to reveal OSD.
              * - Up: suppressed while hidden so Layer 1 stays invisible.
@@ -3858,7 +3863,7 @@ export default class OSDController extends Component {
     // Actions & Logic
     // ===================================
 
-    _executeAction(action) {
+    _executeAction(action, held = false) {
         /*
          * Check if a seek scrub or debounce session is pending confirmation.
          * If togglePlay is received (e.g. from an Enter press on Play/Pause),
@@ -3981,7 +3986,7 @@ export default class OSDController extends Component {
             case 'rewind': {
                 const skipBackMs = PlayerSettings.get('skipBackLength') || this._config.seekStepBack;
                 const requireConfirm = PlayerSettings.get('confirmSeekWithOK') === true;
-                this._performDebouncedSeek(-skipBackMs * 10000, requireConfirm);
+                this._performDebouncedSeek(-skipBackMs * 10000, requireConfirm, held);
                 // Only reset auto-hide timer if the OSD is currently displayed to the user
                 if (PlayerSettings.get('osdLayout') !== 'hidden' || this._isOsdVisible) {
                     this.resetAutoHide();
@@ -3991,7 +3996,7 @@ export default class OSDController extends Component {
             case 'fastForward': {
                 const skipFwdMs = PlayerSettings.get('skipForwardLength') || this._config.seekStepForward;
                 const requireConfirm = PlayerSettings.get('confirmSeekWithOK') === true;
-                this._performDebouncedSeek(skipFwdMs * 10000, requireConfirm);
+                this._performDebouncedSeek(skipFwdMs * 10000, requireConfirm, held);
                 // Only reset auto-hide timer if the OSD is currently displayed to the user
                 if (PlayerSettings.get('osdLayout') !== 'hidden' || this._isOsdVisible) {
                     this.resetAutoHide();
@@ -4535,7 +4540,7 @@ export default class OSDController extends Component {
 
     _seekTimeline(direction, e) {
         if (!PlayerSettings.get('confirmSeekWithOK')) {
-            this._executeAction(direction === 'left' ? 'rewind' : 'fastForward');
+            this._executeAction(direction === 'left' ? 'rewind' : 'fastForward', e?.repeat === true);
             return;
         }
         const backwards = direction === 'left';
@@ -4553,6 +4558,11 @@ export default class OSDController extends Component {
             if (this._seekRequiresConfirmation !== requireConfirmation) this._clearSeekState();
             this._seekRequiresConfirmation = requireConfirmation;
             const now = Date.now();
+            const lastSeek = requireConfirmation ? null : this._lastAutomaticSeek;
+            const inBurst = lastSeek && now - lastSeek.at < SEEK_BURST_WINDOW_MS;
+            const seeking = !requireConfirmation && this._isPlayerSeeking();
+            const ready = this._player.canSeekImmediately !== false;
+            const immediate = !requireConfirmation && this._seekTargetTicks === null && ready && !inBurst && !seeking && !held;
 
             /*
              * ====================================================================
@@ -4599,10 +4609,13 @@ export default class OSDController extends Component {
             }
 
             if (this._seekTargetTicks === null) {
-                const startPos = (this._player.getCurrentPositionTicks && this._player.getCurrentPositionTicks()) || 0;
+                // The decoder clock can still be at the old position after the leading skip.
+                const startPos = lastSeek && (inBurst || seeking)
+                    ? lastSeek.target
+                    : (this._player.getCurrentPositionTicks?.() || 0);
                 this._seekTargetTicks = startPos;
                 this._seekInitialPos = startPos;
-                this._seekStartTime = Date.now();
+                this._seekStartTime = lastSeek && (inBurst || held) ? lastSeek.startedAt : now;
 
                 /*
                  * ====================================================================
@@ -4733,13 +4746,28 @@ export default class OSDController extends Component {
                 return;
             }
 
-            this._seekDebounceTimer = setTimeout(() => {
+            let repeatDelay = SEEK_REPEAT_DELAY_MS;
+            if (this._player.backendType === 'tizen') {
+                repeatDelay = ready ? TIZEN_SEEK_REPEAT_DELAY_MS : TIZEN_STARTUP_SEEK_DELAY_MS;
+            }
+            const commit = () => {
+                this._seekDebounceTimer = null;
+                // ExoPlayer reports completion through its async bridge. Let that
+                // request finish before sending the latest accumulated position.
+                if (this._player.backendType === 'exoplayer' && this._isPlayerSeeking()) {
+                    this._seekDebounceTimer = setTimeout(commit, repeatDelay);
+                    return;
+                }
                 // Capture resume playback flag before clearing session state
                 const resumePlayback = this._seekResumePlayback;
                 try {
                     if (this._seekTargetTicks !== null && this._player.seek) {
-                        log.info(`Seek scrub session committed. Jumping to: ${this._formatTime(this._seekTargetTicks, duration >= 3600 * 10000000)}`);
-                        this._player.seek(this._seekTargetTicks);
+                        const target = this._seekTargetTicks;
+                        // TizenAVPlayer owns AVPlay readiness, serialization,
+                        // deferred operations and recovery for these requests.
+                        log.debug(`Automatic seek dispatch (${this._player.backendType || 'local'}) after ${Date.now() - this._seekLastInputTime} ms`);
+                        this._player.seek(target);
+                        this._lastAutomaticSeek = { target, at: this._seekLastInputTime, startedAt: this._seekStartTime };
                     }
                 } catch (e) {
                     log.error('Deferred seek failed:', e);
@@ -4766,7 +4794,9 @@ export default class OSDController extends Component {
                         this._restoreSeekPlayback(resumePlayback);
                     }
                 }
-            }, 800);
+            };
+            if (immediate) commit();
+            else this._seekDebounceTimer = setTimeout(commit, repeatDelay);
 
         } catch (err) {
             // Log the error but do NOT wipe _seekTargetTicks — an error in
@@ -5320,6 +5350,13 @@ export default class OSDController extends Component {
         }
     }
 
+    _isPlayerSeeking() {
+        return Boolean(
+            (typeof this._player.isSeeking === 'function' ? this._player.isSeeking() : this._player.isSeeking) ||
+            this._player._isSeeking
+        );
+    }
+
     /*
      * Resumes playback after committing or exiting a timeline seek scrub session
      * if playback was active prior to scrubbing or requested by the confirm key.
@@ -5356,11 +5393,7 @@ export default class OSDController extends Component {
          * added the 3.5 s timeout to every scrub (LG C4, native HLS remux).
          * ====================================================================
          */
-        const isSeeking = Boolean(
-            (typeof this._player.isSeeking === 'function' ? this._player.isSeeking() : this._player.isSeeking) ||
-            this._player._isSeeking
-        );
-        if (!force && isSeeking && !this._player.queuesPostSeekPlay && typeof this._player.on === 'function') {
+        if (!force && this._isPlayerSeeking() && !this._player.queuesPostSeekPlay && typeof this._player.on === 'function') {
             log.info('OSDController: Deferring playback resume until seeked event completes');
             // Flag that playback resumption is waiting on the hardware seeked event
             this._seekPendingResume = true;
@@ -5368,6 +5401,11 @@ export default class OSDController extends Component {
             return;
         }
 
+        this._seekPendingResume = false;
+        if (this._seekResumeTimeout) {
+            clearTimeout(this._seekResumeTimeout);
+            this._seekResumeTimeout = null;
+        }
         try {
             // Attempt standard unpause first, falling back to play if required
             if (typeof this._player.unpause === 'function') {
@@ -5391,7 +5429,7 @@ export default class OSDController extends Component {
         // force playback resumption so the player never stays frozen forever
         this._seekResumeTimeout = setTimeout(() => {
             this._seekResumeTimeout = null;
-            if (this._seekPendingResume) {
+            if (this._seekPendingResume && !this._seekResumePlayback) {
                 log.warn('OSDController: Seek resume timeout reached (3.5s) — forcing playback resume');
                 this._seekPendingResume = false;
                 this._restoreSeekPlayback(true, true);
@@ -5406,7 +5444,7 @@ export default class OSDController extends Component {
             this._seekResumeTimeout = null;
         }
         // If playback was deferred awaiting this seek completion, resume now
-        if (this._seekPendingResume) {
+        if (this._seekPendingResume && !this._seekResumePlayback) {
             log.info('OSDController: Received seeked event — restoring deferred playback');
             this._seekPendingResume = false;
             this._restoreSeekPlayback(true, true);
@@ -5421,6 +5459,7 @@ export default class OSDController extends Component {
         this._resetSeekHold();
         this._seekRequiresConfirmation = false;
         this._seekLastInputTime = null;
+        this._lastAutomaticSeek = null;
         this._seekConfirmTime = null;
         this._seekDirection = null;
         if (this._seekDebounceTimer) {
@@ -5459,6 +5498,7 @@ export default class OSDController extends Component {
             log.info('Ignoring player seek event during active scrub session');
             return;
         }
+        this._lastAutomaticSeek = null;
 
         // Only clear OSD seek state if an uncommitted scrub session is active.
         // If this._seekTargetTicks is null, the seek was committed by OSD debounce
