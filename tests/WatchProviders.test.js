@@ -112,9 +112,9 @@ test('Jellyfin lookups use film/series TMDB IDs and skip unsupported or unidenti
 });
 
 // Exercise the actual page loader with isolated network and DOM dependencies.
-const pageSource = readFileSync(new URL('../src/pages/DetailsPage.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const pageSource = readFileSync(new URL('../src/pages/details/jellyfin/SecondaryContent.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const startLoader = pageSource.indexOf('    async _loadWatchProviders() {');
-const endLoader = pageSource.indexOf('\n    }\n', startLoader);
+const endLoader = pageSource.indexOf('\n    }', startLoader);
 const loaderBody = pageSource.slice(startLoader + '    async _loadWatchProviders() {'.length, endLoader + 6);
 function pageWith(seerr, preference = 'true') {
     const classes = new Set();
@@ -227,7 +227,7 @@ test('Jellyfin streaming services stay hidden and do not query Seerr until expli
 });
 
 test('Seerr streaming services are hidden by default and can be enabled then disabled', () => {
-    const source = readFileSync(new URL('../src/pages/SeerrDetailsPage.js', import.meta.url), 'utf8');
+    const source = readFileSync(new URL('../src/pages/details/seerr/DetailsHero.js', import.meta.url), 'utf8');
     const body = source.split('    _renderDetails() {')[1].split('        const item = this._item;')[0];
     let preference = null;
     const classes = new Set();

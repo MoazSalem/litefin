@@ -23,7 +23,7 @@ const readSrc = (relPath) => readFileSync(resolve(__dirname, '..', relPath), 'ut
 
 test('App.js & DetailsPage.js: defer details-entry player chunk prewarm until rows mount and idleGate settles', () => {
     const appSrc = readSrc('src/core/App.js');
-    const detailsSrc = readSrc('src/pages/DetailsPage.js');
+    const detailsSrc = readSrc('src/pages/details/jellyfin/DetailsPage.js');
 
     // Old un-gated 600ms timer must be gone so compilation cannot collide with row mounts
     assert.ok(!appSrc.includes('DETAILS_PREWARM_DELAY_MS'), 'Fixed 600ms details prewarm delay must be removed');

@@ -28,9 +28,9 @@ function extractMethod(source, signature) {
 }
 
 const PAGES = [
-    { file: '../src/pages/DetailsPage.js', actionsId: '#actions' },
-    { file: '../src/pages/PersonPage.js', actionsId: '#person-fav-actions' },
-    { file: '../src/pages/SeerrDetailsPage.js', actionsId: '#actions' }
+    { file: '../src/pages/details/jellyfin/DetailsPage.js', actionsId: '#actions' },
+    { file: '../src/pages/details/jellyfin/PersonPage.js', actionsId: '#person-fav-actions' },
+    { file: '../src/pages/details/seerr/SeerrDetailsPage.js', actionsId: '#actions' }
 ];
 
 function createPage({ file, actionsId }, tooltipPref) {
@@ -45,7 +45,7 @@ function createPage({ file, actionsId }, tooltipPref) {
         }
     };
     const text = { textContent: '' };
-    const actions = { contains: () => true, addEventListener() {} };
+    const actions = { contains: () => true, addEventListener() {}, removeEventListener() {} };
     const elements = { '#action-tooltip-bar': bar, '#action-tooltip-text': text, [actionsId]: actions };
 
     const context = vm.createContext({
@@ -54,15 +54,21 @@ function createPage({ file, actionsId }, tooltipPref) {
         document: { activeElement: null, documentElement: { hasAttribute: () => false } },
         window: { matchMedia: () => ({ matches: true }) },
         requestAnimationFrame: () => 0,
+        cancelAnimationFrame() {},
+        clearTimeout() {},
         setTimeout: () => 0
     });
+    const tooltips = read('../src/pages/details/shared/DetailsTooltips.js')
+        .replace(/^import .*;/gm, '')
+        .replace(/^export /gm, '');
+    vm.runInContext(tooltips, context);
     const methods = ['_getActionTooltipsMode() {', '_setupTooltipListener() {'].map((sig) =>
         extractMethod(source, sig)
     );
     const page = vm.runInContext(`({\n${methods.join(',\n')}\n})`, context);
     page.$ = (selector) => elements[selector] || null;
     page._setupTooltipListener();
-    return { page, bar, text };
+    return { page, bar, text, dispose: () => context.disposeActionTooltips(page) };
 }
 
 /** A 72px action button with its 12px margin, on the first or the wrapped second row. */
@@ -80,6 +86,16 @@ function actionButton(row, label) {
 
 for (const pageInfo of PAGES) {
     const name = pageInfo.file.split('/').pop();
+
+    test(`${name}: disposal releases the tooltip subscription, timers and listeners`, () => {
+        const { page, dispose } = createPage(pageInfo, null);
+        assert.equal(page._tooltipTimers.length, 2);
+        dispose();
+        assert.equal(page._onFocusChangedForTooltip, null);
+        assert.equal(page._tooltipTimers, null);
+        assert.equal(page._tooltipFrame, null);
+        assert.equal(page._removeTooltipListeners, null);
+    });
 
     test(`${name}: the floating label hangs from the focused button on either row`, () => {
         const { page, bar, text } = createPage(pageInfo, null); // floating text is the default

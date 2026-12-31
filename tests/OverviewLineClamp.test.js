@@ -1,3 +1,4 @@
+import { readDetailsSource } from './helpers/DetailsSource.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -124,10 +125,10 @@ test('SettingsPage has details-overview-max-lines-select and toggle-details-alwa
 });
 
 test('Details, Person, Seerr Details, and Seerr Person pages integrate getOverviewClampClass and Detailed View helpers', () => {
-    const detailsPage = readFileSync('src/pages/DetailsPage.js', 'utf8');
-    const personPage = readFileSync('src/pages/PersonPage.js', 'utf8');
-    const seerrDetailsPage = readFileSync('src/pages/SeerrDetailsPage.js', 'utf8');
-    const seerrPersonPage = readFileSync('src/pages/SeerrPersonPage.js', 'utf8');
+    const detailsPage = readDetailsSource('DetailsPage');
+    const personPage = readDetailsSource('PersonPage');
+    const seerrDetailsPage = readDetailsSource('SeerrDetailsPage');
+    const seerrPersonPage = readDetailsSource('SeerrPersonPage');
 
     for (const [name, content] of Object.entries({
         DetailsPage: detailsPage,

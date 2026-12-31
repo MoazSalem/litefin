@@ -1,3 +1,4 @@
+import { readDetailsSource } from './helpers/DetailsSource.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -164,12 +165,12 @@ test('PlayQueue: synchronization with isShufflePlay flag properly activates and 
 });
 
 test('DetailsPage: _shufflePlay delegates cleanly without premature singleton mutation', async () => {
-    const details = await readFile(new URL('../src/pages/DetailsPage.js', import.meta.url), 'utf8');
+    const details = readDetailsSource('DetailsPage');
 
     // Verify DetailsPage does not import PlayQueue directly anymore
     assert.doesNotMatch(
         details,
-        /import\s*\{\s*playQueue\s*\}\s*from\s*['"]\.\.\/core\/PlayQueue\.js['"]/,
+        /import\s*\{\s*playQueue\s*\}\s*from\s*['"](?:\.\.\/)+core\/PlayQueue\.js['"]/,
         'DetailsPage should not import playQueue singleton directly'
     );
 

@@ -1,6 +1,6 @@
+import { readDetailsSource } from './helpers/DetailsSource.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 /*
  * =========================================================================
@@ -16,7 +16,7 @@ test('DetailsPage source code verification for Season Up Next integration', () =
      * Read the DetailsPage source file to perform architectural validation
      * on the secondary content loading pipeline and season scoping logic.
      */
-    const detailsSource = readFileSync('src/pages/DetailsPage.js', 'utf8');
+    const detailsSource = readDetailsSource('DetailsPage');
 
     // 1. Verify that Season secondary content invokes _loadNextUp
     assert.ok(

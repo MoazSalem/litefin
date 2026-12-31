@@ -1,3 +1,4 @@
+import { readDetailsSource } from './helpers/DetailsSource.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -13,7 +14,7 @@ import test from 'node:test';
  */
 
 test('PersonPage source contains administrator verification for 3-dots action button', () => {
-    const personSource = readFileSync('src/pages/PersonPage.js', 'utf8');
+    const personSource = readDetailsSource('PersonPage');
 
     // Verify session retrieval and administrator policy check
     assert.ok(personSource.includes("state.get('user:data')"), 'Should retrieve active user data from StateManager');
@@ -30,7 +31,7 @@ test('PersonPage source contains administrator verification for 3-dots action bu
 });
 
 test('PersonPage implements _showMoreOptionsModal with Refresh Metadata and Edit Images options', () => {
-    const personSource = readFileSync('src/pages/PersonPage.js', 'utf8');
+    const personSource = readDetailsSource('PersonPage');
 
     // Verify method existence
     assert.ok(personSource.includes('_showMoreOptionsModal(itemId, transitionContext = null)'), 'Should declare _showMoreOptionsModal');
@@ -47,7 +48,7 @@ test('PersonPage implements _showMoreOptionsModal with Refresh Metadata and Edit
 });
 
 test('PersonPage implements _showRefreshMetadataModal and calls api.refreshItem', () => {
-    const personSource = readFileSync('src/pages/PersonPage.js', 'utf8');
+    const personSource = readDetailsSource('PersonPage');
 
     // Verify method declaration
     assert.ok(personSource.includes('_showRefreshMetadataModal(itemId, transitionContext = null)'), 'Should declare _showRefreshMetadataModal');
@@ -64,7 +65,7 @@ test('PersonPage implements _showRefreshMetadataModal and calls api.refreshItem'
 });
 
 test('PersonPage provides compatibility getters and _refreshItem lifecycle method', () => {
-    const personSource = readFileSync('src/pages/PersonPage.js', 'utf8');
+    const personSource = readDetailsSource('PersonPage');
 
     // Verify compatibility getters for modals
     assert.ok(personSource.includes('get _item()'), 'Should provide _item getter returning _person');
@@ -78,7 +79,7 @@ test('PersonPage provides compatibility getters and _refreshItem lifecycle metho
 });
 
 test('PersonPage destroy cleans up modal overlays and focus sections', () => {
-    const personSource = readFileSync('src/pages/PersonPage.js', 'utf8');
+    const personSource = readDetailsSource('PersonPage');
 
     // Verify modal overlay teardown
     assert.ok(personSource.includes("focusManager.unregister('person-more-menu')"), 'Should unregister person-more-menu');

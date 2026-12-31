@@ -1,3 +1,4 @@
+import { readDetailsSource } from './helpers/DetailsSource.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -137,7 +138,7 @@ test('ApiClient image methods dispatch to correct REST endpoints', async () => {
 });
 
 test('DetailsPage source contains admin checks and handlers for identify and edit-images', () => {
-    const detailsSource = readFileSync('src/pages/DetailsPage.js', 'utf8');
+    const detailsSource = readDetailsSource('DetailsPage');
 
     const dialogSource = readFileSync('src/components/MediaActionDialog.js', 'utf8');
     assert.ok(detailsSource.includes('new MediaActionDialog(this, this._item'));
@@ -165,14 +166,18 @@ test('BackdropManager attaches tag parameter for cache-busting on backdrop chang
 });
 
 test('DetailsPage, PersonPage, and SeerrDetailsPage have safe tooltip listeners and timer cleanup', () => {
-    const detailsSource = readFileSync('src/pages/DetailsPage.js', 'utf8');
-    const personSource = readFileSync('src/pages/PersonPage.js', 'utf8');
-    const seerrSource = readFileSync('src/pages/SeerrDetailsPage.js', 'utf8');
+    const detailsSource = readDetailsSource('DetailsPage');
+    const personSource = readDetailsSource('PersonPage');
+    const seerrSource = readDetailsSource('SeerrDetailsPage');
 
     // Verify tooltip timer cleanup on destroy
-    assert.ok(detailsSource.includes('this._tooltipTimers.forEach((t) => clearTimeout(t))'));
-    assert.ok(personSource.includes('this._tooltipTimers.forEach((t) => clearTimeout(t))'));
-    assert.ok(seerrSource.includes('this._tooltipTimers.forEach((t) => clearTimeout(t))'));
+    assert.ok(detailsSource.includes('disposeDetails(this)'));
+    assert.ok(detailsSource.includes('disposeActionTooltips(page)'));
+    for (const source of [personSource, seerrSource]) {
+        assert.ok(source.includes('disposeActionTooltips(this)'));
+    }
+    const tooltip = readFileSync('src/pages/details/shared/DetailsTooltips.js', 'utf8');
+    assert.ok(tooltip.includes('page._tooltipTimers.forEach((t) => clearTimeout(t))'));
 
     // Verify no duplicate _refreshItem in DetailsPage
     const refreshItemMatches = detailsSource.match(/async _refreshItem\(\)/g) || [];
@@ -181,7 +186,7 @@ test('DetailsPage, PersonPage, and SeerrDetailsPage have safe tooltip listeners 
 
 test('ImageEditorModal and DetailsPage preserve focus transition context and declare containers', () => {
     const editorSource = readFileSync('src/components/ImageEditorModal.js', 'utf8');
-    const detailsSource = readFileSync('src/pages/DetailsPage.js', 'utf8');
+    const detailsSource = readDetailsSource('DetailsPage');
 
     // Ensure tabsContainer and contentContainer are queried before registration
     assert.ok(editorSource.includes("const tabsContainer = overlay.querySelector('#image-tabs-container')"));

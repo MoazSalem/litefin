@@ -28,7 +28,7 @@ Refactoring a codebase that targets 12 years of Smart TV platforms with single-c
 flowchart TD
     P1["Phase 1: Architecture Probe - Single Tab (AboutTab.js)"] --> P2["Phase 2: LibraryPage Decomposition & Grid Performance (Priority Target)"]
     P2 --> P3["Phase 3: ApiClient Domain Services (3.3k lines)"]
-    P3 --> P4["Phase 4: DetailsPage & Remaining Settings Tabs"]
+    P3 --> P4["Phase 4: Shared Media and Person Details"]
     P4 --> P5["Phase 5: Player Engine & OSD Subsystem (14.8k lines)"]
 
     style P1 fill:#1e293b,stroke:#38bdf8,stroke-width:2px,color:#fff
@@ -66,14 +66,21 @@ flowchart TD
   2. Extract domain services: `AuthService.js`, `ItemsService.js`, `PlaybackService.js`, `LiveTvService.js`, `LibraryService.js`, `ServerService.js`, `SyncPlayService.js`.
   3. Ensure `ApiClient.js` re-exports all methods as a facade for complete backward compatibility.
 
-### Phase 4: Media Details & Full Settings Decomposition
-- **Targets:**
-  - [`src/pages/DetailsPage.js`](src/pages/DetailsPage.js) (6,275 lines -> < 250 lines orchestrator + hero, metadata, row controllers).
-  - [`src/pages/SettingsPage.js`](src/pages/SettingsPage.js) (extract remaining 13 tabs and reusable widgets).
-- **Milestones:**
-  1. Extract `DetailsDataController.js`, `DetailsHeroSection.js`, `DetailsMetadataSection.js`, and `DetailsRowController.js`.
-  2. Extract remaining settings tabs (`AppearanceTab`, `LayoutTab`, `PlayerTab`, `SubtitlesTab`, etc.) and widgets (`SettingsSlider`, `SettingsDropdown`).
-  3. Split [`src/styles/settings.css`](src/styles/settings.css) (2.6k lines) into component-scoped stylesheets.
+### Phase 4: Shared Media and Person Details
+
+Keep the four original entry points (`DetailsPage`, `PersonPage`, `SeerrDetailsPage`, `SeerrPersonPage`) as re-export facades, following [Settings](../src/pages/SettingsPage.js). Keep the existing routes, lazy chunks and stylesheet imports. The profile picker owns authentication and stays separate. Remaining Settings cleanup and eventual CSS work are independent follow-ups.
+
+Compose two layouts under `src/pages/details/`. Keep common behavior in `shared/`, presentation in `media/` and `person/`, and source-specific loading, actions and navigation in `jellyfin/` and `seerr/`. Keep provider dependencies out of shared modules. Reuse existing utilities, VirtualCardRow, MediaGrid, MediaPlayback, DescriptionModal and SeerrDownloadPoller. Aim for page orchestrators under 250 lines and a hard limit of 400 lines per extracted file.
+
+0. **Baseline.** Record test and build results. Capture template output across layout and tooltip settings. Move source-based tests to the responsible modules with each extraction and preserve their assertions.
+1. **Common behavior.** Share overview visibility and labels, backdrop markup, tooltip positioning and disposal. Preserve touch handling, each initial focus target and each page's overflow navigation.
+2. **People.** Share the person shell, biography and filmography switcher. Keep Jellyfin artists, appearances and administration separate from Seerr credits, image proxy handling and grid filtering.
+3. **Media.** Share layout selection, hero structure, metadata presentation and compatible virtual row mechanics. Preserve exact IDs, classes, element order and rendered content.
+4. **Seerr.** Isolate availability, request and watchlist actions, season state, ratings, status polling and focus restoration. Confirm background updates leave focused buttons stable.
+5. **Jellyfin.** Separate data loading, images, metadata, rows, actions, playback and track selection. Check seasons, episodes, music, playlists, collections, games, resume and adjacent navigation.
+6. **Lifecycle.** Verify D-pad, Back, modal return, scroll restoration, subscription disposal and repeated entry/exit. Preserve the ordering of row mounting, `markReady()`, `details:ready` and player prewarming.
+
+Apply section 3 at each extraction. Compare rendered output with the baseline and test actual remote and touch navigation where available. Record unverified device checks explicitly. Keep feature changes and CSS out of this phase.
 
 ### Phase 5: Player Engine & OSD Subsystem Modularization
 - **Targets:**

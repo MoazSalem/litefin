@@ -1,3 +1,4 @@
+import { readDetailsSource } from './helpers/DetailsSource.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -344,13 +345,13 @@ test('an update reports stale once the poller moved on, and errors keep polling 
 function methodSource(source, signature) {
     const start = source.indexOf(`\n    ${signature}`);
     assert.notEqual(start, -1, `method not found: ${signature}`);
-    const end = source.indexOf('\n    }\n', start);
+    const end = source.indexOf('\n    }', start);
     assert.notEqual(end, -1);
     return source.slice(start, end);
 }
 
 test('the page refresh path never moves focus and patches the badge in place', () => {
-    const page = readFileSync('src/pages/SeerrDetailsPage.js', 'utf8').replace(/\r\n/g, '\n');
+    const page = readDetailsSource('SeerrDetailsPage').replace(/\r\n/g, '\n');
     const refreshPath = [
         '_statusBadgeMarkup() {',
         '_renderStatus() {',

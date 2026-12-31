@@ -3,15 +3,13 @@ import { detailsPlayback } from './helpers/DetailsPlayback.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const source = readFileSync(new URL('../src/pages/DetailsPage.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-
-// Exercise the actual DetailsPage methods without initializing the TV DOM.
-function method(name, start, end, deps) {
-    const from = source.indexOf(start);
-    const to = source.indexOf(end, from + start.length);
-    assert.ok(from >= 0 && to > from, name);
-    const code = source.slice(from, to);
-    return new Function(...Object.keys(deps), 'return ({' + code + '}).' + name)(...Object.values(deps));
+// Exercise the actual sections with isolated dependencies and no TV DOM.
+function section(file, deps) {
+    const source = readFileSync(new URL('../src/pages/details/jellyfin/' + file + '.js', import.meta.url), 'utf8')
+        .replace(/^import [^;]*;/gm, '')
+        .replace(/^export /gm, '');
+    const name = file.split('/').pop();
+    return new Function(...Object.keys(deps), source + '\nreturn ' + name)(...Object.values(deps));
 }
 
 function setup(parts, snapshots = {}) {
@@ -25,14 +23,11 @@ function setup(parts, snapshots = {}) {
         $: () => ({ classList: { remove() {} } }),
         _renderVirtualRow(config) { this.row = config; }
     };
-    page._reconcileItemWithLastStopped = method('_reconcileItemWithLastStopped',
-        '    _reconcileItemWithLastStopped(item) {', '    async _loadDetails()', {
-            state: { get: (key) => snapshots[key] }
-        });
-    page._loadAdditionalParts = method('_loadAdditionalParts',
-        '    async _loadAdditionalParts() {', '    /**\n     * Render the Additional Parts row', { log, api });
-    page._renderAdditionalParts = method('_renderAdditionalParts',
-        '    _renderAdditionalParts(parts) {', '    async _loadItemCollections()', { log });
+    const logger = { create: () => log };
+    page._reconcileItemWithLastStopped = section('DetailsRefresh', {
+        logger, state: { get: (key) => snapshots[key] }
+    })._reconcileItemWithLastStopped;
+    Object.assign(page, section('rows/AdditionalParts', { logger, api }));
     Object.assign(page, detailsPlayback({
         log, api, imageService: { getParams: () => ({}) }, BackdropManager: {},
         eventBus: { emit: (event, payload) => emitted.push({ event, ...payload }) }
