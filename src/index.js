@@ -14,6 +14,7 @@ import { PlayerSettings } from './utils/PlayerSettings.js';
 import { platformInfo } from './utils/PlatformInfo.js';
 import { idleGate } from './utils/IdleGate.js';
 import { smartHubManager } from './tizen/SmartHubManager.js';
+import { bindMediaCardContextMenu } from './ui/MediaCardActions.js';
 
 const log = logger.create('Bootstrap');
 
@@ -36,6 +37,7 @@ if (typeof window !== 'undefined') {
  */
 async function bootstrap() {
     log.info('Starting Bootstrap...');
+    bindMediaCardContextMenu();
 
     // Grid can recognize gap even when Flexbox ignores it. Measure one flex layout
     // before rendering any application views.

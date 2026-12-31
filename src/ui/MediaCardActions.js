@@ -13,6 +13,7 @@ import { i18n } from '../utils/i18n.js';
 import CardRenderer from '../utils/CardRenderer.js';
 
 const log = logger.create('MediaCardActions');
+const contextActions = new WeakMap();
 const EXCLUDED_TYPES = new Set([
     'Person',
     'Artist',
@@ -27,6 +28,33 @@ const EXCLUDED_TYPES = new Set([
     'PhotoAlbum',
     'MusicGenre'
 ]);
+
+/** Handle native context menus before they reach page or card listeners. */
+export function bindMediaCardContextMenu(target = window) {
+    let press = null;
+    const rememberPress = (event) => {
+        const card = event.button === 2 ? event.target.closest?.('.media-card') : null;
+        press = card ? { card, itemId: card.dataset.itemId, x: event.clientX, y: event.clientY } : null;
+    };
+    const clearPress = () => {
+        press = null;
+    };
+    const openContextMenu = (event) => {
+        // Windows can emit contextmenu on release, after an expanding or virtual row moves the card.
+        const origin =
+            event.button === 2 && press && press.x === event.clientX && press.y === event.clientY ? press : null;
+        clearPress();
+        const card = origin?.card || event.target.closest?.('.media-card');
+        if (!card) return;
+
+        event.preventDefault();
+        if (card.isConnected === false || (origin && card.dataset.itemId !== origin.itemId)) return;
+        contextActions.get(card.closest('[data-media-actions]'))?.(event, card);
+    };
+    target.addEventListener('mousedown', rememberPress, true);
+    target.addEventListener('blur', clearPress);
+    target.addEventListener('contextmenu', openContextMenu, true);
+}
 
 /** Look up the current item at activation time. Virtual grids recycle their DOM nodes. */
 function findMediaItem(groups, id, mediaType) {
@@ -66,8 +94,7 @@ export function bindMediaActions(
         return afterUpdate?.(changed, action);
     };
 
-    const open = async (event) => {
-        const card = event.target.closest('.media-card[data-item-id]');
+    const open = async (event, card = event.target.closest?.('.media-card[data-item-id]')) => {
         if (!card || card.disabled || card.closest('.modal-overlay')) return;
         const id = card.dataset.itemId;
         if (!id || (accept && !accept(card))) return;
@@ -77,7 +104,7 @@ export function bindMediaActions(
         if (item._tmdbId && !['movie', 'tv'].includes(item._mediaType)) return;
 
         // Claim before loading the chunk. Releasing OK must never open Details as well.
-        event.preventDefault();
+        if (event.type === 'card:longpress') event.preventDefault();
         event.stopPropagation();
         if (opening || page._actionDialog?.el || page._suspended) return;
         opening = true;
@@ -118,7 +145,7 @@ export function bindMediaActions(
         }
     };
     root.addEventListener('card:longpress', open);
-    root.addEventListener('contextmenu', open);
+    contextActions.set(root, open);
 
     // Row scrollers already own touch, drag and hold on web, desktop and Android.
     // Grids and TV mouse cursors need the same gesture without horizontal scrolling.
@@ -174,7 +201,7 @@ export function bindMediaActions(
     page._subscriptions.push(() => {
         cancel();
         root.removeEventListener('card:longpress', open);
-        root.removeEventListener('contextmenu', open);
+        contextActions.delete(root);
         root.removeEventListener(down, start, true);
         root.removeEventListener('click', blockRelease, true);
     });

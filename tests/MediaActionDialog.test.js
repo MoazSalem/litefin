@@ -179,3 +179,71 @@ test('search hints wait for user data before offering toggles', async () => {
     assert.equal(dialog._visible.find((action) => action.id === 'watched').label, 'MarkUnwatched');
     assert.equal(dialog._visible.find((action) => action.id === 'favorite').label, 'RemoveFromFavorites');
 });
+
+test('window capture suppresses native card menus when rows move or have no available actions', async () => {
+    const source = readFileSync(new URL('../src/ui/MediaCardActions.js', import.meta.url), 'utf8')
+        .replace(/^import [^;]+;/gm, '')
+        .replace(/^export /gm, '');
+    const { bindMediaActions, bindMediaCardContextMenu } = vm.runInNewContext(
+        `${source}\n({ bindMediaActions, bindMediaCardContextMenu })`,
+        { logger: { create: () => ({}) }, window: {} }
+    );
+    const listeners = new Map();
+    const pageListeners = new Map();
+    bindMediaCardContextMenu({
+        addEventListener(type, listener, capture) {
+            if (type === 'mousedown' || type === 'contextmenu') assert.equal(capture, true);
+            listeners.set(type, listener);
+        }
+    });
+    let opened = 0;
+    const root = {
+        setAttribute() {},
+        addEventListener: (type, listener) => pageListeners.set(type, listener)
+    };
+    const page = {
+        el: root,
+        _subscriptions: [],
+        get _actionDialog() {
+            opened++;
+            return { el: {} };
+        }
+    };
+    bindMediaActions(page, { groups: () => [[{ Id: 'movie', Type: 'Movie' }]] });
+
+    const card = {
+        isConnected: true,
+        dataset: { itemId: 'movie' },
+        closest: (selector) => (selector === '[data-media-actions]' ? root : null)
+    };
+    const outside = { closest: () => null };
+    const cardChild = { closest: () => card };
+    const unboundCard = { closest: () => ({ isConnected: true, closest: () => null }) };
+    const dispatch = async (type, target, x = 20) => {
+        const event = new Event(type, { cancelable: true });
+        Object.defineProperties(event, {
+            target: { value: target },
+            button: { value: 2 },
+            clientX: { value: x },
+            clientY: { value: 30 }
+        });
+        await (listeners.get(type) || pageListeners.get(type))(event);
+        return event.defaultPrevented;
+    };
+
+    assert.equal(await dispatch('contextmenu', unboundCard), true);
+    assert.equal(await dispatch('contextmenu', outside), false);
+
+    await dispatch('mousedown', cardChild);
+    assert.equal(await dispatch('contextmenu', outside), true);
+    assert.equal(opened, 1);
+
+    await dispatch('mousedown', cardChild);
+    card.dataset.itemId = 'recycled';
+    assert.equal(await dispatch('contextmenu', outside), true);
+    assert.equal(opened, 1);
+    assert.equal(await dispatch('card:longpress', cardChild), false);
+
+    await dispatch('mousedown', cardChild);
+    assert.equal(await dispatch('contextmenu', outside, 100), false);
+});

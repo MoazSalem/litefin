@@ -389,7 +389,7 @@ export class VirtualCardRow {
         });
         if (isExpanding) {
             this.track.addEventListener('mousedown', (e) => {
-                if (typeof handleFocus === 'function') {
+                if (e.button === 0 && typeof handleFocus === 'function') {
                     handleFocus(e.target);
                 }
             });
