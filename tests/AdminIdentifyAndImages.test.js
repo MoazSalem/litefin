@@ -139,13 +139,15 @@ test('ApiClient image methods dispatch to correct REST endpoints', async () => {
 test('DetailsPage source contains admin checks and handlers for identify and edit-images', () => {
     const detailsSource = readFileSync('src/pages/DetailsPage.js', 'utf8');
 
+    const dialogSource = readFileSync('src/components/MediaActionDialog.js', 'utf8');
+    assert.ok(detailsSource.includes('new MediaActionDialog(this, this._item'));
     // Verify admin checks include identify and edit-images
-    assert.ok(detailsSource.includes("options.push({ id: 'identify'"));
-    assert.ok(detailsSource.includes("options.push({ id: 'edit-images'"));
+    assert.ok(dialogSource.includes("options.push({ id: 'identify'"));
+    assert.ok(dialogSource.includes("options.push({ id: 'edit-images'"));
 
     // Verify modal invocations
-    assert.ok(detailsSource.includes('IdentifyModal.show(itemId, this'));
-    assert.ok(detailsSource.includes('ImageEditorModal.show(itemId, this'));
+    assert.ok(dialogSource.includes('IdentifyModal.show(itemId, this'));
+    assert.ok(dialogSource.includes('ImageEditorModal.show(itemId, this'));
 
     // Verify _refreshItem exists
     assert.ok(detailsSource.includes('_refreshItem()'));
@@ -185,10 +187,11 @@ test('ImageEditorModal and DetailsPage preserve focus transition context and dec
     assert.ok(editorSource.includes("const tabsContainer = overlay.querySelector('#image-tabs-container')"));
     assert.ok(editorSource.includes("const contentContainer = overlay.querySelector('#image-content-container')"));
 
-    // Ensure transitionContext is consumed in _showMoreOptionsModal
-    assert.ok(detailsSource.includes('async _showMoreOptionsModal(itemId, transitionContext = null)'));
-    assert.ok(detailsSource.includes('transitionContext?.prevFocus'));
-    assert.ok(detailsSource.includes('this._hasModifiedArtwork = true'));
+    const dialog = readFileSync('src/components/MediaActionDialog.js', 'utf8');
+    assert.ok(dialog.includes('_showMoreOptionsModal(itemId, transitionContext = null)'));
+    assert.ok(dialog.includes('transitionContext?.prevFocus'));
+    assert.ok(dialog.includes('transitionContext?.hasModified'));
+    assert.ok(detailsSource.includes('onRefresh: () => this._refreshItem()'));
 
     // Ensure rich metadata is deactivated if active
     assert.ok(detailsSource.includes('if (this._isRichMetaActive)'));

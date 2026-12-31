@@ -180,9 +180,10 @@ test('DetailsPage: _shufflePlay delegates cleanly without premature singleton mu
         '_shufflePlay must delegate to _play with isShufflePlay: true'
     );
 
-    // Verify DetailsPage forwards isShufflePlay in player:play payload
+    const playback = await readFile(new URL('../src/core/MediaPlayback.js', import.meta.url), 'utf8');
+    assert.match(details, /this\._playback\(\)\.play\(options\)/);
     assert.match(
-        details,
+        playback,
         /eventBus\.emit\(['"]player:play['"],\s*\{[\s\S]*?\bisShufflePlay\b/,
         'DetailsPage._play must include isShufflePlay in eventBus player:play payload'
     );

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { detailsPlayback } from './helpers/DetailsPlayback.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -32,12 +33,10 @@ function setup(parts, snapshots = {}) {
         '    async _loadAdditionalParts() {', '    /**\n     * Render the Additional Parts row', { log, api });
     page._renderAdditionalParts = method('_renderAdditionalParts',
         '    _renderAdditionalParts(parts) {', '    async _loadItemCollections()', { log });
-    page._play = method('_play',
-        '    async _play({ resume = false', '    /**\n     * ========================================================================\n     * Shuffled Playback Entry Point', {
-            log, api, platformInfo: { isWebOS: false },
-            imageService: { getParams: () => ({}) }, BackdropManager: {},
-            eventBus: { emit: (event, payload) => emitted.push({ event, ...payload }) }
-        });
+    Object.assign(page, detailsPlayback({
+        log, api, imageService: { getParams: () => ({}) }, BackdropManager: {},
+        eventBus: { emit: (event, payload) => emitted.push({ event, ...payload }) }
+    }));
     return { page, emitted };
 }
 

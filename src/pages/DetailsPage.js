@@ -13,7 +13,9 @@ import '../styles/season.css';
 
 import Page from './Page.js';
 import { api } from '../api/index.js';
-import { getPreferredMediaSource } from '../api/DeviceProfile.js';
+import MediaPlayback, { isGame } from '../core/MediaPlayback.js';
+import { canPlayGhost, canShuffle, parentSeries, seerrTarget, selectedSource, setPlayed } from '../core/MediaActions.js';
+import MediaActionDialog from '../components/MediaActionDialog.js';
 import { router } from '../core/Router.js';
 import { eventBus } from '../core/EventBus.js';
 import { state } from '../core/StateManager.js';
@@ -24,14 +26,7 @@ import { platformInfo } from '../utils/PlatformInfo.js';
 import FavoriteButton from '../components/FavoriteButton.js';
 import { seerr } from '../api/seerrClient.js';
 import { renderWatchProviders, watchProviderRegion, watchProviderTarget } from '../utils/WatchProviders.js';
-import SubtitleEditorModal from '../components/SubtitleEditorModal.js';
-import { IdentifyModal } from '../components/IdentifyModal.js';
-import { ImageEditorModal } from '../components/ImageEditorModal.js';
 import MediaGrid from '../components/MediaGrid.js';
-import MediaInfoModal from '../components/MediaInfoModal.js';
-import TrailerDialog from '../components/TrailerDialog.js';
-import { TrailerPlayer } from '../components/TrailerPlayer.js';
-import AddToTargetModal from '../components/AddToTargetModal.js';
 import DescriptionModal from '../components/DescriptionModal.js';
 import { RichMetadataTable } from '../components/RichMetadataTable.js';
 
@@ -50,7 +45,6 @@ import { prewarmManager } from '../player/core/PrewarmManager.js';
 import { VirtualCardRow } from '../components/VirtualCardRow.js';
 import { scrollController } from '../ui/ScrollController.js';
 import { logger } from '../utils/Logger.js';
-import { toast } from '../ui/Toast.js';
 import { i18n } from '../utils/i18n.js';
 import { timeManager } from '../utils/TimeManager.js';
 import CardRenderer from '../utils/CardRenderer.js';
@@ -59,7 +53,7 @@ import { storage } from '../utils/StorageService.js';
 import { languageManager } from '../utils/LanguageManager.js';
 import { formatDate } from '../utils/TimeUtils.js';
 import { themeSongPlayer } from '../utils/ThemeSongPlayer.js';
-import { detailsIcons, settingsIcons } from '../utils/Icons.js';
+import { detailsIcons } from '../utils/Icons.js';
 import {
     escapeHtml,
     getOverviewClampClass,
@@ -232,8 +226,6 @@ class DetailsPage extends Page {
                 
                 <!-- Scrollable Content -->
                 <div class="details-content page-content">
-
-
 
                     <!-- Main Split Layout (Marked as media-row for focus scrolling) -->
                     <div class="details-main-split media-row">
@@ -589,7 +581,7 @@ class DetailsPage extends Page {
 
                 // Short delay: let the page settle visually before slamming the
                 // overlay on top. Prevents a jarring instant transition.
-                setTimeout(() => this._showRemoteTrailerPlayer(), 300);
+                setTimeout(() => this._playback().showRemoteTrailer(), 300);
             }
         } catch (err) {
             log.error('onInit failed', err);
@@ -692,8 +684,8 @@ class DetailsPage extends Page {
         // Trailer button
         const trailerBtn = this.$('.trailer-btn');
         if (trailerBtn) {
-            trailerBtn.addEventListener('mousedown', (e) => handleActivate(e, () => this._onTrailerClick()));
-            trailerBtn.addEventListener('click', (e) => handleActivate(e, () => this._onTrailerClick()));
+            trailerBtn.addEventListener('mousedown', (e) => handleActivate(e, () => this._playback().playTrailer()));
+            trailerBtn.addEventListener('click', (e) => handleActivate(e, () => this._playback().playTrailer()));
         }
 
         // Shuffle button
@@ -721,9 +713,9 @@ class DetailsPage extends Page {
         const moreBtn = this.$('.more-btn');
         if (moreBtn) {
             moreBtn.addEventListener('mousedown', (e) =>
-                handleActivate(e, () => this._showMoreOptionsModal(this._itemId))
+                handleActivate(e, () => this._showMoreOptionsModal())
             );
-            moreBtn.addEventListener('click', (e) => handleActivate(e, () => this._showMoreOptionsModal(this._itemId)));
+            moreBtn.addEventListener('click', (e) => handleActivate(e, () => this._showMoreOptionsModal()));
         }
 
         // See more button
@@ -1165,15 +1157,7 @@ class DetailsPage extends Page {
 
             // Restore persisted version selection before the hero renders, so its
             // technical details describe the version Play will use
-            const savedSourceId = storage.getItem(`mediaSource:${this._itemId}`);
-            if (savedSourceId && item.MediaSources?.some((m) => m.Id === savedSourceId)) {
-                this._selectedMediaSourceId = savedSourceId;
-            } else {
-                // Without a saved choice, start on a version this device can decode
-                // (e.g. the 1080p version when a 4K one is listed first on a 1080p panel)
-                const preferred = getPreferredMediaSource(item.MediaSources);
-                this._selectedMediaSourceId = preferred && preferred !== item.MediaSources?.[0] ? preferred.Id : null;
-            }
+            this._selectedMediaSourceId = selectedSource(item);
 
             // Render all text content immediately — only needs this._item
             this._renderHeroText();
@@ -1533,68 +1517,50 @@ class DetailsPage extends Page {
         return true;
     }
 
-    _showVersionSelectionMenu() {
-        if (!this._item?.MediaSources || this._item.MediaSources.length <= 1) return;
+    _versionSelected(id) {
+        if (this._selectedMediaSourceId === id) return;
 
-        // Map MediaSources to a format compatible with _renderTrackSelectionMenu
-        const sources = this._item.MediaSources.map((s) => ({
-            ...s,
-            Index: s.Id, // We use the ID as the index for selection
-            DisplayTitle: s.Name || i18n.t('Version') || 'Version'
-        }));
+        this._selectedMediaSourceId = id;
+        log.info('Selected Media Source ID:', id);
 
-        const currentId = this._selectedMediaSourceId || this._item.MediaSources[0].Id;
+        // Reset track selections when version changes as stream indices are source-specific
+        this._selectedAudioIndex = undefined;
+        this._selectedSubtitleIndex = undefined;
 
-        this._renderTrackSelectionMenu(i18n.t('SelectVersion'), sources, currentId, (id) => {
-            if (this._selectedMediaSourceId === id) return;
-
-            this._selectedMediaSourceId = id;
-            log.info('Selected Media Source ID:', id);
-
-            // Persist the selection so it survives back-navigation and re-visits
-            storage.setItem(`mediaSource:${this._itemId}`, id);
-
-            // Reset track selections when version changes as stream indices are source-specific
-            this._selectedAudioIndex = undefined;
-            this._selectedSubtitleIndex = undefined;
-            storage.removeItem(`track:audio:${this._itemId}`);
-            storage.removeItem(`track:subtitle:${this._itemId}`);
-
-            // =================================================================
-            // Auto-Resolve DirectPlay Audio Track for New Version
-            // =================================================================
-            // When switching to an alternative media source (e.g. 4K vs 1080p),
-            // auto-select the best audio track for the new source so background
-            // prewarming immediately generates a valid DirectPlay stream profile.
-            // =================================================================
-            const newSource = this._item.MediaSources?.find((m) => m.Id === id);
-            if (newSource) {
-                const bestStream = resolveBestAudioStream(newSource);
-                if (bestStream) {
-                    this._selectedAudioIndex = bestStream.Index;
-                    log.info(
-                        `Auto-selected DirectPlay audio track for version ${id}: ${this._selectedAudioIndex} (${bestStream.Codec})`
-                    );
-                }
+        // =================================================================
+        // Auto-Resolve DirectPlay Audio Track for New Version
+        // =================================================================
+        // When switching to an alternative media source (e.g. 4K vs 1080p),
+        // auto-select the best audio track for the new source so background
+        // prewarming immediately generates a valid DirectPlay stream profile.
+        // =================================================================
+        const newSource = this._item.MediaSources?.find((m) => m.Id === id);
+        if (newSource) {
+            const bestStream = resolveBestAudioStream(newSource);
+            if (bestStream) {
+                this._selectedAudioIndex = bestStream.Index;
+                log.info(
+                    `Auto-selected DirectPlay audio track for version ${id}: ${this._selectedAudioIndex} (${bestStream.Codec})`
+                );
             }
+        }
 
-            // Re-render hero header and technical details to reflect the selected version
-            this._renderHeroText();
-            // Re-trigger zero-latency prewarm for the newly selected version
-            if (
-                this._item &&
-                (this._item.Type === 'Movie' ||
-                    this._item.Type === 'Episode' ||
-                    this._item.Type === 'Video' ||
-                    this._item.Type === 'Trailer')
-            ) {
-                prewarmManager.prewarm(this._item, {
-                    mediaSourceId: id,
-                    audioStreamIndex: this._selectedAudioIndex,
-                    subtitleStreamIndex: this._selectedSubtitleIndex
-                });
-            }
-        });
+        // Re-render hero header and technical details to reflect the selected version
+        this._renderHeroText();
+        // Re-trigger zero-latency prewarm for the newly selected version
+        if (
+            this._item &&
+            (this._item.Type === 'Movie' ||
+                this._item.Type === 'Episode' ||
+                this._item.Type === 'Video' ||
+                this._item.Type === 'Trailer')
+        ) {
+            prewarmManager.prewarm(this._item, {
+                mediaSourceId: id,
+                audioStreamIndex: this._selectedAudioIndex,
+                subtitleStreamIndex: this._selectedSubtitleIndex
+            });
+        }
     }
 
     _loadImages() {
@@ -3686,8 +3652,7 @@ class DetailsPage extends Page {
      * @private
      */
     _isGame(item = this._item) {
-        if (!item || !item.Tags) return false;
-        return Array.isArray(item.Tags) && item.Tags.includes('JellyEmu');
+        return isGame(item);
     }
 
     /**
@@ -3767,14 +3732,7 @@ class DetailsPage extends Page {
         // Ghost Mode button visibility
         const ghostBtn = this.$('.ghost-btn');
         if (ghostBtn) {
-            // Check if SyncPlay is currently active.
-            const isSyncPlayActive = window.__syncPlayManager && window.__syncPlayManager.isEnabled;
-
-            // Check if user has toggled the preference option to hide the button entirely.
-            const isHiddenByPref = storage.getItem('pref:hideGhostMode') === 'true';
-
-            // Determine playability (non-photos and not in sync play, and not hidden by user preference).
-            const isPlayable = item.Type !== 'Photo' && !isSyncPlayActive && !isHiddenByPref;
+            const isPlayable = canPlayGhost(item);
 
             // Toggle visibility classes and keyboard accessibility index dynamically.
             if (isPlayable) {
@@ -3879,7 +3837,7 @@ class DetailsPage extends Page {
         if (shuffleBtn) {
             // Playlists get shuffle too — they are inherently sequential,
             // and shuffle is a natural interaction users expect.
-            const isShuffleable = ['Series', 'Season', 'BoxSet', 'Playlist'].includes(item.Type);
+            const isShuffleable = canShuffle(item);
             if (item.Type === 'Photo') {
                 shuffleBtn.classList.remove('hidden');
                 shuffleBtn.setAttribute('tabindex', '0');
@@ -5344,71 +5302,8 @@ class DetailsPage extends Page {
      * @returns {Promise<Object|null>} Resolved series item, or null if not applicable.
      */
     async _getParentSeriesItem() {
-        if (!this._item) return null;
-
-        // If active item is already a Series, return it immediately
-        if (this._item.Type === 'Series') {
-            return this._item;
-        }
-
-        // Only Season and Episode items belong to a parent Series
-        if (this._item.Type !== 'Season' && this._item.Type !== 'Episode') {
-            return null;
-        }
-
-        // Determine the series ID from the item metadata
-        let seriesId = this._item.SeriesId;
-
-        // For Season, ParentId in Jellyfin is the series ID
-        if (!seriesId && this._item.Type === 'Season' && this._item.ParentId) {
-            seriesId = this._item.ParentId;
-        }
-
-        // For Episode, if SeriesId is missing, resolve via season parent
-        if (!seriesId && this._item.Type === 'Episode') {
-            const seasonId = this._item.SeasonId || this._item.ParentId;
-            if (seasonId) {
-                // Check if season is already in memory cache
-                const cachedSeason = state.get(`details:season:${seasonId}`);
-                if (cachedSeason?.SeriesId) {
-                    seriesId = cachedSeason.SeriesId;
-                } else {
-                    try {
-                        const seasonItem = await api.getItem(seasonId);
-                        if (seasonItem) {
-                            state.set(`details:season:${seasonId}`, seasonItem);
-                            seriesId = seasonItem.SeriesId || seasonItem.ParentId;
-                        }
-                    } catch (err) {
-                        log.warn('Failed to resolve season parent for episode:', err);
-                    }
-                }
-            }
-        }
-
-        if (!seriesId) return null;
-
-        // Check if parent series is already cached in memory
-        let series = this._parentSeries || state.get(`details:series:${seriesId}`);
-
-        // If not cached or missing provider IDs, fetch the series from server
-        if (!series || (!series.ProviderIds && !series.SeriesTmdbId)) {
-            try {
-                series = await api.getItem(seriesId, {
-                    Fields: 'ProviderIds,SeriesTmdbId'
-                });
-                if (series) {
-                    state.set(`details:series:${seriesId}`, series);
-                    this._parentSeries = series;
-                }
-            } catch (err) {
-                log.warn(`Failed to fetch parent series ${seriesId}:`, err);
-            }
-        } else if (!this._parentSeries) {
-            this._parentSeries = series;
-        }
-
-        return series;
+        this._parentSeries = await parentSeries(this._item, this._parentSeries);
+        return this._parentSeries;
     }
 
     /**
@@ -5418,34 +5313,7 @@ class DetailsPage extends Page {
      * @returns {Promise<{ mediaType: string, tmdbId: string|number }|null>}
      */
     async _resolveSeerrTarget() {
-        if (!this._item) return null;
-
-        const type = this._item.Type;
-
-        // 1. Movie handling
-        if (type === 'Movie') {
-            const tmdbId = this._item.ProviderIds?.Tmdb || this._item.ProviderIds?.tmdb || this._item.ProviderIds?.TMDB;
-            if (!tmdbId) return null;
-            return { mediaType: 'movie', tmdbId };
-        }
-
-        // 2. TV Series, Season, and Episode handling
-        if (type === 'Series' || type === 'Season' || type === 'Episode') {
-            const series = await this._getParentSeriesItem();
-            const tmdbId =
-                series?.ProviderIds?.Tmdb ||
-                series?.ProviderIds?.tmdb ||
-                series?.ProviderIds?.TMDB ||
-                series?.SeriesTmdbId ||
-                this._item.SeriesTmdbId ||
-                this._item.SeriesProviderIds?.Tmdb ||
-                this._item.SeriesProviderIds?.tmdb;
-
-            if (!tmdbId) return null;
-            return { mediaType: 'tv', tmdbId };
-        }
-
-        return null;
+        return seerrTarget(this._item, this._parentSeries);
     }
 
     /**
@@ -5727,308 +5595,22 @@ class DetailsPage extends Page {
         });
     }
 
-    async _play({ resume = false, isShufflePlay = false, ghostMode = false, targetItem = null } = {}) {
-        /*
-         * Allow initiating playback directly from a specific target item (e.g. Part 2 or Part 3
-         * selected from the Additional Parts section on the details page).
-         */
-        let itemToPlay = targetItem || this._item;
-
-        // If this item is a JellyEmu game ROM, bypass video player completely
-        // and navigate directly to the dedicated EmulatorPage host.
-        if (this._isGame(this._item)) {
-            log.info('JellyEmu Game detected. Navigating to EmulatorPage for item ID:', this._item.Id);
-            router.navigate(`/emulator/${this._item.Id}`);
-            return;
-        }
-
-        // If it's a Live TV Program, play the parent Channel instead
-        if (this._item.Type === 'Program' && this._item.ChannelId) {
-            log.info('Live TV Program detected. Playing parent Channel instead.');
-            itemToPlay = {
-                Id: this._item.ChannelId,
-                Type: 'TvChannel',
-                Name: this._item.ChannelName || this._item.Name
-                // Pass along other context if needed, but Id and Type are the critical ones for PlayQueue
-            };
-        } else if (this._item.Type === 'BoxSet') {
-            try {
-                // Fetch first item in collection (recursive)
-                // We prefer Movies over Episodes to match the visual row priority
-                let sortBy = 'PremiereDate';
-                if (this._item?.DisplayOrder === 'SortName') {
-                    sortBy = 'SortName';
-                } else if (this._item?.DisplayOrder === 'Default') {
-                    sortBy = 'DateModified';
-                } else if (this._item?.DisplayOrder === 'PremiereDate') {
-                    sortBy = 'PremiereDate';
-                }
-
-                const sortParams = isShufflePlay ? { SortBy: 'Random' } : { SortBy: sortBy, SortOrder: 'Ascending' };
-                const [movies, episodes, audio] = await Promise.all([
-                    api.getItems({
-                        ParentId: this._item.Id,
-                        Recursive: true,
-                        IncludeItemTypes: 'Movie',
-                        Limit: 1,
-                        ...sortParams
-                    }),
-                    api.getItems({
-                        ParentId: this._item.Id,
-                        Recursive: true,
-                        IncludeItemTypes: 'Episode',
-                        Limit: 1,
-                        ...sortParams
-                    }),
-                    api.getItems({
-                        ParentId: this._item.Id,
-                        Recursive: true,
-                        IncludeItemTypes: 'Audio',
-                        Limit: 1,
-                        ...sortParams
-                    })
-                ]);
-
-                if (isShufflePlay) {
-                    const allItems = [...(movies.Items || []), ...(episodes.Items || []), ...(audio.Items || [])];
-                    if (allItems.length > 0) {
-                        itemToPlay = allItems[Math.floor(Math.random() * allItems.length)];
-                    } else {
-                        return; // Empty collection
-                    }
-                } else {
-                    if (movies.Items && movies.Items.length > 0) {
-                        itemToPlay = movies.Items[0];
-                    } else if (episodes.Items && episodes.Items.length > 0) {
-                        itemToPlay = episodes.Items[0];
-                    } else if (audio.Items && audio.Items.length > 0) {
-                        itemToPlay = audio.Items[0];
-                    } else {
-                        return; // Empty collection
-                    }
-                }
-                // If the item doesn't have a CollectionType, try to infer it from its Type
-                if (!itemToPlay.CollectionType) {
-                    if (['MusicAlbum', 'MusicArtist', 'Audio', 'MusicGenre'].includes(itemToPlay.Type)) {
-                        itemToPlay.CollectionType = 'music';
-                    } else if (['Series', 'Season', 'Episode', 'TvChannel'].includes(itemToPlay.Type)) {
-                        itemToPlay.CollectionType = 'tvshows';
-                    } else if (['Movie', 'BoxSet'].includes(itemToPlay.Type)) {
-                        itemToPlay.CollectionType = 'movies';
-                    }
-                }
-
-                // Attach context so PlayQueue knows this is a collection play.
-                // We also pass the resolved sortBy so _initBoxSetQueue can order
-                // the full queue the same way the display grid is ordered.
-                itemToPlay.contextType = 'boxset';
-                itemToPlay.contextId = this._item.Id;
-                itemToPlay.boxsetSortBy = sortBy;
-            } catch (e) {
-                log.error('Failed to play collection', e);
-                return;
-            }
-        } else if (this._item.Type === 'Season') {
-            if (this._episodes?.length > 0) {
-                let target;
-                if (isShufflePlay) {
-                    target = this._episodes[Math.floor(Math.random() * this._episodes.length)];
-                } else if (this._nextUp?.length > 0) {
-                    /*
-                     * If an upcoming episode within this season was resolved,
-                     * prioritize playing it when user triggers playback on the season.
-                     */
-                    target = this._nextUp[0];
-                    if (target.UserData?.PlaybackPositionTicks > 0) {
-                        resume = true;
-                    }
-                } else {
-                    target = this._episodes.find((ep) => !ep.UserData?.Played) || this._episodes[0];
-                }
-                itemToPlay = { ...target };
-            } else {
-                try {
-                    const fields = 'Overview,RunTimeTicks,Chapters';
-                    if (isShufflePlay) {
-                        const randomEp = await api.getItems({
-                            ParentId: this._item.Id,
-                            Recursive: true,
-                            IncludeItemTypes: 'Episode',
-                            Limit: 1,
-                            SortBy: 'Random',
-                            Fields: fields
-                        });
-                        if (randomEp && randomEp.Items && randomEp.Items.length > 0) {
-                            itemToPlay = randomEp.Items[0];
-                        } else {
-                            return;
-                        }
-                    } else {
-                        const firstEp = await api.getItems({
-                            ParentId: this._item.Id,
-                            Recursive: true,
-                            IncludeItemTypes: 'Episode',
-                            Limit: 1,
-                            SortBy: 'ParentIndexNumber,IndexNumber',
-                            Fields: fields
-                        });
-                        if (firstEp && firstEp.Items && firstEp.Items.length > 0) {
-                            itemToPlay = firstEp.Items[0];
-                        } else {
-                            return;
-                        }
-                    }
-                } catch (e) {
-                    log.error('Failed to resolve season fallback playback', e);
-                    return;
-                }
-            }
-            // Attach context so PlayQueue knows this is a season play
-            itemToPlay.contextType = 'season';
-            itemToPlay.contextId = this._item.Id;
-        } else if (this._item.Type === 'Series') {
-            if (this._episodes?.length > 0) {
-                if (isShufflePlay) {
-                    itemToPlay = this._episodes[Math.floor(Math.random() * this._episodes.length)];
-                } else {
-                    itemToPlay = this._episodes.find((ep) => !ep.UserData?.Played) || this._episodes[0];
-                }
-            } else {
-                try {
-                    if (isShufflePlay) {
-                        const randomEp = await api.getItems({
-                            ParentId: this._item.Id,
-                            Recursive: true,
-                            IncludeItemTypes: 'Episode',
-                            Limit: 1,
-                            SortBy: 'Random'
-                        });
-                        if (randomEp && randomEp.Items && randomEp.Items.length > 0) {
-                            itemToPlay = randomEp.Items[0];
-                        } else {
-                            return;
-                        }
-                    } else {
-                        // 1. Try to get "Next Up" for this series
-                        let nextUp;
-                        if (api.isEmby()) {
-                            // On Emby, /Shows/NextUp does not filter by SeriesId.
-                            // Fetch the oldest unplayed episode via /Items.
-                            const embyParams = {
-                                ParentId: this._item.Id,
-                                Recursive: true,
-                                IncludeItemTypes: 'Episode',
-                                Limit: 1,
-                                SortBy: 'ParentIndexNumber,IndexNumber',
-                                Filters: 'IsUnplayed',
-                                // Include SeriesPrimaryImageTag for complete artwork fallback chains
-                                Fields: 'SeriesPrimaryImageTag,SeriesThumbImageTag,ParentThumbImageTag,BackdropImageTags,ParentBackdropImageTags'
-                            };
-                            nextUp = await api.getItems(embyParams);
-                        } else {
-                            // On Jellyfin, query next up directly using SeriesId parameter.
-                            nextUp = await api.getNextUp({ SeriesId: this._item.Id, Limit: 1 });
-                        }
-
-                        if (nextUp && nextUp.Items && nextUp.Items.length > 0) {
-                            itemToPlay = nextUp.Items[0];
-                            // Auto-resume if it has progress
-                            if (itemToPlay.UserData?.PlaybackPositionTicks > 0) {
-                                resume = true;
-                            }
-                        } else {
-                            // 2. Fallback to first episode ever (e.g. S1E1)
-                            const firstEp = await api.getItems({
-                                ParentId: this._item.Id,
-                                Recursive: true,
-                                IncludeItemTypes: 'Episode',
-                                Limit: 1,
-                                SortBy: 'SortName'
-                            });
-                            if (firstEp && firstEp.Items && firstEp.Items.length > 0) {
-                                itemToPlay = firstEp.Items[0];
-                            }
-                        }
-                    }
-                } catch (e) {
-                    log.error('Failed to resolve series playback', e);
-                    return;
-                }
-            }
-        }
-
-        // ── Playlist playback ────────────────────────────────────────────────
-        // Playlists have no direct MediaSource, so we resolve the first item
-        // (or a random one for shuffle) and hand contextType:'playlist' to the
-        // PlayQueue so it fetches and sequences the entire list for auto-advance.
-        if (this._item.Type === 'Playlist') {
-            if (this._playlistItems?.length > 0) {
-                // Use the already-fetched items (instant, no extra network round-trip)
-                itemToPlay = isShufflePlay
-                    ? this._playlistItems[Math.floor(Math.random() * this._playlistItems.length)]
-                    : this._playlistItems[0];
-            } else {
-                // Items not yet loaded (user pressed Play before the grid rendered)
-                try {
-                    const result = await api.getPlaylistItems(this._item.Id, { Limit: 1 });
-                    if (result?.Items?.length > 0) {
-                        itemToPlay = result.Items[0];
-                    } else {
-                        log.warn('Playlist is empty, nothing to play');
-                        return;
-                    }
-                } catch (e) {
-                    log.error('Failed to resolve playlist playback item', e);
-                    return;
-                }
-            }
-            // Tag context so PlayQueue._initPlaylistQueue() builds the full ordered list
-            itemToPlay.contextType = 'playlist';
-            itemToPlay.contextId = this._item.Id;
-        }
-
-        // ====================================================================
-        // Player Transition Backdrop Reuse
-        // ====================================================================
-        // Reuse the exact cached backdrop URL rendered in _loadImages() to
-        // ensure an immediate browser cache hit without forcing the server to
-        // perform on-the-fly 4K bilinear upscaling or lossy recompression.
-        // Falls back to imageService details-backdrop settings if called early.
-        // ====================================================================
-        const backdropParams = imageService.getParams('details-backdrop');
-        const backdropUrl =
-            this._backdropUrl ||
-            BackdropManager.getBackdropUrl(this._item, {
-                maxWidth: backdropParams.maxWidth,
-                quality: backdropParams.quality
-            });
-
-        // Extract exact resume ticks when resuming playback
-        let startPositionTicks = null;
-        if (resume && !ghostMode) {
-            startPositionTicks = itemToPlay.UserData?.PlaybackPositionTicks || 0;
-        }
-
-        // The primary movie's media source and track indices are not valid for another file.
-        // Let PlayerPage resolve that part's own defaults and saved track preferences.
-        const isOtherPart = targetItem && String(targetItem.Id) !== String(this._item.Id);
-        const additionalParts = this._additionalParts;
-        eventBus.emit('player:play', {
-            item: itemToPlay,
-            additionalParts: additionalParts &&
-                (additionalParts.rootId === itemToPlay.Id || additionalParts.items.some((part) => part.Id === itemToPlay.Id))
-                ? additionalParts
-                : null,
-            reuseItem: itemToPlay === this._item && !isShufflePlay,
-            resume: ghostMode ? false : resume,
-            startPositionTicks,
-            mediaSourceId: isOtherPart ? null : this._selectedMediaSourceId,
-            audioStreamIndex: isOtherPart ? null : this._selectedAudioIndex,
-            subtitleStreamIndex: isOtherPart ? null : this._selectedSubtitleIndex,
-            backdropUrl,
-            ghostMode,
-            isShufflePlay
+    _playback() {
+        return new MediaPlayback(this, this._item, {
+            episodes: this._episodes,
+            nextUp: this._nextUp,
+            playlistItems: this._playlistItems,
+            additionalParts: this._additionalParts,
+            mediaSourceId: this._selectedMediaSourceId,
+            audioStreamIndex: this._selectedAudioIndex,
+            subtitleStreamIndex: this._selectedSubtitleIndex,
+            backdropUrl: this._backdropUrl,
+            autoChain: true
         });
+    }
+
+    _play(options) {
+        return this._playback().play(options);
     }
 
     /**
@@ -6393,726 +5975,27 @@ class DetailsPage extends Page {
         };
     }
 
-    async _showMoreOptionsModal(itemId, transitionContext = null) {
-        const oldOnBack = transitionContext?.oldOnBack || this.onBack;
-
-        // Ensure user policy & session information is fully available for permissions
-        if (!this._currentUser) {
-            this._currentUser = state.get('user:data');
-        }
-
-        // Auto-deactivate rich metadata trap if it was active to avoid trap stack conflicts
-        if (this._isRichMetaActive) {
-            this._deactivateRichMeta();
-        }
-
-        // Store focus context for restoration (prioritize transitionContext if provided)
-        if (transitionContext?.prevFocus && document.contains(transitionContext.prevFocus)) {
-            this._prevFocus = transitionContext.prevFocus;
-            this._prevSection = transitionContext.prevSection || 'details-actions';
-        } else if (!this._prevFocus || !document.contains(this._prevFocus)) {
-            const currentFocused = focusManager.getFocused();
-            if (currentFocused && document.contains(currentFocused)) {
-                this._prevFocus = currentFocused;
-                this._prevSection = focusManager.getActiveSection() || 'details-actions';
-            } else {
-                this._prevFocus =
-                    this.$('.more-btn') || this.$('.resume-btn') || this.$('.play-btn') || this.$('#actions button');
-                this._prevSection = 'details-actions';
-            }
-        }
-
-        // Record any pending artwork / metadata modifications from child modals
-        if (transitionContext?.hasModified) {
-            this._hasModifiedArtwork = true;
-        }
-
-        // Use standard track menu style modal (list of options)
-        let overlay = document.getElementById('details-more-menu');
-        if (overlay) {
-            // If already exists (possibly from a race or sub-modal return), remove it immediately
-            // to cancel any pending exit timeouts.
-            overlay.remove();
-        }
-
-        overlay = document.createElement('div');
-        overlay.id = 'details-more-menu';
-        overlay.className = 'modal-overlay visible';
-        document.body.appendChild(overlay);
-
-        const options = [];
-
-        // Episode/Song Shortcuts: Parent Navigation (Should be the first option)
-        if (this._item?.Type === 'Episode' && this._item.SeriesId) {
-            options.push({ id: 'go-to-series', label: i18n.t('GoToSeries') });
-        } else if (this._item?.Type === 'Audio' && this._item.AlbumId) {
-            options.push({ id: 'go-to-album', label: i18n.t('GoToAlbum') });
-        }
-
-        // ── Seerr Details Shortcut (Only if Seerr is configured and available) ──
-        if (!this._parentSeries && (this._item?.Type === 'Season' || this._item?.Type === 'Episode')) {
-            // Guarantee parent series metadata is loaded to retrieve Series TMDb ID
-            await this._getParentSeriesItem();
-        }
-
-        const tmdbId =
-            this._item?.ProviderIds?.Tmdb ||
-            this._item?.ProviderIds?.tmdb ||
-            this._item?.ProviderIds?.TMDB ||
-            this._item?.SeriesTmdbId ||
-            this._item?.SeriesProviderIds?.Tmdb ||
-            this._item?.SeriesProviderIds?.tmdb ||
-            this._parentSeries?.ProviderIds?.Tmdb ||
-            this._parentSeries?.ProviderIds?.tmdb ||
-            this._parentSeries?.SeriesTmdbId;
-
-        const isTvType =
-            this._item?.Type === 'Series' || this._item?.Type === 'Season' || this._item?.Type === 'Episode';
-
-        const isSeerrAvailable = await seerr.isAvailable();
-
-        if (isSeerrAvailable && tmdbId) {
-            options.push({ id: 'seerr-details', label: i18n.t('SeerrDetails') || 'Seerr Details' });
-        }
-
-        if (this._item?.MediaSources?.length > 1) {
-            options.push({ id: 'select-version', label: i18n.t('SelectVersion') });
-        }
-
-        if (this._item?.Type === 'BoxSet') {
-            options.push({ id: 'display-order', label: i18n.t('LabelDisplayOrder') || 'Display order' });
-        }
-
-        if (this._item?.MediaSources?.length > 0) {
-            options.push({ id: 'media-info', label: i18n.t('MoreMediaInfo') || 'Media Info' });
-        }
-
-        // ── Admin Permissions Check (Refresh, Identify, Edit Images) ─────────
-        // Following jellyfin-web logic: only administrators can manage metadata & images
-        if (this._currentUser?.Policy?.IsAdministrator) {
-            const i = this._item;
-            const invalidRefreshTypes = ['Timer', 'SeriesTimer', 'Program', 'TvChannel'];
-            const isLiveTv = i.CollectionType === 'livetv';
-            const isIncompleteRecording = i.Type === 'Recording' && i.Status !== 'Completed';
-
-            if (!invalidRefreshTypes.includes(i.Type) && !isLiveTv && !isIncompleteRecording) {
-                options.push({ id: 'refresh', label: i18n.t('RefreshMetadata') || 'Refresh metadata' });
-
-                // Identify Remote Metadata (supported on Movies, Series, BoxSets, MusicAlbums, Persons, etc.)
-                const invalidIdentifyTypes = [
-                    'Folder',
-                    'UserRootFolder',
-                    'CollectionFolder',
-                    'UserView',
-                    'TvChannel',
-                    'Program',
-                    'Timer',
-                    'SeriesTimer'
-                ];
-                if (!invalidIdentifyTypes.includes(i.Type)) {
-                    options.push({ id: 'identify', label: i18n.t('Identify') || 'Identify' });
-                }
-
-                // Edit Images (supported on all standard media items)
-                options.push({ id: 'edit-images', label: i18n.t('EditImages') || 'Edit Images' });
-            }
-        }
-
-        // ── Subtitle Editing Permission Check ────────────────────────────────
-        // Based on jellyfin-web canEditSubtitles logic
-        if (this._item && this._currentUser) {
-            const i = this._item;
-            const p = this._currentUser.Policy || {};
-            const isOffline = i.LocationType === 'Offline';
-            const isVirtual = i.LocationType === 'Virtual';
-            const invalidSubtitleTypes = ['TvChannel', 'Program', 'Timer', 'SeriesTimer', 'UserRootFolder', 'UserView'];
-
-            if (i.MediaType === 'Video' && !isOffline && !isVirtual && !invalidSubtitleTypes.includes(i.Type)) {
-                if (p.EnableSubtitleManagement || p.IsAdministrator) {
-                    options.push({ id: 'edit-subtitles', label: i18n.t('EditSubtitles') || 'Edit Subtitles' });
-                }
-            }
-
-            // ── Add to Playlist / Collection ────────────────────────────────────
-            // Show playlist/collection target options for supported media types.
-            // - Menus only surface actionable, permitted commands to keep interactions clean.
-            // - Playlists are user-level collections, permitted for all active accounts.
-            // - BoxSets / Collections alter shared server libraries and are strictly restricted
-            //   to administrators; hidden completely for standard users.
-            const nonPlayableTypes = ['Person', 'CollectionFolder', 'UserView', 'Folder', 'Genre', 'Studio', 'Year'];
-            if (this._item?.Id && !nonPlayableTypes.includes(this._item.Type)) {
-                // User playlist creation/addition
-                options.push({ id: 'add-to-playlist', label: i18n.t('AddToPlaylist') });
-
-                // Server collection creation/addition (Admin privilege required)
-                if (p.IsAdministrator) {
-                    options.push({ id: 'add-to-collection', label: i18n.t('AddToCollection') || 'Add to Collection' });
-                }
-            }
-
-            // ── Delete Media Permission Check ────────────────────────────────────
-            // Only show delete option if the item explicitly reports CanDelete=true
-            if (this._item.CanDelete) {
-                options.push({ id: 'delete', label: i18n.t('DeleteMedia') || 'Delete media' });
-            }
-        }
-
-        const optionsHtml =
-            options.length === 0
-                ? `
-            <div class="modal-empty-placeholder" style="padding: 24px 16px; text-align: center; opacity: 0.7; font-size: 1.1rem; pointer-events: none;" data-i18n="NoOptionsAvailable">
-                ${i18n.t('NoOptionsAvailable') || 'No options available'}
-            </div>
-        `
-                : options
-                      .map((opt, i) => {
-                          return `
-                <button class="modal-option-btn ${opt.id === 'delete' ? 'danger-action' : ''}" data-id="${opt.id}" tabindex="0">
-                    <span>${opt.label}</span>
-                </button>
-            `;
-                      })
-                      .join('');
-
-        overlay.innerHTML = `
-            <div class="settings-modal" role="dialog" aria-modal="true">
-                <div class="modal-header">
-                    <h2>${i18n.t('MoreOptions')}</h2>
-                </div>
-                <div class="modal-options">
-                    ${optionsHtml}
-                </div>
-                <div class="modal-actions">
-                    <button class="modal-action-btn" id="btn-modal-cancel" tabindex="0">${i18n.t('ButtonCancel')}</button>
-                </div>
-            </div>
-        `;
-
-        // Focus management - Register as a new section
-        const optionsContainer = overlay.querySelector('.modal-options');
-        const actionsContainer = overlay.querySelector('.modal-actions');
-        const optionsSection = 'details-more-menu';
-        const actionsSection = 'details-more-menu-actions';
-
-        this._isMoreMenuOpen = true;
-
-        // Register the options section
-        focusManager.register(optionsSection, optionsContainer, {
-            orientation: 'vertical',
-            leaveDown: actionsSection,
-            leaveUp: actionsSection,
-            enterTo: 'last'
-        });
-
-        // Register the actions section (Cancel button)
-        focusManager.register(actionsSection, actionsContainer, {
-            orientation: 'horizontal',
-            leaveUp: optionsSection,
-            onMove: (direction) => {
-                if (direction === 'down') {
-                    focusManager.setActiveSection(optionsSection, true, null, { enterTo: 'first' });
-                    return true;
-                }
-                return false;
+    _showMoreOptionsModal() {
+        if (this._actionDialog?.el) return;
+        if (this._isRichMetaActive) this._deactivateRichMeta();
+        this._actionDialog = new MediaActionDialog(this, this._item, {
+            details: true,
+            user: this._currentUser,
+            onRefresh: () => this._refreshItem(),
+            onVersion: (id) => this._versionSelected(id),
+            onOrder: () => this._showDisplayOrderMenu(),
+            onDelete: () => router.back(),
+            onScan: () => {
+                if (!this._item?.SeriesId || !this._item?.SeasonId) return;
+                this._episodes = null;
+                setTimeout(() => {
+                    if (!this._isMounted) return;
+                    this._loadEpisodes(this._item.SeriesId, this._itemId).catch(() => {});
+                    this._loadMoreFromSeason().catch(() => {});
+                }, 500);
             }
         });
-
-        // Set active immediately
-        if (options.length === 0) {
-            focusManager.setActiveSection(actionsSection);
-            setTimeout(() => {
-                const cancelBtn = overlay.querySelector('#btn-modal-cancel');
-                if (cancelBtn) focusManager.focusElement(cancelBtn);
-            }, 50);
-        } else {
-            focusManager.setActiveSection(optionsSection);
-        }
-
-        // Helper to close menu
-        this._closeMoreMenu = () => {
-            if (!this._isMoreMenuOpen) return;
-
-            this._isMoreMenuOpen = false;
-            overlay.classList.remove('visible');
-
-            // Unregister focus sections
-            focusManager.unregister(optionsSection);
-            focusManager.unregister(actionsSection);
-
-            // Clean up DOM after animation
-            setTimeout(() => {
-                if (!this._isMoreMenuOpen) overlay.remove();
-            }, 300);
-
-            // Restore focus to previous element with reliable fallback chain
-            const targetSection = this._prevSection || 'details-actions';
-            focusManager.setActiveSection(targetSection, false);
-
-            if (this._prevFocus && document.contains(this._prevFocus)) {
-                focusManager.focusElement(this._prevFocus);
-            } else {
-                const fallbackEl =
-                    this.$('.more-btn') || this.$('.resume-btn') || this.$('.play-btn') || this.$('#actions button');
-                if (fallbackEl) {
-                    focusManager.focusElement(fallbackEl);
-                } else {
-                    focusManager.setActiveSection(targetSection, true);
-                }
-            }
-
-            // Restore state
-            this._prevFocus = null;
-            this._prevSection = null;
-            this.onBack = oldOnBack;
-
-            // If artwork or metadata was modified during the modal flow, refresh details page now that focus is safely restored
-            if (this._hasModifiedArtwork) {
-                this._hasModifiedArtwork = false;
-                if (typeof this._refreshItem === 'function') {
-                    this._refreshItem();
-                }
-            }
-        };
-
-        this.onBack = () => {
-            this._closeMoreMenu();
-            return true;
-        };
-
-        // Click outside to close
-        overlay.onclick = (e) => {
-            if (e.target === overlay) this._closeMoreMenu();
-        };
-
-        // Bind click events for options
-        overlay.querySelectorAll('.modal-option-btn').forEach((btn) => {
-            btn.onclick = (e) => {
-                e.stopPropagation();
-                const id = btn.dataset.id;
-                log.debug(`Selected more-option: ${id}`);
-
-                if (id === 'go-to-series') {
-                    this._closeMoreMenu(); // Close FIRST to restore focus/handler
-                    router.navigate(`/details/${this._item.SeriesId}`);
-                } else if (id === 'go-to-album') {
-                    this._closeMoreMenu();
-                    router.navigate(`/details/${this._item.AlbumId}`);
-                } else if (id === 'select-version') {
-                    // Snapshot focus state BEFORE closing the more-menu, because
-                    // _closeMoreMenu() nulls out _prevFocus / _prevSection, which
-                    // _renderTrackSelectionMenu would then capture as null — causing
-                    // focus to be lost when the version menu closes.
-                    const versionPrevFocus = this._prevFocus;
-                    const versionPrevSection = this._prevSection;
-
-                    // Tear down the more-menu without the normal focus-restore path
-                    this._isMoreMenuOpen = false;
-                    overlay.classList.remove('visible');
-                    focusManager.unregister(optionsSection);
-                    focusManager.unregister(actionsSection);
-                    setTimeout(() => overlay.remove(), 300);
-                    this._prevFocus = null;
-                    this._prevSection = null;
-                    this.onBack = oldOnBack;
-
-                    // Re-seed focus state so the version menu restores correctly
-                    this._prevFocus = versionPrevFocus;
-                    this._prevSection = versionPrevSection;
-
-                    this._showVersionSelectionMenu();
-                } else if (id === 'display-order') {
-                    // Similar to select-version, we close this menu but keep focus state
-                    const versionPrevFocus = this._prevFocus;
-                    const versionPrevSection = this._prevSection;
-
-                    this._isMoreMenuOpen = false;
-                    overlay.classList.remove('visible');
-                    focusManager.unregister(optionsSection);
-                    focusManager.unregister(actionsSection);
-                    setTimeout(() => overlay.remove(), 300);
-                    this._prevFocus = null;
-                    this._prevSection = null;
-                    this.onBack = oldOnBack;
-
-                    this._prevFocus = versionPrevFocus;
-                    this._prevSection = versionPrevSection;
-
-                    this._showDisplayOrderMenu();
-                } else if (id === 'media-info') {
-                    // Close menu but DON'T restore focus yet (MediaInfo will take it)
-                    this._isMoreMenuOpen = false;
-                    overlay.classList.remove('visible');
-                    focusManager.unregister('details-more-menu');
-                    focusManager.unregister('details-more-menu-actions');
-                    setTimeout(() => overlay.remove(), 300);
-
-                    // Chain to Media Info with full context
-                    MediaInfoModal.show(itemId, this, {
-                        prevFocus: this._prevFocus,
-                        prevSection: this._prevSection,
-                        fromMoreOptions: true,
-                        oldOnBack: oldOnBack
-                    });
-                } else if (id === 'seerr-details') {
-                    this._closeMoreMenu();
-                    const targetMediaType = isTvType ? 'tv' : 'movie';
-                    router.navigate(`/seerr/${targetMediaType}/${tmdbId}`);
-                } else if (id === 'refresh') {
-                    this._isMoreMenuOpen = false;
-                    overlay.classList.remove('visible');
-                    focusManager.unregister('details-more-menu');
-                    focusManager.unregister('details-more-menu-actions');
-                    setTimeout(() => overlay.remove(), 300);
-
-                    this._showRefreshMetadataModal(itemId, {
-                        prevFocus: this._prevFocus,
-                        prevSection: this._prevSection,
-                        fromMoreOptions: true,
-                        oldOnBack: oldOnBack
-                    });
-                } else if (id === 'identify') {
-                    this._isMoreMenuOpen = false;
-                    overlay.classList.remove('visible');
-                    focusManager.unregister('details-more-menu');
-                    focusManager.unregister('details-more-menu-actions');
-                    setTimeout(() => overlay.remove(), 300);
-
-                    IdentifyModal.show(itemId, this, {
-                        prevFocus: this._prevFocus,
-                        prevSection: this._prevSection,
-                        fromMoreOptions: true,
-                        oldOnBack: oldOnBack
-                    });
-                } else if (id === 'edit-images') {
-                    this._isMoreMenuOpen = false;
-                    overlay.classList.remove('visible');
-                    focusManager.unregister('details-more-menu');
-                    focusManager.unregister('details-more-menu-actions');
-                    setTimeout(() => overlay.remove(), 300);
-
-                    ImageEditorModal.show(itemId, this, {
-                        prevFocus: this._prevFocus,
-                        prevSection: this._prevSection,
-                        fromMoreOptions: true,
-                        oldOnBack: oldOnBack
-                    });
-                } else if (id === 'edit-subtitles') {
-                    this._isMoreMenuOpen = false;
-                    overlay.classList.remove('visible');
-                    focusManager.unregister('details-more-menu');
-                    focusManager.unregister('details-more-menu-actions');
-                    setTimeout(() => overlay.remove(), 300);
-
-                    SubtitleEditorModal.show(itemId, this, {
-                        prevFocus: this._prevFocus,
-                        prevSection: this._prevSection,
-                        fromMoreOptions: true,
-                        oldOnBack: oldOnBack
-                    });
-                } else if (id === 'add-to-playlist' || id === 'add-to-collection') {
-                    // Defensively verify admin permissions if collection mode is selected
-                    if (id === 'add-to-collection' && !this._currentUser?.Policy?.IsAdministrator) {
-                        log.warn('Unauthorized attempt to trigger AddToTargetModal in collection mode');
-                        this._closeMoreMenu();
-                        return;
-                    }
-
-                    this._isMoreMenuOpen = false;
-                    overlay.classList.remove('visible');
-                    focusManager.unregister('details-more-menu');
-                    focusManager.unregister('details-more-menu-actions');
-                    setTimeout(() => overlay.remove(), 300);
-
-                    const mode = id === 'add-to-collection' ? 'collection' : 'playlist';
-                    AddToTargetModal.show(this, itemId, mode, {
-                        prevFocus: this._prevFocus,
-                        prevSection: this._prevSection,
-                        fromMoreOptions: true,
-                        oldOnBack: oldOnBack
-                    });
-                } else if (id === 'delete') {
-                    // Transition to confirmation dialog
-                    this._showDeleteConfirmation(itemId);
-                }
-            };
-        });
-
-        // Bind cancel button
-        overlay.querySelector('#btn-modal-cancel').onclick = (e) => {
-            e.stopPropagation();
-            this._closeMoreMenu();
-        };
-    }
-
-    /**
-     * Show Refresh Metadata Modal
-     */
-    _showRefreshMetadataModal(itemId, transitionContext = null) {
-        const oldOnBack = transitionContext?.oldOnBack || this.onBack;
-        const prevFocus = transitionContext?.prevFocus || focusManager.getFocused();
-        const prevSection = transitionContext?.prevSection || focusManager.getActiveSection();
-
-        let overlay = document.getElementById('details-refresh-menu');
-        if (overlay) overlay.remove();
-
-        overlay = document.createElement('div');
-        overlay.id = 'details-refresh-menu';
-        overlay.className = 'modal-overlay visible';
-        document.body.appendChild(overlay);
-
-        const options = [
-            { id: 'scan', label: i18n.t('ScanForNewAndUpdatedFiles'), mode: 'Default', replace: false },
-            { id: 'missing', label: i18n.t('SearchForMissingMetadata'), mode: 'FullRefresh', replace: false },
-            { id: 'all', label: i18n.t('ReplaceAllMetadata'), mode: 'FullRefresh', replace: true }
-        ];
-
-        const optionsHtml = options
-            .map(
-                (opt) => `
-                <button class="modal-option-btn" data-id="${opt.id}" tabindex="0">
-                    <span>${opt.label}</span>
-                </button>
-            `
-            )
-            .join('');
-
-        overlay.innerHTML = `
-            <div class="settings-modal" role="dialog" aria-modal="true">
-                <div class="modal-header">
-                    <h2>${i18n.t('RefreshMetadata')}</h2>
-                </div>
-                <div class="modal-options">
-                    ${optionsHtml}
-                </div>
-                <div class="modal-actions">
-                    <button class="modal-action-btn" id="btn-refresh-cancel" tabindex="0">${i18n.t('ButtonCancel')}</button>
-                </div>
-            </div>
-        `;
-
-        const _close = (restoreFocus = true) => {
-            this.onBack = oldOnBack;
-            overlay.classList.remove('visible');
-            setTimeout(() => overlay.remove(), 300);
-
-            if (restoreFocus) {
-                if (prevFocus) focusManager.focusElement(prevFocus);
-                if (prevSection) focusManager.setActiveSection(prevSection, false);
-            }
-        };
-
-        const onSelect = async (optId) => {
-            const opt = options.find((o) => o.id === optId);
-            if (!opt) return;
-
-            try {
-                await api.refreshItem(itemId, {
-                    MetadataRefreshMode: opt.mode,
-                    ImageRefreshMode: opt.mode,
-                    ReplaceAllMetadata: opt.replace,
-                    ReplaceAllImages: opt.replace
-                });
-
-                // ── Purge ALL cached data so every page re-fetches fresh ───
-                // The ETag cache can return stale 304-cached bodies for the
-                // same URL — wiping it ensures the next request gets a 200.
-                api.clearEtagCache();
-
-                // Wipe all home and details page in-memory caches so the
-                // next visit to any page fetches fresh data from the server.
-                state.clearByPrefix('home:');
-                state.clearByPrefix('details:');
-
-                // Also clear the rendered-row cache used by the homepage
-                state.delete('home:pageCache');
-
-                // Notify kept-alive pages (Home, Library) so they refresh rows
-                // containing this item when the user navigates back.
-                eventBus.emit('item:metadataChanged', {
-                    itemId,
-                    scope: 'item',
-                    seriesId: this._item?.SeriesId || null,
-                    seasonId: this._item?.SeasonId || null
-                });
-
-                // ── Re-fetch current page's episode data ─────────────────────
-                // The server may still be processing the scan, but clearing
-                // the cache and re-fetching gives the best chance of showing
-                // up-to-date content without requiring a page navigation.
-                if (this._item?.SeriesId && this._item?.SeasonId) {
-                    const cacheKey = `details:episodes:${this._item.SeriesId}:${this._item.SeasonId}`;
-                    state.delete(cacheKey);
-                    this._episodes = null;
-
-                    // Fire re-fetch after a short delay to let the server
-                    // begin processing before we re-render the sections.
-                    setTimeout(() => {
-                        if (!this._isMounted) return;
-                        this._loadEpisodes(this._item.SeriesId, this._itemId).catch(() => {});
-                        this._loadMoreFromSeason().catch(() => {});
-                    }, 500);
-                }
-
-                toast.show(i18n.t('MessageRefreshQueued'));
-            } catch (e) {
-                log.error('Failed to queue metadata refresh', e);
-                toast.show(i18n.t('MessageRefreshFailed'));
-            }
-        };
-
-        const section = 'details-refresh-menu';
-        const actionsSection = 'details-refresh-actions';
-
-        focusManager.register(section, overlay.querySelector('.modal-options'), {
-            orientation: 'vertical',
-            circular: false,
-            leaveDown: actionsSection
-        });
-
-        focusManager.register(actionsSection, overlay.querySelector('.modal-actions'), {
-            orientation: 'horizontal',
-            leaveUp: section
-        });
-
-        focusManager.setActiveSection(section);
-
-        overlay.querySelectorAll('.modal-option-btn').forEach((btn) => {
-            btn.onclick = (e) => {
-                e.stopPropagation();
-                onSelect(btn.dataset.id);
-                _close();
-            };
-        });
-
-        overlay.querySelector('#btn-refresh-cancel').onclick = (e) => {
-            e.stopPropagation();
-            _close();
-        };
-
-        this.onBack = () => {
-            if (transitionContext?.fromMoreOptions) {
-                _close(false);
-                this._showMoreOptionsModal(itemId);
-            } else {
-                _close();
-            }
-            return true;
-        };
-    }
-
-    /**
-     * Show a confirmation dialog before deleting media
-     * @param {string} itemId - ID of the item to delete
-     */
-    _showDeleteConfirmation(itemId) {
-        log.info('Showing delete confirmation for:', itemId);
-
-        // Reuse standard modal styles but with danger branding
-        let overlay = document.getElementById('details-delete-confirm');
-        if (overlay) overlay.remove();
-
-        overlay = document.createElement('div');
-        overlay.id = 'details-delete-confirm';
-        overlay.className = 'modal-overlay visible delete-modal';
-        document.body.appendChild(overlay);
-
-        overlay.innerHTML = `
-            <div class="settings-modal confirm-modal danger" role="dialog" aria-modal="true">
-                <div class="modal-header">
-                    <h2 class="danger-title">${i18n.t('DeleteMediaConfirmTitle')}</h2>
-                </div>
-                <div class="modal-body" style="padding: 0 40px 20px 40px;">
-                    <p class="confirm-message" style="margin-bottom: 16px; font-size: 1.3rem;">${i18n.t('DeleteMediaConfirmMessage')}</p>
-                    <p class="confirm-item-name" style="font-weight: 700; color: var(--jf-accent); font-size: 1.4rem;">${i18n.ensureBiDi(this._item?.Name || '')}</p>
-                </div>
-                <div class="modal-actions horizontal" style="justify-content: center; padding-bottom: 30px;">
-                    <button class="modal-action-btn focusable danger" id="btn-delete-confirm" tabindex="0" style="margin-right: 20px;">${i18n.t('Delete')}</button>
-                    <button class="modal-action-btn focusable" id="btn-delete-cancel" tabindex="0">${i18n.t('ButtonCancel')}</button>
-                </div>
-            </div>
-        `;
-
-        const section = 'details-delete-confirm';
-        focusManager.register(section, overlay.querySelector('.modal-actions'), {
-            orientation: 'horizontal',
-            defaultElement: '#btn-delete-cancel' // Default to Cancel for safety
-        });
-
-        focusManager.setActiveSection(section);
-
-        const oldOnBack = this.onBack;
-
-        const close = () => {
-            overlay.classList.remove('visible');
-            focusManager.unregister(section);
-            setTimeout(() => overlay.remove(), 300);
-
-            // Restore previous back handler
-            this.onBack = oldOnBack;
-
-            // Bring focus back to the "Delete" option in the more menu if it's still open
-            if (this._isMoreMenuOpen) {
-                focusManager.setActiveSection('details-more-menu');
-                const deleteBtn = document.querySelector('.modal-option-btn[data-id="delete"]');
-                if (deleteBtn) focusManager.focusElement(deleteBtn);
-            }
-        };
-
-        // Bind back button
-        this.onBack = () => {
-            close();
-            return true; // Stop propagation
-        };
-
-        overlay.querySelector('#btn-delete-confirm').onclick = async (e) => {
-            e.stopPropagation();
-            await this._handleDelete(itemId);
-            overlay.remove(); // Remove immediately on success to avoid double clicks
-        };
-
-        overlay.querySelector('#btn-delete-cancel').onclick = (e) => {
-            e.stopPropagation();
-            close();
-        };
-
-        overlay.onclick = (e) => {
-            if (e.target === overlay) close();
-        };
-    }
-
-    /**
-     * Execute the item deletion API call
-     * @param {string} itemId - ID of the item to delete
-     */
-    async _handleDelete(itemId) {
-        log.info('Deleting item:', itemId);
-
-        try {
-            // Show loading state if we have a way, or just proceed
-            await api.delete(`/Items/${itemId}`);
-            log.info('Item deleted successfully');
-
-            // Success feedback
-            eventBus.emit('notify', {
-                text: i18n.t('Success'),
-                type: 'success'
-            });
-
-            // If we are on the details page for this item, we must leave
-            // Close all modals first
-            if (this._closeMoreMenu) this._closeMoreMenu();
-
-            // Navigate back to parent or home
-            setTimeout(() => {
-                router.back();
-            }, 100);
-        } catch (error) {
-            log.error('Failed to delete item:', error);
-            eventBus.emit('notify', {
-                text: i18n.t('LabelFailed'),
-                type: 'error'
-            });
-        }
+        this._actionDialog.mount(document.body);
     }
 
     /**
@@ -7120,8 +6003,8 @@ class DetailsPage extends Page {
      */
     _showDisplayOrderMenu() {
         const oldOnBack = this.onBack;
-        const prevFocus = this._prevFocus;
-        const prevSection = this._prevSection;
+        const prevFocus = focusManager.getFocused();
+        const prevSection = focusManager.getActiveSection();
 
         let overlay = document.getElementById('details-display-order-menu');
         if (overlay) overlay.remove();
@@ -7286,28 +6169,12 @@ class DetailsPage extends Page {
      * in the standard getItem response.
      */
     _updateTrailerButton() {
-        const item = this._item;
-
-        this._hasLocalTrailers = (item.LocalTrailerCount || 0) > 0;
-        this._hasRemoteTrailers = !!(item.RemoteTrailers && item.RemoteTrailers.length > 0);
-
-        // Fallback Crawler Activation: Force remote trailers flag for standard media
-        // if the node proxy is enabled, since the crawler can fetch them dynamically.
-        const isStandardMedia = ['Movie', 'Series', 'Season'].includes(item.Type);
-        const mode = PlayerSettings.get('trailerPlaybackMode');
-        const isProxyEnabled = mode === 'internal_proxy' && PlayerSettings.canUseTrailerProxy();
-
-        if (!this._hasRemoteTrailers && isStandardMedia && isProxyEnabled) {
-            this._hasRemoteTrailers = true;
-            this._isProxyFallback = true;
-        } else {
-            this._isProxyFallback = false;
-        }
+        const { local, remote } = this._playback().trailers;
 
         const btn = this.$('.trailer-btn');
         if (!btn) return;
 
-        if (this._hasLocalTrailers || this._hasRemoteTrailers) {
+        if (local || remote) {
             // Reveal the button and make it focusable
             btn.classList.remove('hidden');
             btn.setAttribute('tabindex', '0');
@@ -7316,10 +6183,6 @@ class DetailsPage extends Page {
             focusManager.invalidateCache('details-actions');
             // Re-evaluate mobile portrait 2-row balancing with the new trailer button
             this._balanceMobileActionRows();
-
-            log.debug(
-                `Trailer button visible — local: ${this._hasLocalTrailers}, remote: ${this._hasRemoteTrailers} (Fallback: ${this._isProxyFallback})`
-            );
         }
     }
 
@@ -7435,253 +6298,6 @@ class DetailsPage extends Page {
         router.navigate(`/details/${targetEpisode.Id}`);
     }
 
-    /**
-     * Called when the trailer button is pressed.
-     *
-     * Decision tree:
-     *   - Both local AND remote trailers exist → show TrailerDialog selection
-     *   - Only local  → play immediately via native player
-     *   - Only remote → open inline iframe player (Phase 2)
-     */
-    _onTrailerClick() {
-        const hasLocal = this._hasLocalTrailers;
-        const hasRemote = this._hasRemoteTrailers;
-
-        if (hasLocal && hasRemote) {
-            // ----------------------------------------------------------------
-            // Auto-chain mode: skip the dialog entirely and play the local
-            // trailer immediately via the native player. When it ends (or the
-            // user presses Next on the OSD), the remote player opens instead.
-            // ----------------------------------------------------------------
-            if (PlayerSettings.get('trailerAutoChain')) {
-                this._playLocalTrailerThenChain();
-                return;
-            }
-
-            // Both available and auto-chain is OFF — let the user choose
-            TrailerDialog.show(
-                { hasLocal, hasRemote },
-                this,
-                () => this._playLocalTrailer(),
-                () => this._showRemoteTrailerPlayer()
-            );
-            return;
-        }
-
-        // Only one type available — skip the dialog entirely
-        if (hasLocal) {
-            this._playLocalTrailer();
-            return;
-        }
-        if (hasRemote) {
-            this._showRemoteTrailerPlayer();
-            return;
-        }
-    }
-
-    /**
-     * Fetch local trailers from the server and route the first one
-     * into the native player via the standard eventBus player:play event.
-     *
-     * Local trailers are proper Jellyfin items with their own Ids,
-     * so the existing player pipeline handles them without any modifications.
-     */
-    async _playLocalTrailer() {
-        try {
-            const trailers = await api.getLocalTrailers(this._itemId);
-
-            if (!trailers || trailers.length === 0) {
-                // Shouldn't normally happen (button is gated on LocalTrailerCount > 0),
-                // but guard against stale data anyway.
-                log.warn('getLocalTrailers returned empty for item', this._itemId);
-                toast.show(i18n.t('NoLocalTrailersFound') || 'No local trailers found.');
-                return;
-            }
-
-            const trailerItem = trailers[0];
-            const parentName = this._item?.Name || this._item?.OriginalTitle || 'Video';
-
-            // Jellyfin often names local trailers generically (e.g. "Trailer" or "Trailers").
-            // Prefix it with the parent item's name so it looks good in the OSD title.
-            // e.g. "Inception - Trailer (2010)" instead of "Trailers (2010)".
-            if (trailerItem.Name) {
-                // If it's just "trailer" or "trailers", or starts with the parent name, clean it up.
-                if (/^(trailer|trailers|official trailer)s?$/i.test(trailerItem.Name.trim())) {
-                    trailerItem.Name = `${parentName} - Trailer`;
-                } else if (!trailerItem.Name.toLowerCase().startsWith(parentName.toLowerCase())) {
-                    // Capitalize 'trailers' if it's oddly lowercased by the backend
-                    let tName = trailerItem.Name;
-                    if (tName === 'trailers') tName = 'Trailer';
-                    trailerItem.Name = `${parentName} - ${tName}`;
-                }
-            } else {
-                trailerItem.Name = `${parentName} - Trailer`;
-            }
-
-            // Sync the year so the OSD displays the Movie's year, not the trailer file's metadata year
-            if (this._item && this._item.ProductionYear) {
-                trailerItem.ProductionYear = this._item.ProductionYear;
-            } else {
-                delete trailerItem.ProductionYear;
-            }
-
-            log.info(`Playing local trailer "${trailerItem.Name}" (${trailerItem.Id})`);
-
-            // ================================================================
-            // Local Trailer Backdrop Alignment
-            // ================================================================
-            // Match the exact _loadImages parameters and pre-cached image URL
-            // so the loading screen seamlessly displays the parent background.
-            // ================================================================
-            const backdropParams = imageService.getParams('details-backdrop');
-            const backdropUrl =
-                this._backdropUrl ||
-                BackdropManager.getBackdropUrl(this._item, {
-                    maxWidth: backdropParams.maxWidth,
-                    quality: backdropParams.quality
-                });
-
-            // Emit the standard player:play event — same path as normal item playback.
-            // No resume position, no audio/subtitle override.
-            eventBus.emit('player:play', {
-                item: trailerItem,
-                resume: false,
-                backdropUrl
-            });
-        } catch (err) {
-            log.error('Failed to load local trailers', err);
-            toast.show(i18n.t('ErrorFetchingTrailers') || 'Could not load trailers.');
-        }
-    }
-
-    /**
-     * Auto-chain mode entry point.
-     *
-     * Writes a pending-chain intent to StateManager (a global in-memory
-     * singleton that persists across page instances), then launches the local
-     * trailer via the standard native player pipeline.
-     *
-     * When the local trailer finishes, the router calls router.back() which
-     * destroys PlayerPage and creates a fresh DetailsPage instance. onInit()
-     * on that fresh instance reads and clears the state flag, then calls
-     * _showRemoteTrailerPlayer() automatically.
-     *
-     * Navigation stack:
-     *   Details page (at rest)
-     *     → PlayerPage  (/player/<localTrailerId>/false)
-     *       → router.back() destroys PlayerPage, creates DetailsPage
-     *     ← DetailsPage.onInit() detects flag → _showRemoteTrailerPlayer()
-     *       → user presses Back in remote player → overlay closes
-     *       → Details page (at rest) ✅
-     */
-    async _playLocalTrailerThenChain() {
-        try {
-            const trailers = await api.getLocalTrailers(this._itemId);
-
-            if (!trailers || trailers.length === 0) {
-                log.warn('getLocalTrailers returned empty for item', this._itemId);
-                toast.show(i18n.t('NoLocalTrailersFound') || 'No local trailers found.');
-                return;
-            }
-
-            const trailerItem = trailers[0];
-            const parentName = this._item?.Name || this._item?.OriginalTitle || 'Video';
-
-            // Override generic local trailer names with the parent item's name
-            // so it reads cleanly in the player OSD.
-            if (trailerItem.Name) {
-                // If it's just "trailer" or "trailers", or starts with the parent name, clean it up.
-                if (/^(trailer|trailers|official trailer)s?$/i.test(trailerItem.Name.trim())) {
-                    trailerItem.Name = `${parentName} - Trailer`;
-                } else if (!trailerItem.Name.toLowerCase().startsWith(parentName.toLowerCase())) {
-                    // Capitalize 'trailers' if it's oddly lowercased by the backend
-                    let tName = trailerItem.Name;
-                    if (tName === 'trailers') tName = 'Trailer';
-                    trailerItem.Name = `${parentName} - ${tName}`;
-                }
-            } else {
-                trailerItem.Name = `${parentName} - Trailer`;
-            }
-
-            // Sync the year so the OSD displays the Movie's year, not the trailer file's metadata year
-            if (this._item && this._item.ProductionYear) {
-                trailerItem.ProductionYear = this._item.ProductionYear;
-            } else {
-                delete trailerItem.ProductionYear;
-            }
-
-            log.info(`[AutoChain] Playing local trailer "${trailerItem.Name}" (${trailerItem.Id}), remote will follow`);
-
-            // ================================================================
-            // Auto-Chain Trailer Backdrop Alignment
-            // ================================================================
-            // Ensure identical parameters to _loadImages for instant cache hit.
-            // ================================================================
-            const backdropParams = imageService.getParams('details-backdrop');
-            const backdropUrl =
-                this._backdropUrl ||
-                BackdropManager.getBackdropUrl(this._item, {
-                    maxWidth: backdropParams.maxWidth,
-                    quality: backdropParams.quality
-                });
-
-            // ----------------------------------------------------------------
-            // Write the chain intent to persistent in-memory state BEFORE
-            // navigating. The router will destroy this DetailsPage instance
-            // during navigation, so we cannot use an instance-level flag or
-            // EventBus listener. StateManager is a global singleton that
-            // outlives any individual page, making it the correct tool here.
-            // ----------------------------------------------------------------
-            state.set('details:autoChainRemote', this._itemId);
-            log.info('[AutoChain] Wrote state flag for item', this._itemId);
-
-            // Kick off the native player via the standard pipeline
-            eventBus.emit('player:play', {
-                item: trailerItem,
-                resume: false,
-                backdropUrl
-            });
-        } catch (err) {
-            log.error('[AutoChain] Failed to load local trailer for chain', err);
-            toast.show(i18n.t('ErrorFetchingTrailers') || 'Could not load trailers.');
-        }
-    }
-
-    _showRemoteTrailerPlayer() {
-        // --------------------------------------------------------------------
-        // Stop background ambient theme music instantly when starting a
-        // remote trailer. This prevents audio overlap since remote trailers
-        // are loaded inside a custom iframe overlay rather than navigating
-        // away to the dedicated native player page.
-        // --------------------------------------------------------------------
-        themeSongPlayer.stopInstant();
-
-        const mode = PlayerSettings.get('trailerPlaybackMode');
-
-        let trailers = this._item.RemoteTrailers || [];
-        if (this._isProxyFallback && trailers.length === 0) {
-            trailers = [
-                {
-                    Name: (this._item.Name || this._item.OriginalTitle || 'Video') + ' Trailer',
-                    Url: '',
-                    IsProxyFallback: true,
-                    TmdbId: this._item.ProviderIds?.Tmdb,
-                    ItemName: this._item.OriginalTitle || this._item.Name,
-                    ItemYear: this._item.ProductionYear,
-                    ItemType: this._item.Type
-                }
-            ];
-        }
-
-        if (mode === 'external') {
-            TrailerPlayer.launchExternal(trailers, this);
-        } else if (mode === 'internal_iframe') {
-            TrailerPlayer.showLegacy(trailers, this);
-        } else {
-            TrailerPlayer.show(trailers, this);
-        }
-    }
-
     // ============================================================================
 
     _setupFavoriteButton() {
@@ -7747,68 +6363,18 @@ class DetailsPage extends Page {
         }
 
         try {
-            if (isPlayed) {
-                await api.unmarkPlayed(this._itemId);
-                if (btn) {
-                    btn.classList.remove('active');
-                    btn.innerHTML = detailsIcons.watchedOutline;
-                }
-            } else {
-                await api.markPlayed(this._itemId);
-                if (btn) {
-                    btn.classList.add('active');
-                    btn.innerHTML = detailsIcons.watchedFilled;
-                }
+            await setPlayed(this._item, !isPlayed);
+            if (btn) {
+                btn.classList.toggle('active', !isPlayed);
+                btn.innerHTML = isPlayed ? detailsIcons.watchedOutline : detailsIcons.watchedFilled;
             }
-
-            this._item.UserData = this._item.UserData || {};
-            this._item.UserData.Played = !isPlayed;
-            // Toggling played state resets resume position on the server
-            this._item.UserData.PlaybackPositionTicks = 0;
-
-            this._updateCachedPlayedStatus();
+            this._refreshPlayedEpisode();
         } catch (error) {
             log.error('Failed to toggle watched', error);
         }
     }
 
-    _updateCachedPlayedStatus() {
-        const itemId = this._itemId;
-        const userData = this._item.UserData;
-
-        // 1. Patch library:state:* caches (library page grid items)
-        const allState = state.getAll();
-        for (const [key, val] of Object.entries(allState)) {
-            if (key.startsWith('library:state:') && val?.stateData?.items) {
-                const match = val.stateData.items.find(({ Id }) => Id === itemId);
-                if (match) match.UserData = { ...match.UserData, ...userData };
-            }
-        }
-
-        // 2. Patch details:episodes:* caches (season episode lists)
-        for (const [key, episodes] of Object.entries(allState)) {
-            if (key.startsWith('details:episodes:') && Array.isArray(episodes)) {
-                const match = episodes.find((ep) => ep.Id === itemId);
-                if (match) match.UserData = { ...match.UserData, ...userData };
-            }
-        }
-
-        // 3. Delete home:pageCache — row structure depends on server-side filters
-        // (e.g. continue watching = PlaybackPositionTicks > 0), so patching individual
-        // item UserData isn't enough. Force a full refetch on next HomePage visit.
-        state.delete('home:pageCache');
-
-        // 4. Broadcast the change so kept-alive Home/Library instances can patch
-        // cards in place and selectively refresh server-filtered rows on resume.
-        eventBus.emit('item:userDataChanged', {
-            itemId,
-            userData: { ...userData },
-            seriesId: this._item?.SeriesId || null,
-            seasonId: this._item?.SeasonId || null,
-            type: this._item?.Type || null
-        });
-
-        // 5. Re-render the More from Season row if on an Episode page
+    _refreshPlayedEpisode() {
         if (this._item?.Type === 'Episode' && this._item.SeriesId && this._item.SeasonId) {
             this._refreshMoreFromSeason();
         }
@@ -7829,16 +6395,8 @@ class DetailsPage extends Page {
 
     async _resetProgress() {
         try {
-            // Use unmarkPlayed API - this clears PlaybackPositionTicks AND marks as unwatched.
-            // Jellyfin doesn't have a dedicated "reset progress" endpoint.
-            // DELETE /Users/{userId}/PlayedItems/{itemId} does both.
-            await api.unmarkPlayed(this._itemId);
-
-            // Update local state to reflect changes
-            if (this._item.UserData) {
-                this._item.UserData.PlaybackPositionTicks = 0;
-                this._item.UserData.Played = false;
-            }
+            await setPlayed(this._item, false);
+            this._refreshPlayedEpisode();
 
             // Refresh button visibility
             this._updateButtons();
@@ -7889,6 +6447,7 @@ class DetailsPage extends Page {
     }
 
     destroy() {
+        this._actionDialog?.destroy();
         // --------------------------------------------------------------------
         // Flag this instance as destroyed.
         // This acts as a circuit breaker for any pending, asynchronous API calls

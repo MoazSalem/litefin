@@ -15,6 +15,12 @@ import { detailsIcons } from '../utils/Icons.js';
 
 const log = logger.create('FavoriteButton');
 
+export async function setFavorite(itemId, favorite) {
+    if (favorite) await api.markFavorite(itemId);
+    else await api.unmarkFavorite(itemId);
+    eventBus.emit('item:userDataChanged', { itemId, userData: { IsFavorite: favorite } });
+}
+
 class FavoriteButton extends Component {
     constructor(config = {}) {
         super(config);
@@ -53,13 +59,8 @@ class FavoriteButton extends Component {
 
     async toggle() {
         try {
-            if (this.isFavorite) {
-                await api.unmarkFavorite(this.itemId);
-                this.isFavorite = false;
-            } else {
-                await api.markFavorite(this.itemId);
-                this.isFavorite = true;
-            }
+            await setFavorite(this.itemId, !this.isFavorite);
+            this.isFavorite = !this.isFavorite;
 
             // Update UI properly (without nesting buttons)
             if (this.el) {
@@ -81,13 +82,6 @@ class FavoriteButton extends Component {
 
             // Notify parent
             this.onChange(this.isFavorite);
-
-            // Broadcast favorite change so kept-alive pages (Home, Library) can
-            // patch the matching card badge in place on resume without refetching.
-            eventBus.emit('item:userDataChanged', {
-                itemId: this.itemId,
-                userData: { IsFavorite: this.isFavorite }
-            });
         } catch (error) {
             log.error('Failed to toggle', error);
         }

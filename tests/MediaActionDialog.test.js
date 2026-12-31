@@ -1,0 +1,147 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+function setup(overrides = {}, admin = false) {
+    const calls = [];
+    const item = {
+        Id: 'movie',
+        Type: 'Movie',
+        MediaType: 'Video',
+        Name: 'A Movie',
+        UserData: { PlaybackPositionTicks: 1230000000 },
+        MediaSources: [{ Id: 'a' }, { Id: 'b' }],
+        ...overrides
+    };
+    const api = {
+        getItem: async () => item,
+        markPlayed: async (id) => calls.push(['watched', id]),
+        unmarkPlayed: async (id) => calls.push(['unwatched', id]),
+        delete: async (path) => calls.push(['delete', path]),
+        clearEtagCache() {}
+    };
+    const context = vm.createContext({
+        api,
+        window: {},
+        logger: { create: () => ({ info() {}, error: assert.fail }) },
+        state: { get() {}, getAll: () => ({}), delete() {} },
+        storage: { getItem() {} },
+        getPreferredMediaSource() {},
+        i18n: { t: (key, args) => args?.[0] || key },
+        toast: { show() {} },
+        seerr: { isAvailable: async () => false },
+        PlayerSettings: { get() {} },
+        eventBus: { emit: (name, data) => calls.push([name, data]) },
+        BackdropManager: { getBackdropUrl() {} },
+        imageService: { getParams: () => ({}) },
+        Component: class {
+            destroy() {
+                this.el = null;
+            }
+        }
+    });
+    for (const name of ['core/MediaActions', 'core/MediaPlayback', 'components/MediaActionDialog']) {
+        const source = readFileSync(new URL('../src/' + name + '.js', import.meta.url), 'utf8')
+            .replace(/^import [^;]+;/gm, '')
+            .replace(/^export (default )?/gm, '')
+            .replace('const log =', 'var log =');
+        vm.runInContext(source, context);
+    }
+    const Dialog = vm.runInContext('MediaActionDialog', context);
+    const dialog = new Dialog({}, item, {
+        user: { Policy: { IsAdministrator: admin } },
+        onUserData: (changed) => calls.push(['patch', changed.UserData]),
+        onDelete: (id) => calls.push(['refresh', id])
+    });
+    // No DOM needed for command resolution and execution.
+    dialog.el = {};
+    dialog._list = () => {
+        dialog._visible = dialog._actions();
+    };
+    dialog._list();
+    const ids = () => Array.from(dialog._visible, (opt) => opt.id);
+    return { dialog, ids, calls, api };
+}
+
+test('Home shows playback and navigation first, then adds authorized actions inline', async () => {
+    const { dialog, ids } = setup({ Type: 'Episode', SeriesId: 's', SeasonId: 'season', CanDelete: true });
+    assert.equal(dialog._visible[0].label, '2:03');
+    assert.ok(ids().includes('go-to-season') && ids().includes('go-to-series'));
+    assert.ok(!ids().includes('delete'));
+    await dialog._load();
+    for (const id of [
+        'resume',
+        'play',
+        'reset',
+        'ghost',
+        'select-version',
+        'media-info',
+        'add-to-playlist',
+        'delete'
+    ]) {
+        assert.ok(ids().includes(id), id);
+    }
+    for (const id of [
+        'shuffle',
+        'refresh',
+        'edit-images',
+        'edit-subtitles',
+        'add-to-collection',
+        'more',
+        'manage',
+        'audio',
+        'subtitle'
+    ]) {
+        assert.ok(!ids().includes(id), id);
+    }
+});
+
+test('Details and Home share admin actions, and admin alone does not grant delete', async () => {
+    const { dialog, ids } = setup({ Type: 'Series', UserData: {} }, true);
+    await dialog._load();
+    assert.ok(ids().includes('shuffle'));
+    assert.ok(!ids().includes('resume'));
+    const home = ids();
+    dialog._options.details = true;
+    dialog._list();
+    for (const id of ['identify', 'refresh', 'edit-images', 'edit-subtitles', 'add-to-collection']) {
+        assert.ok(home.includes(id) && ids().includes(id), id);
+    }
+    assert.ok(!ids().includes('play') && !home.includes('delete'));
+});
+
+test('Home resume, restart and ghost mode launch with the correct return route and position', async () => {
+    for (const id of ['resume', 'play', 'ghost']) {
+        const { dialog, calls } = setup();
+        await dialog._choose(id);
+        const [[event, request]] = calls;
+        assert.equal(event, 'player:play');
+        assert.equal(request.fromBrowse, true);
+        assert.equal(request.ghostMode, id === 'ghost');
+        assert.equal(request.startPositionTicks, id === 'resume' ? 1230000000 : null);
+    }
+});
+
+test('reset uses the shared unwatch endpoint once, clears progress and patches Home', async () => {
+    const { dialog, calls } = setup();
+    await Promise.all([dialog._choose('reset'), dialog._choose('reset')]);
+    assert.deepEqual(
+        calls.map((c) => c[0]),
+        ['unwatched', 'item:userDataChanged', 'patch']
+    );
+    assert.equal(calls[2][1].PlaybackPositionTicks, 0);
+    assert.equal(calls[2][1].Played, false);
+});
+
+test('late metadata cannot reopen a dismissed menu or grant missing delete permission', async () => {
+    const { dialog, api, ids } = setup({ CanDelete: true }, true);
+    api.getItem = async () => ({ Id: 'movie' });
+    await dialog._load();
+    assert.ok(!ids().includes('delete'));
+    const pending = setup().dialog;
+    const request = pending._load();
+    pending.destroy();
+    await request;
+    assert.equal(pending._loaded, false);
+});

@@ -1,3 +1,4 @@
+import { detailsPlayback } from './helpers/DetailsPlayback.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -361,14 +362,12 @@ async function createDetailsLaunch(detailsItem, scope, options = {}, additionalP
         state: { set: (key, value) => (handOver[key] = value) },
         router: { getCurrentPath: () => '/details/movie', navigate: (nextPath) => (path = nextPath) }
     });
-    const details = readFileSync(new URL('../src/pages/DetailsPage.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-    const playStart = details.indexOf('\n    async _play(');
-    const playEnd = details.indexOf('\n    }\n', playStart);
-    const { _play } = vm.runInNewContext(`({${details.slice(playStart, playEnd + 6)}})`, {
+    const playback = detailsPlayback({
         eventBus: { emit: (event, payload) => requestPlay(payload) },
         imageService: { getParams: () => ({}) }
     });
-    await _play.call({
+    await playback._play.call({
+        ...playback,
         _item: detailsItem,
         _additionalParts: additionalParts,
         _isGame: () => false,

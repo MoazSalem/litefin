@@ -46,6 +46,7 @@ import { lazyLoader } from '../utils/LazyLoader.js';
 import { storage } from '../utils/StorageService.js';
 import { logger } from '../utils/Logger.js';
 import { i18n } from '../utils/i18n.js';
+import { platformInfo } from '../utils/PlatformInfo.js';
 import { imageCache } from '../utils/ImageCache.js';
 import { imageService } from '../utils/ImageService.js';
 import CardRenderer from '../utils/CardRenderer.js';
@@ -487,6 +488,7 @@ class HomePage extends Page {
     }
 
     onSuspend() {
+        this._actionDialog?.destroy();
         // Free HTTP slots for the next page, like onDestroyed does, and start no
         // background work while hidden (playback needs the network and the CPU)
         imageCache.cancel();
@@ -618,8 +620,18 @@ class HomePage extends Page {
         }
     }
 
+    // Serialize changes made from successive dialogs and on return from playback.
+    // An earlier failed refresh must not prevent the next one from running.
+    _queueRowRefresh(refresh) {
+        const next = (this._rowRefresh || Promise.resolve()).then(() => {
+            if (this._isMounted && !this._suspended) return refresh();
+        });
+        this._rowRefresh = next.catch(() => {});
+        return next;
+    }
+
     /**
-     * Apply targeted item changes collected while Home was suspended:
+     * Apply targeted item changes from the dialog or collected while Home was suspended:
      * - UserData updates patch card DOM badges in place with zero extra fetches
      *   for normal rows, and re-fetch only server-filtered rows (resume, next-up,
      *   latest when hidePlayedInLatest is active, or parent series rows).
@@ -628,9 +640,7 @@ class HomePage extends Page {
      * @private
      */
     async _applyPendingItemChanges(userDataChanges, metadataIds, metadataAll, imagesChanged) {
-        if (this._softRefreshing) return;
-        this._softRefreshing = true;
-        try {
+        return this._queueRowRefresh(async () => {
             const rowsToRefetch = new Set();
             const forceReplaceIds = new Set();
             let refreshHero = false;
@@ -760,9 +770,7 @@ class HomePage extends Page {
             }
 
             this._savePageCache();
-        } finally {
-            this._softRefreshing = false;
-        }
+        });
     }
 
     /**
@@ -773,9 +781,7 @@ class HomePage extends Page {
      * @private
      */
     async _softRefreshRows() {
-        if (this._softRefreshing) return;
-        this._softRefreshing = true;
-        try {
+        return this._queueRowRefresh(async () => {
             const descriptors = this._getRowDescriptors();
             const byId = new Map(descriptors.map((d) => [d.id, d]));
             const rowIds = Array.from(this._rowRegistry.keys());
@@ -796,9 +802,7 @@ class HomePage extends Page {
                 this._replaceRow(desc, current, items || []);
             }
             this._savePageCache();
-        } finally {
-            this._softRefreshing = false;
-        }
+        });
     }
 
     /**
@@ -972,6 +976,7 @@ class HomePage extends Page {
     }
 
     onDestroyed() {
+        this._actionDialog?.destroy();
         this._isMounted = false;
         // Disarm any pending row-render stagger gate left open during navigation
         this._rowRenderGateActive = false;
@@ -3744,23 +3749,99 @@ class HomePage extends Page {
     // Delegated Event Listeners
     // =========================================================================
 
-    /**
-     * Attaches delegated event listeners to the stable #home-rows container.
-     *
-     * Using event delegation means we only have TWO listeners total for the
-     * entire page, regardless of how many rows or cards exist. This avoids
-     * the memory/performance overhead of per-card listeners.
-     */
+    /** Open actions only for real library items, never synthetic discovery cards or library links. */
+    async _openCardActions(event) {
+        const card = event.target.closest('.media-row .media-card');
+        const itemId = card?.dataset.itemId;
+        if (!itemId || card.dataset.contextType === 'library' || isHssPseudoId(itemId)) return;
+        const rowId = card.closest('section[data-row-id]')?.dataset.rowId;
+        const item = this._rowRegistry.get(rowId)?.virtualRow?.items.find((entry) => entry?.Id === itemId);
+        const excluded = [
+            'Person', 'Artist', 'MusicArtist', 'AlbumArtist', 'CollectionFolder', 'UserView', 'Folder', 'Genre',
+            'Studio', 'Year'
+        ];
+        if (!item || excluded.includes(item.Type)) return;
+
+        // Claim synchronously so keyup cannot navigate while the dialog chunk loads.
+        event.preventDefault();
+        event.stopPropagation();
+        if (this._openingActions || this._actionDialog?.el || this._suspended) return;
+        this._openingActions = true;
+        focusManager.focusElement(card);
+        try {
+            const { default: MediaActionDialog } = await import('../components/MediaActionDialog.js');
+            if (
+                !this._isMounted ||
+                this._suspended ||
+                !document.contains(card) ||
+                card.dataset.itemId !== itemId ||
+                focusManager.getFocused() !== card
+            ) return;
+            if (storage.getItem('pref:disableFocusRestore') !== 'true') {
+                state.set('home:lastFocusedItem', { itemId, rowId });
+            }
+            const refresh = () => {
+                if (!this._isMounted || this._suspended) return;
+                return this._applyPendingItemChanges(null, new Set([itemId]), false, true)
+                    .catch((err) => log.warn('Failed to refresh Home after media edit', err));
+            };
+            this._actionDialog = new MediaActionDialog(this, item, {
+                reconcile: (full) => this._reconcileItemPlaybackState(full),
+                onRefresh: refresh,
+                onScan: refresh,
+                onDelete: refresh,
+                onUserData: (changed) => {
+                    const changes = new Map([[itemId, { userData: changed.UserData, seriesId: changed.SeriesId }]]);
+                    const parents = ['Series', 'Season'].includes(changed.Type) ? new Set([itemId]) : null;
+                    return this._applyPendingItemChanges(changes, parents, false, false);
+                }
+            });
+            this._actionDialog.mount(document.body);
+        } catch (err) {
+            log.error('Could not open media actions', err);
+            eventBus.emit('notify', { text: i18n.t('LabelFailed'), type: 'error' });
+        } finally {
+            this._openingActions = false;
+        }
+    }
+
+    /** Delegate to the stable container so newly mounted and recycled cards work too. */
     _attachDelegatedListeners() {
         const container = this.$('#home-rows');
         if (!container) return;
 
-        // ── Click / Mousedown → Navigate ──────────────────────────────────────
-        // We handle both mousedown (fast/snappy) and click (standard/fallback).
-        // This parity with Sidebar.js ensures a responsive "snap" when selecting cards.
+        const openActions = (event) => this._openCardActions(event);
+        container.addEventListener('card:longpress', openActions);
+        container.addEventListener('contextmenu', openActions);
+
+        // TV cursors (including the Magic Remote) bypass the web/Android
+        // pointer scrollers and send mouse events instead of a D-pad press.
+        if (platformInfo.isWebOS || platformInfo.isTizen) {
+            let timer;
+            const cancel = () => clearTimeout(timer);
+            container.addEventListener('mousedown', (e) => {
+                cancel();
+                const card = e.target.closest('.media-card');
+                if (e.button !== 0 || !card) return;
+                const itemId = card.dataset.itemId;
+                timer = setTimeout(() => {
+                    if (!this._isMounted || this._suspended || card.dataset.itemId !== itemId) return;
+                    card.dispatchEvent(new CustomEvent('card:longpress', {
+                        bubbles: true, cancelable: true, detail: { card, itemId, pointerType: 'mouse' }
+                    }));
+                }, 500);
+            });
+            container.addEventListener('mouseup', cancel);
+            container.addEventListener('mouseout', (e) => {
+                const card = e.target.closest('.media-card');
+                if (card && !card.contains(e.relatedTarget)) cancel();
+            });
+            this._subscriptions.push(cancel);
+        }
         let lastActivateTime = 0;
 
         const handleActivate = (e) => {
+            if (this._openingActions || this._actionDialog?.el) return;
             const card = e.target.closest('.media-card');
             if (!card?.dataset?.itemId) return;
 

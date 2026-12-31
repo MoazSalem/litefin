@@ -1,0 +1,48 @@
+.media-actions .settings-modal {
+    width: 680px;
+}
+
+.media-actions .modal-header h2 {
+    padding: 12px 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.media-action-subtitle {
+    color: var(--jf-text-secondary);
+    font-size: 1rem;
+    padding-bottom: 12px;
+    overflow-wrap: break-word;
+}
+
+.media-action-subtitle:empty {
+    display: none;
+}
+
+.media-action-progress {
+    height: 4px;
+    background: var(--jf-background);
+    margin-bottom: 8px;
+}
+
+.media-action-progress > div {
+    height: 100%;
+    background: var(--jf-accent);
+}
+
+.media-actions .danger-action:not(.focused):not(:focus) {
+    color: var(--jf-error);
+}
+
+.media-actions .modal-option-btn {
+    flex-shrink: 0;
+    min-height: 64px;
+    margin-bottom: 6px;
+    padding: 12px 20px;
+}
+
+.media-actions [data-id="details"],
+.media-actions [data-id="delete"] {
+    margin-top: 12px;
+}
