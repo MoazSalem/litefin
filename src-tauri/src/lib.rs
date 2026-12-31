@@ -81,14 +81,14 @@ pub fn run() {
     // -------------------------------------------------------------------------
     #[cfg(not(target_os = "android"))]
     {
-        builder = builder
-            .plugin(tauri_plugin_window_state::Builder::default().build())
-            .plugin(
-                tauri_plugin_opener::Builder::new()
-                    .open_js_links_on_click(false)
-                    .build(),
-            );
+        builder = builder.plugin(tauri_plugin_window_state::Builder::default().build());
     }
+
+    builder = builder.plugin(
+        tauri_plugin_opener::Builder::new()
+            .open_js_links_on_click(false)
+            .build(),
+    );
 
     let context = tauri::generate_context!();
     #[cfg(desktop)]

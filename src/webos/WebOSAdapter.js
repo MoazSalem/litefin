@@ -972,6 +972,25 @@ class WebOSAdapter {
         return this._deviceInfo;
     }
 
+    wakeTrailerService(onFailure) {
+        const uri = 'luna://org.litefin.app.service';
+        if (window.webOS?.service?.request) {
+            window.webOS.service.request(uri, {
+                method: 'discover',
+                parameters: { subscribe: false },
+                onFailure
+            });
+        } else if (typeof window.PalmServiceBridge !== 'undefined') {
+            this._callPalmServiceBridge(uri + '/discover', { subscribe: false }, (reply) => {
+                try {
+                    if (JSON.parse(reply).returnValue === false) onFailure(reply);
+                } catch (_) {
+                    onFailure(reply);
+                }
+            });
+        }
+    }
+
     /**
      * Launch the native YouTube application on LG WebOS TVs and navigate
      * directly to the specified video.

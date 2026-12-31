@@ -315,6 +315,7 @@ async function createIpk(buildDir, outputDir, finalName, includeServices = true)
     // built-in cpSync — avoids xcopy/cp platform differences and path issues.
     console.info(`Staging WebOS build: ${buildDir} → ${stagingDir}`);
     cpSync(buildDir, stagingDir, { recursive: true });
+    if (!includeServices || !existsSync('services')) markTrailerServiceUnavailable(stagingDir);
 
     /*
      * Remove Tizen-specific files that ares-package doesn't recognise and
@@ -544,6 +545,12 @@ async function packageUltraLegacy() {
     await createWgt(buildDir, wgtName, /* includeServices */ true);
 }
 
+function markTrailerServiceUnavailable(buildDir) {
+    const indexPath = path.join(buildDir, 'index.html');
+    const html = readFileSync(indexPath, 'utf8');
+    writeFileSync(indexPath, html.replace(/<html\b/i, '<html data-trailer-service="unavailable"'));
+}
+
 async function packageUltraLegacyNoService() {
     const buildDir = 'dist/ultra-legacy';
     const stagingDir = `${buildDir}-no-service-staging`;
@@ -565,6 +572,7 @@ async function packageUltraLegacyNoService() {
      * for the UL no-service Tizen build.
      */
     await stripServiceFromConfig(stagingDir, /* stripSetting */ true, 'LitefinApp.litefin');
+    markTrailerServiceUnavailable(stagingDir);
 
     copySignatures(stagingDir);
     console.info(`Creating ${wgtName}...`);

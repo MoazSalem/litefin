@@ -1814,24 +1814,10 @@ html[data-litefin-touch] .settings-modal .modal-option-btn {
     height: 100%;
     /* Keep embed positioned underneath our custom native player OSD */
     z-index: 1;
-    /* Hard overflow clipping to trim away overscanned external player title bars */
     overflow: hidden;
 }
 
-/*
- * ============================================================================
- * Remote Trailer Iframe & Host Container Sizing and Isolation
- * ============================================================================
- * YouTube's embed player displays a title header bar and watermark links by
- * default and whenever pointer activity is detected.
- *
- * 1. pointer-events: none completely isolates the iframe from mouse and magic
- *    remote hover, ensuring YouTube never activates its internal hover chrome.
- * 2. transform: scale(1.15) applies a slight hardware-accelerated overscan
- *    that pushes YouTube's top title bar and bottom watermark completely outside
- *    the visible viewport boundary without impacting playback performance.
- * ============================================================================
- */
+/* Keep the embed at its viewport size to avoid resampling its video and UI layers. */
 .trailer-iframe-container #yt-player-host,
 .trailer-iframe-container iframe {
     position: absolute;
@@ -1845,20 +1831,16 @@ html[data-litefin-touch] .settings-modal .modal-option-btn {
     padding: 0;
     /* Disallow direct pointer interaction to prevent YouTube hover UI triggers */
     pointer-events: none;
-    /* Hardware accelerated GPU scale to crop top title bar and bottom logo */
-    transform: scale(1.15);
-    transform-origin: center center;
 }
 
 /*
  * Fallback mode override:
  * When the iframe API handshake cannot be established, fallback mode relies
- * on native controls. Restore default pointer events and 1:1 scaling.
+ * on native controls, so allow pointer input.
  */
 .trailer-iframe-container.trailer-fallback-mode #yt-player-host,
 .trailer-iframe-container.trailer-fallback-mode iframe {
     pointer-events: auto;
-    transform: none;
 }
 
 /* Make sure the custom OSD overlays the iframe correctly */

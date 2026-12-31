@@ -177,6 +177,7 @@ test('webOS trailer screensaver: repeated trailer reports change nothing', () =>
 
 /** TrailerPlayer state handlers on stub DOM elements. */
 function createTrailerPlayer() {
+    const proxyOrigin = 'http://127.0.0.1:8123';
     const eventBus = createEventBus();
     const document = { hidden: false, removeEventListener() {} };
     const element = () => ({ innerHTML: '', textContent: '', style: {}, value: 0 });
@@ -192,6 +193,7 @@ function createTrailerPlayer() {
         {
             eventBus,
             document,
+            PROXY_ORIGIN: proxyOrigin,
             window: { removeEventListener() {} },
             osdIcons: { play: 'play', pause: 'pause' },
             PlayerSettings: { get: () => null },
@@ -206,6 +208,7 @@ function createTrailerPlayer() {
         _reportedPlaying: false,
         _isPlaying: true,
         _isProxy: true,
+        _proxyIframe: { contentWindow: {} },
         _playPauseBtn: element(),
         _titleEl: element(),
         _currentTimeEl: element(),
@@ -224,33 +227,37 @@ function createTrailerPlayer() {
     });
     player._offAppHidden = eventBus.on('app:hidden', () => player._reportTrailerPlaying(false));
     const trailerEvents = () => eventBus.emitted.filter((e) => e.startsWith('trailer:'));
-    return { player, eventBus, document, actions, trailerEvents };
+    const proxy = (msg) => player._onProxyMessage({
+        origin: proxyOrigin,
+        source: player._proxyIframe.contentWindow,
+        data: { __ytbridge: true, ...msg }
+    });
+    return { player, eventBus, document, actions, proxy, trailerEvents };
 }
 
 test('TrailerPlayer: YouTube API states are reported once per change, buffering keeps the last state', () => {
     const { player, actions, trailerEvents } = createTrailerPlayer();
     player._ytPlayer = { getVideoData: () => ({}) };
 
-    player._onYTStateChange({ data: 3, target: {} }); // buffering before the first frame
+    player._onYTStateChange({ data: 3, target: player._ytPlayer }); // buffering before the first frame
     assert.deepStrictEqual(trailerEvents(), []);
 
-    player._onYTStateChange({ data: 1, target: {} });
-    player._onYTStateChange({ data: 3, target: {} });
-    player._onYTStateChange({ data: 1, target: {} });
+    player._onYTStateChange({ data: 1, target: player._ytPlayer });
+    player._onYTStateChange({ data: 3, target: player._ytPlayer });
+    player._onYTStateChange({ data: 1, target: player._ytPlayer });
     assert.deepStrictEqual(trailerEvents(), ['trailer:playing']);
 
-    player._onYTStateChange({ data: 2, target: {} });
+    player._onYTStateChange({ data: 2, target: player._ytPlayer });
     assert.deepStrictEqual(trailerEvents(), ['trailer:playing', 'trailer:paused']);
 
-    player._onYTStateChange({ data: 1, target: {} });
-    player._onYTStateChange({ data: 0, target: {} }); // ended: next trailer
+    player._onYTStateChange({ data: 1, target: player._ytPlayer });
+    player._onYTStateChange({ data: 0, target: player._ytPlayer }); // ended: next trailer
     assert.deepStrictEqual(trailerEvents(), ['trailer:playing', 'trailer:paused', 'trailer:playing', 'trailer:paused']);
     assert.deepStrictEqual(actions, ['next']);
 });
 
 test('TrailerPlayer: the proxy player (webOS default) reports from state changes and the time heartbeat', () => {
-    const { player, trailerEvents } = createTrailerPlayer();
-    const proxy = (msg) => player._onProxyMessage({ data: { __ytbridge: true, ...msg } });
+    const { proxy, trailerEvents } = createTrailerPlayer();
 
     proxy({ type: 'time', t: 0, d: 90000, s: -1 }); // unstarted
     proxy({ type: 'title', data: 'Trailer', s: -1 });
@@ -270,8 +277,8 @@ test('TrailerPlayer: the proxy player (webOS default) reports from state changes
 });
 
 test('TrailerPlayer: in the background a trailer does not count as playing until the heartbeat reports it again', () => {
-    const { player, eventBus, document, trailerEvents } = createTrailerPlayer();
-    const heartbeat = (s) => player._onProxyMessage({ data: { __ytbridge: true, type: 'time', t: 1, d: 2, s } });
+    const { proxy, eventBus, document, trailerEvents } = createTrailerPlayer();
+    const heartbeat = (s) => proxy({ type: 'time', t: 1, d: 2, s });
 
     heartbeat(1);
     document.hidden = true;

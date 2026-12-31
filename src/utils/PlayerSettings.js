@@ -992,6 +992,12 @@ const STORAGE_PREFIX = 'player:';
  * Provides get/set/reset functionality for all player-related preferences
  */
 export const PlayerSettings = {
+    canUseTrailerProxy() {
+        return (platformInfo.isTizen || platformInfo.isWebOS) &&
+            document.documentElement.getAttribute('data-trailer-service') !== 'unavailable' &&
+            this.get('enableBackgroundService') !== false;
+    },
+
     /**
      * Get a setting value
      * @param {string} key - Setting key from DEFAULTS

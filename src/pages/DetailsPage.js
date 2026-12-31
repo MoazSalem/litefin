@@ -7295,7 +7295,7 @@ class DetailsPage extends Page {
         // if the node proxy is enabled, since the crawler can fetch them dynamically.
         const isStandardMedia = ['Movie', 'Series', 'Season'].includes(item.Type);
         const mode = PlayerSettings.get('trailerPlaybackMode');
-        const isProxyEnabled = mode === 'internal_proxy' && PlayerSettings.get('enableBackgroundService') !== false;
+        const isProxyEnabled = mode === 'internal_proxy' && PlayerSettings.canUseTrailerProxy();
 
         if (!this._hasRemoteTrailers && isStandardMedia && isProxyEnabled) {
             this._hasRemoteTrailers = true;

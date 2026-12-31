@@ -280,6 +280,7 @@ function writeResponse(res, code, contentType, body) {
 var PLAYER_HTML = `<!doctype html>
 <html>
 <head>
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <style>
     /* Complete viewport reset with pointer events disabled to suppress hover overlays */
     html, body {
@@ -290,6 +291,15 @@ var PLAYER_HTML = `<!doctype html>
         height: 100%;
         overflow: hidden;
         pointer-events: none;
+    }
+    iframe#player {
+        position: absolute;
+        top: 0;
+        left: 0;
+        display: block;
+        margin: 0;
+        padding: 0;
+        border: 0;
     }
     /* Lock player container and child iframes from receiving mouse or cursor events */
     #player, #player iframe {
@@ -308,15 +318,15 @@ var PLAYER_HTML = `<!doctype html>
     }
     var tag = document.createElement('script');
     tag.src = "https://www.youtube.com/iframe_api";
+    tag.onerror = function() { post('error', 'iframe API failed to load'); };
     document.head.appendChild(tag);
 
     var player;
     var autoplayAttempted = false;
 
     /*
-     * Enforce highest available playback quality tier.
-     * Prevents YouTube's adaptive streaming algorithm from defaulting to 144p-360p
-     * on player startup before calculating connection throughput.
+     * Request a preferred quality through legacy controls where available.
+     * YouTube selects the actual quality through adaptive streaming.
      */
     function enforceQuality() {
         if (!player) return;
@@ -379,10 +389,11 @@ var PLAYER_HTML = `<!doctype html>
             width: targetWidth,
             videoId: VID,
             playerVars: {
-                'autoplay': 1,
+                'autoplay': 0, // Start after the initial quality request in onReady.
                 'controls': 0,
+                'disablekb': 1,
                 'enablejsapi': 1,
-                'origin': 'http://localhost:8123',
+                'origin': window.location.protocol + '//' + window.location.host,
                 'playsinline': 1,
                 'mute': 0,
                 'rel': 0,
@@ -396,21 +407,15 @@ var PLAYER_HTML = `<!doctype html>
             },
             events: {
                 'onReady': function(ev) {
+                    if (typeof player.getIframe === 'function') player.getIframe().tabIndex = -1;
                     post('ready');
 
-                    // Apply immediate quality upgrade and disable captions
                     disableCaptions();
                     enforceQuality();
 
-                    if (!autoplayAttempted) {
+                    if (!autoplayAttempted && typeof player.playVideo === 'function') {
                         autoplayAttempted = true;
-                        setTimeout(function() {
-                            if (player && player.playVideo) {
-                                disableCaptions();
-                                enforceQuality();
-                                player.playVideo();
-                            }
-                        }, 100);
+                        player.playVideo();
                     }
 
                     // Staggered enforcement passes to catch delayed track and manifest load
@@ -432,6 +437,7 @@ var PLAYER_HTML = `<!doctype html>
                         }
                     }, 500);
                 },
+                'onAutoplayBlocked': function() { post('autoplay-blocked'); },
                 'onStateChange': function(ev) {
                     // Re-assert top tier quality and no captions on state change (e.g. playing/buffering)
                     disableCaptions();
@@ -444,7 +450,7 @@ var PLAYER_HTML = `<!doctype html>
     };
 
     window.addEventListener('message', function(ev) {
-        if (!ev.data || !ev.data.__ytbridge_cmd || !player) return;
+        if (ev.source !== window.parent || !ev.data || !ev.data.__ytbridge_cmd || !player) return;
         var m = ev.data;
         if (m.cmd === 'play') player.playVideo();
         else if (m.cmd === 'pause') player.pauseVideo();
@@ -559,6 +565,8 @@ function sendWolPacket(macAddress) {
 function handler(req, res) {
     var u = urlMod.parse(req.url, true);
     if (req.method === 'OPTIONS') return writeResponse(res, 204, 'text/plain', '');
+
+    if (u.pathname === '/health') return writeResponse(res, 200, 'text/plain', 'litefin-trailer');
 
     if (u.pathname === '/player.html') {
         return writeResponse(res, 200, 'text/html', PLAYER_HTML);

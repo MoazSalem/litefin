@@ -1,0 +1,21 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "android-trailers",
+  "description": "Open YouTube trailers on Android",
+  "platforms": [
+    "android"
+  ],
+  "windows": [
+    "main*"
+  ],
+  "permissions": [
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        {
+          "url": "https://www.youtube.com/watch*"
+        }
+      ]
+    }
+  ]
+}

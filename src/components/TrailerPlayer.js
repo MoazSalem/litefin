@@ -7,7 +7,12 @@ import { osdIcons } from '../utils/Icons.js';
 import { tizenAdapter } from '../tizen/TizenAdapter.js';
 import { webosAdapter } from '../webos/WebOSAdapter.js';
 import { PlayerSettings } from '../utils/PlayerSettings.js';
+import { platformInfo } from '../utils/PlatformInfo.js';
+import { openExternalUrl } from '../pages/settings/modals/AboutDeviceSpecs.js';
+import { toast } from '../ui/Toast.js';
 import { api } from '../api/index.js';
+const PROXY_ORIGIN = 'http://127.0.0.1:8123';
+
 /**
  * TrailerPlayer
  * Displays a fullscreen iframe to play remote trailers (mostly YouTube),
@@ -18,7 +23,9 @@ export class TrailerPlayer extends Component {
         super();
         this._trailers = trailers;
         this._parentPage = parentPage;
-        this._isProxy = isProxy;
+        this._preferProxy = isProxy;
+        this._isProxy = false;
+        this._loadId = 0;
 
         this._currentIndex = 0;
         this._ytPlayer = null;
@@ -69,7 +76,7 @@ export class TrailerPlayer extends Component {
 
     static show(trailers, parentPage) {
         if (!trailers || !trailers.length) return;
-        const player = new TrailerPlayer(trailers, parentPage, true);
+        const player = new TrailerPlayer(trailers, parentPage, PlayerSettings.canUseTrailerProxy());
         player.mount(document.body);
         return player;
     }
@@ -77,28 +84,18 @@ export class TrailerPlayer extends Component {
     static launchExternal(trailers, parentPage) {
         if (!trailers || !trailers.length) return;
 
-        const url = trailers[0].Url || '';
-        let ytId = null;
+        const videoId = TrailerPlayer._extractYouTubeId(trailers[0].Url);
+        if (videoId) TrailerPlayer._openYouTube(videoId);
+        else this.show(trailers, parentPage);
+    }
 
-        const yt = url.match(/[?&]v=([^&]+)/);
-        if (yt) {
-            ytId = yt[1];
+    static _openYouTube(videoId) {
+        if (tizenAdapter.isTizen()) {
+            tizenAdapter.launchYouTube(videoId);
+        } else if (webosAdapter.isWebOS) {
+            webosAdapter.launchYouTube(videoId);
         } else {
-            const ytShort = url.match(/youtu\.be\/([^?]+)/);
-            if (ytShort) ytId = ytShort[1];
-        }
-
-        if (ytId) {
-            if (tizenAdapter.isTizen()) {
-                tizenAdapter.launchYouTube(ytId);
-            } else if (webosAdapter.isWebOS) {
-                webosAdapter.launchYouTube(ytId);
-            } else {
-                window.open(`https://www.youtube.com/watch?v=${ytId}`, '_blank');
-            }
-        } else {
-            // Fallback for non-YouTube URLs
-            this.show(trailers, parentPage);
+            openExternalUrl('https://www.youtube.com/watch?v=' + encodeURIComponent(videoId));
         }
     }
 
@@ -120,10 +117,13 @@ export class TrailerPlayer extends Component {
             : 'background-color: #000;';
 
         this._overlay.innerHTML = `
-            <div class="trailer-iframe-container" id="trailerIframeContainer" style="opacity: 0; transition: opacity 0.5s ease; position: absolute; top:0; left:0; width: 100%; height: 100%; z-index: 1;"></div>
+            <div class="trailer-iframe-container" id="trailerIframeContainer" style="visibility: hidden;"></div>
             
             <div class="player-osd trailer-osd osd-is-hidden" id="trailerOsd" style="z-index: 10;">
                 <div class="osd-main">
+                    <button type="button" class="focusable" data-action="open-youtube" tabindex="0" hidden>
+                        ${i18n.t('ExternalApp')}
+                    </button>
                     <!-- Header -->
                     <div class="osd-header">
                         <div class="osd-header-left">
@@ -278,9 +278,9 @@ export class TrailerPlayer extends Component {
             this._overlay.removeEventListener('mousemove', this._onThrottledMouseMove);
         }
 
-        if (this._isProxy) {
-            window.removeEventListener('message', this._onProxyMessage);
-        }
+        ++this._loadId;
+        clearTimeout(this._globalLoadFailsafe);
+        window.removeEventListener('message', this._onProxyMessage);
         if (this._progressTimer) clearInterval(this._progressTimer);
         if (this._autoHideTimer) clearTimeout(this._autoHideTimer);
         if (this._mouseMoveThrottle) clearTimeout(this._mouseMoveThrottle);
@@ -393,11 +393,11 @@ export class TrailerPlayer extends Component {
         this._hideOsd();
 
         if (!this._overlay) return;
-        const iframe = this._overlay.querySelector('#trailerIframeContainer');
+        const iframeContainer = this._overlay.querySelector('#trailerIframeContainer');
         const backdrop = this._overlay.querySelector('#trailerBackdrop');
         const spinner = this._overlay.querySelector('.loading-spinner');
 
-        if (iframe) iframe.style.opacity = '0';
+        if (iframeContainer) iframeContainer.style.visibility = 'hidden';
         if (backdrop) {
             // Present loading screen on layer 100, firmly above the hidden OSD layer
             backdrop.style.display = 'flex';
@@ -412,14 +412,15 @@ export class TrailerPlayer extends Component {
     }
 
     _hideLoading() {
+        clearTimeout(this._globalLoadFailsafe);
         this._isLoading = false;
 
         if (!this._overlay) return;
-        const iframe = this._overlay.querySelector('#trailerIframeContainer');
+        const iframeContainer = this._overlay.querySelector('#trailerIframeContainer');
         const backdrop = this._overlay.querySelector('#trailerBackdrop');
         const spinner = this._overlay.querySelector('.loading-spinner');
 
-        if (iframe) iframe.style.opacity = '1';
+        if (iframeContainer) iframeContainer.style.visibility = 'visible';
         if (backdrop) {
             // Aggressive repaints for Tizen GPU compositor bugs
             backdrop.style.display = 'none';
@@ -434,16 +435,17 @@ export class TrailerPlayer extends Component {
     }
 
     _loadCurrentTrailer() {
-        // Reset loading state for this new trailer
+        if (this._proxyIframe) this._proxyIframe.remove();
+        if (this._preferProxy && this._ytPlayer) this._destroyYouTubePlayer();
+        ++this._loadId;
+        this._proxyIframe = null;
+        this._videoId = null;
+        this._playbackFailed = false;
+        this._isProxy = this._preferProxy;
+        this._reportTrailerPlaying(false);
+        this._overlay.querySelector('[data-action="open-youtube"]').hidden = true;
         this._showLoading();
-
-        // Master failsafe: if neither the YT API nor the fallback succeeds in shedding the loader
-        // after 5 seconds, forcefully clear it so the UI never permanently hangs.
-        if (this._globalLoadFailsafe) clearTimeout(this._globalLoadFailsafe);
-        this._globalLoadFailsafe = setTimeout(() => {
-            console.warn('[TrailerPlayer] Master load failsafe triggered - forcing loader reveal');
-            this._hideLoading();
-        }, 5000);
+        this._startLoadTimeout();
 
         const trailer = this._trailers[this._currentIndex];
         this._titleEl.textContent = trailer.Name || 'Trailer';
@@ -522,7 +524,8 @@ export class TrailerPlayer extends Component {
         console.log('[TrailerPlayer] _loadCurrentTrailer url=', url);
 
         // For phase 1 we only perfectly support YouTube via the API
-        const ytId = this._extractYouTubeId(url);
+        const ytId = TrailerPlayer._extractYouTubeId(url);
+        this._videoId = ytId;
         console.log('[TrailerPlayer] extracted ytId=', ytId);
 
         if (ytId) {
@@ -533,13 +536,37 @@ export class TrailerPlayer extends Component {
             }
         } else {
             // Fallback: generic iframe — no API control
+            this._isProxy = false;
+            this._destroyYouTubePlayer();
+            if (!/^https?:\/\//i.test(url)) {
+                this._showPlaybackError('Invalid trailer URL');
+                return;
+            }
             console.log('[TrailerPlayer] No YouTube ID, falling back to raw iframe');
             const iframeRow = this._overlay.querySelector('#trailerIframeContainer');
-            iframeRow.innerHTML = `<iframe src="${url}" width="100%" height="100%" frameborder="0" allowfullscreen allow="autoplay"></iframe>`;
+            const iframe = document.createElement('iframe');
+            iframe.width = '100%';
+            iframe.height = '100%';
+            iframe.allow = 'autoplay; fullscreen';
+            iframe.allowFullscreen = true;
+            const loadId = this._loadId;
+            iframe.onload = () => {
+                if (loadId === this._loadId) this._hideLoading();
+            };
+            iframe.src = url;
+            iframeRow.innerHTML = '';
+            iframeRow.appendChild(iframe);
         }
     }
 
     async _executeFallbackSearch(trailer) {
+        const loadId = this._loadId;
+        const ready = await this._waitForProxy(loadId);
+        if (loadId !== this._loadId) return;
+        if (!ready) {
+            this._showPlaybackError('Trailer search service unavailable');
+            return;
+        }
         this._titleEl.textContent = i18n.t('Searching') || 'Searching for trailer...';
         const iframeRow = this._overlay.querySelector('#trailerIframeContainer');
         iframeRow.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#fff;font-size:1.5rem;"><div class="spinner" style="margin-right:16px;"></div>${i18n.t('Searching') || 'Searching for trailer...'}</div>`;
@@ -548,31 +575,90 @@ export class TrailerPlayer extends Component {
             // Use i18n.currentLang — the i18n module stores the active language there
             const lang = i18n.currentLang || 'en';
             const qs = `?tmdbId=${trailer.TmdbId || ''}&title=${encodeURIComponent(trailer.ItemName || '')}&year=${trailer.ItemYear || ''}&lang=${lang}&type=${trailer.ItemType === 'Series' ? 'tv' : 'movie'}`;
-            console.log('[TrailerPlayer] Querying fallback crawler:', `http://localhost:8123/trailer${qs}`);
-            const res = await fetch(`http://localhost:8123/trailer${qs}`);
+            console.log('[TrailerPlayer] Querying fallback crawler:', `${PROXY_ORIGIN}/trailer${qs}`);
+            const res = await fetch(`${PROXY_ORIGIN}/trailer${qs}`);
             const data = await res.json();
 
-            if (data && data.key) {
+            if (loadId !== this._loadId) return;
+            if (/^[\w-]{11}$/.test(data?.key || '')) {
                 console.log('[TrailerPlayer] Crawler found key:', data.key, 'source:', data.source);
                 this._titleEl.textContent = trailer.Name || 'Trailer';
-                this._initProxyPlayer(data.key);
+                this._startLoadTimeout();
+                this._initProxyPlayer(data.key, true);
             } else {
                 console.warn('[TrailerPlayer] Crawler returned no key:', data);
-                iframeRow.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#fff;font-size:1.5rem;">${i18n.t('NoTrailerFound') || 'No trailer found.'}</div>`;
+                this._showPlaybackError('No trailer found');
             }
         } catch (e) {
-            console.error('[TrailerPlayer] Fallback crawler failed:', (e && e.message) || e);
-            iframeRow.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#fff;font-size:1.5rem;">${i18n.t('NoTrailerFound') || 'No trailer found.'}</div>`;
+            if (loadId === this._loadId) this._showPlaybackError(e.message || 'Trailer search failed');
         }
     }
 
-    _extractYouTubeId(url) {
-        if (!url) return null;
-        const yt = url.match(/[?&]v=([^&]+)/);
-        if (yt) return yt[1];
-        const ytShort = url.match(/youtu\.be\/([^?]+)/);
-        if (ytShort) return ytShort[1];
-        return null;
+    static _extractYouTubeId(url) {
+        try {
+            if (!/^https?:\/\//i.test(url || '')) return null;
+            const parsed = document.createElement('a');
+            parsed.href = url;
+            const path = parsed.pathname.split('/');
+            let id;
+            if (parsed.hostname === 'youtu.be') {
+                id = path[1];
+            } else if (parsed.hostname === 'youtube.com' || /\.youtube\.com$/.test(parsed.hostname)) {
+                id = new URLSearchParams(parsed.search).get('v') || (path[1] === 'embed' || path[1] === 'shorts' ? path[2] : '');
+            }
+            return /^[\w-]{11}$/.test(id || '') ? id : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    _startLoadTimeout() {
+        clearTimeout(this._globalLoadFailsafe);
+        this._globalLoadFailsafe = setTimeout(() => {
+            if (this._isProxy && this._videoId) this._fallBackFromProxy('Playback timed out');
+            else this._showPlaybackError('Playback timed out');
+        }, 12000);
+    }
+
+    _fallBackFromProxy(reason) {
+        console.warn('[TrailerPlayer] Local player failed:', reason);
+        this._proxyIframe = null;
+        this._isProxy = false;
+        this._reportTrailerPlaying(false);
+        this._overlay.querySelector('#trailerIframeContainer').innerHTML = '';
+        this._showLoading();
+        this._startLoadTimeout();
+        this._initYouTubePlayer(this._videoId);
+    }
+
+    _destroyYouTubePlayer() {
+        const player = this._ytPlayer;
+        this._ytPlayer = null;
+        clearInterval(this._progressTimer);
+        if (player) {
+            try {
+                player.destroy();
+            } catch (err) {
+                console.warn('[TrailerPlayer] Could not destroy YouTube player:', err);
+            }
+        }
+    }
+
+    _showPlaybackError(reason) {
+        console.warn('[TrailerPlayer] Trailer playback failed:', reason);
+        ++this._loadId;
+        this._playbackFailed = true;
+        this._proxyIframe = null;
+        this._reportTrailerPlaying(false);
+        this._destroyYouTubePlayer();
+        this._overlay.querySelector('#trailerIframeContainer').innerHTML = '';
+        this._hideLoading();
+        toast.show(i18n.t('ErrorFetchingTrailers'), 5000, { type: 'error' });
+        const externalButton = this._overlay.querySelector('[data-action="open-youtube"]');
+        externalButton.hidden = !this._videoId;
+        this._showOsd(false);
+        focusManager.invalidateCache('trailer-player');
+        focusManager.focusElement(this._videoId ? externalButton : this._overlay.querySelector('[data-action="close"]'));
     }
 
     _initYouTubePlayer(videoId) {
@@ -590,6 +676,7 @@ export class TrailerPlayer extends Component {
         if (this._ytPlayer && typeof this._ytPlayer.loadVideoById === 'function') {
             console.log('[TrailerPlayer] Reusing existing YT player, loading videoId directly:', videoId);
             try {
+                this._requestHighestQuality(this._ytPlayer);
                 this._ytPlayer.loadVideoById(videoId);
                 return;
             } catch (loadErr) {
@@ -612,7 +699,10 @@ export class TrailerPlayer extends Component {
         container.innerHTML =
             '<div id="yt-player-host" style="width: 100%; height: 100%; position: absolute; top: 0; left: 0;"></div>';
 
-        const createPlayer = () => this._createYTPlayer(videoId);
+        const loadId = this._loadId;
+        const createPlayer = () => {
+            if (loadId === this._loadId) this._createYTPlayer(videoId);
+        };
 
         console.log(
             '[TrailerPlayer] _initYouTubePlayer videoId=',
@@ -632,8 +722,12 @@ export class TrailerPlayer extends Component {
             const prevCallback = window.onYouTubeIframeAPIReady;
             window.onYouTubeIframeAPIReady = () => {
                 console.log('[TrailerPlayer] onYouTubeIframeAPIReady fired! window.YT=', !!window.YT);
-                if (typeof prevCallback === 'function') prevCallback();
-                createPlayer();
+                window.onYouTubeIframeAPIReady = prevCallback;
+                try {
+                    if (typeof prevCallback === 'function') prevCallback();
+                } finally {
+                    createPlayer();
+                }
             };
 
             const existingTag = document.querySelector('script[src*="youtube.com/iframe_api"]');
@@ -648,7 +742,8 @@ export class TrailerPlayer extends Component {
                        Fall back to a plain <iframe> embed with all params in the URL. YouTube's
                        own built-in TV player controls will handle playback. */
                     console.warn('[TrailerPlayer] iframe_api failed to load, falling back to embed iframe', e);
-                    this._fallbackToEmbedIframe(videoId);
+                    tag.remove();
+                    if (loadId === this._loadId) this._fallbackToEmbedIframe(videoId);
                 };
                 document.head.appendChild(tag);
             } else {
@@ -662,7 +757,7 @@ export class TrailerPlayer extends Component {
      *
      * Instead of the programmatic YT.Player, we inject a plain <iframe> pointing
      * at the YouTube embed URL with all playback params baked into the query string.
-     * This works in any WebView that can reach youtube.com — no JS API handshake needed.
+     * This uses YouTube's controls without waiting for the API handshake.
      *
      * We hide our custom OSD in this mode because there is no programmatic control;
      * YouTube's own cinematic TV interface takes over inside the iframe.
@@ -674,9 +769,6 @@ export class TrailerPlayer extends Component {
 
         const container = this._overlay.querySelector('#trailerIframeContainer');
 
-        /* Build the embed URL with all desired params in the query string.
-           origin + host are the key fix for error 153 (embed denied) — YouTube
-           validates that the embedding page's origin matches before allowing playback. */
         const paramsObj = {
             autoplay: '1',
             controls: '1', // Show native controls since we can't drive it via JS
@@ -688,9 +780,7 @@ export class TrailerPlayer extends Component {
             iv_load_policy: '3',
             cc_load_policy: '0', // Suppress automatic closed captions
             cc_lang_pref: 'none', // Prevent language auto-matching
-            vq: 'hd1080', // High definition quality parameter hint
-            origin: 'https://www.youtube.com',
-            host: 'https://www.youtube.com'
+            vq: 'hd1080' // High definition quality parameter hint
         };
 
         const paramsString = Object.keys(paramsObj)
@@ -698,6 +788,7 @@ export class TrailerPlayer extends Component {
             .join('&');
 
         const iframe = document.createElement('iframe');
+        iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
         iframe.src = `https://www.youtube.com/embed/${videoId}?${paramsString}`;
         iframe.width = '100%';
         iframe.height = '100%';
@@ -707,8 +798,9 @@ export class TrailerPlayer extends Component {
             'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen';
         iframe.allowFullscreen = true;
 
+        const loadId = this._loadId;
         const revealIframe = () => {
-            if (this._overlay) {
+            if (loadId === this._loadId) {
                 this._hideLoading();
             }
         };
@@ -731,74 +823,68 @@ export class TrailerPlayer extends Component {
     }
 
     _createYTPlayer(videoId) {
-        console.log(
-            '[TrailerPlayer] _createYTPlayer called, videoId=',
-            videoId,
-            '| YT.Player=',
-            typeof window.YT?.Player
-        );
-        /* ── playerVars mirroring the jellyfin-web youtubePlayer plugin ─────
-           Key differences from the old config:
-             • enablejsapi: 1  — allows postMessage control, mandatory on TV browsers
-             • playsinline: 1  — prevents native fullscreen hijack on some platforms
-             • origin          — must match the page origin so the iframe API handshake succeeds
-             • autoplay removed — unreliable inside sandboxed iframes on TV; we call
-                                  playVideo() explicitly in the onReady callback instead
-             • disablekb removed — this was blocking API command delivery on Tizen/WebOS */
-        /* Explicitly provide physical viewport pixel dimensions to YT Player.
-           Passing string percentage dimensions ('100%') causes YouTube's adaptive bitrate
-           ladder to initialize against an unmeasured container, defaulting to 144p-360p. */
-        const targetWidth = window.innerWidth || 1920;
-        const targetHeight = window.innerHeight || 1080;
+        const host = this._overlay.querySelector('#yt-player-host');
+        const { protocol, host: pageHost } = window.location;
+        const origin = protocol + '//' + pageHost;
+        const params = new URLSearchParams({
+            // Start in onReady, after requesting the preferred quality.
+            autoplay: '0',
+            vq: 'hd1080',
+            controls: '0',
+            disablekb: '1',
+            enablejsapi: '1',
+            playsinline: '1',
+            rel: '0',
+            fs: '0',
+            iv_load_policy: '3',
+            cc_load_policy: '0'
+        });
+        if (pageHost && /^https?:$/.test(protocol)) params.set('origin', origin);
 
-        this._ytPlayer = new window.YT.Player('yt-player-host', {
-            width: targetWidth,
-            height: targetHeight,
-            videoId: videoId,
-            playerVars: {
-                autoplay: 1, // Start playback immediately to prevent initial paused state
-                controls: 0, // Hide native YT UI; we draw our own OSD
-                enablejsapi: 1, // Enable JS API postMessage bridge
-                modestbranding: 1, // Minimal YouTube branding
-                rel: 0, // No related videos on end
-                showinfo: 0, // Deprecated but safe to include
-                fs: 0, // No native fullscreen button
-                playsinline: 1, // Inline playback, don't hijack full screen
-                iv_load_policy: 3, // No video annotations
-                cc_load_policy: 0, // Disable automatic closed captions
-                cc_lang_pref: 'none', // Prevent auto-enabling localized subtitles
-                vq: 'hd1080', // Target 1080p resolution hint
-                // origin + host are the primary fix for error 153 (embed denied).
-                // Using youtube.com (not nocookie) matches what YouTube validates against.
-                origin: 'https://www.youtube.com',
-                host: 'https://www.youtube.com'
-            },
+        // Apply YouTube's referrer requirement to this iframe before navigation.
+        const iframe = document.createElement('iframe');
+        iframe.id = host.id;
+        iframe.tabIndex = -1;
+        iframe.width = window.innerWidth || 1920;
+        iframe.height = window.innerHeight || 1080;
+        iframe.allow = 'autoplay; encrypted-media; fullscreen';
+        iframe.allowFullscreen = true;
+        iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+        iframe.src = 'https://www.youtube.com/embed/' + videoId + '?' + params.toString();
+        host.parentNode.replaceChild(iframe, host);
+        this._ytPlayer = new window.YT.Player(iframe, {
             events: {
                 onReady: (e) => this._onYTReady(e),
+                onAutoplayBlocked: () => this._onYTAutoplayBlocked(),
                 onStateChange: (e) => this._onYTStateChange(e),
                 onPlaybackQualityChange: (e) => this._onYTQualityChange(e),
                 onError: (e) => this._onYTError(e)
             }
         });
-        console.log('[TrailerPlayer] YT.Player instantiated:', this._ytPlayer);
     }
 
     _onYTError(event) {
-        // YT error codes: 2=bad param, 5=HTML5 error, 100=not found, 101/150=embed denied
-        const errorMap = {
-            2: 'Bad request',
-            5: 'HTML5 error',
-            100: 'Not found',
-            101: 'Embed denied',
-            150: 'Embed denied'
-        };
-        const msg = errorMap[event.data] || `Error ${event.data}`;
-        console.warn('[TrailerPlayer] YouTube error:', msg);
-        // Auto-advance to next trailer on error
-        this._executeAction('next');
+        if (event.target !== this._ytPlayer) return;
+        // Video-specific failures can be skipped when the queue has another trailer.
+        if ([100, 101, 150].includes(event.data) && this._currentIndex < this._trailers.length - 1 &&
+            !this._isChangingTrailer) {
+            this._destroyYouTubePlayer();
+            this._executeAction('next');
+            return;
+        }
+        const reason = event.data === 153 ? 'YouTube client identification missing (153)' : 'YouTube error ' + event.data;
+        this._showPlaybackError(reason);
+    }
+
+    _onYTAutoplayBlocked() {
+        this._isPlaying = false;
+        this._playPauseBtn.innerHTML = osdIcons.play;
+        this._hideLoading();
+        this._showOsd();
     }
 
     _onYTReady(event) {
+        if (event.target !== this._ytPlayer) return;
         // Force highest resolution tier and strip closed captions immediately
         this._requestHighestQuality(event.target);
         this._disableCaptions(event.target);
@@ -813,17 +899,18 @@ export class TrailerPlayer extends Component {
                     'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share'
                 );
                 iframe.setAttribute('allowfullscreen', 'true');
-                iframe.style.width = '100%';
-                iframe.style.height = '100%';
+                iframe.tabIndex = -1;
             }
         } catch (e) {}
 
         event.target.playVideo();
         this._startProgressUpdate();
 
+        const loadId = this._loadId;
         // Failsafe timer: only shed loading overlay after ample handshake time
         // if autoplay policy prevented state change to PLAYING
         setTimeout(() => {
+            if (loadId !== this._loadId) return;
             this._hideLoading();
             this._requestHighestQuality(event.target);
             this._disableCaptions(event.target);
@@ -858,6 +945,7 @@ export class TrailerPlayer extends Component {
     }
 
     _onYTStateChange(event) {
+        if (event.target !== this._ytPlayer) return;
         // YT.PlayerState.PLAYING = 1, PAUSED = 2, ENDED = 0, BUFFERING = 3
         if (event.data === 1 || event.data === 2 || event.data === 0) {
             this._reportTrailerPlaying(event.data === 1);
@@ -917,15 +1005,16 @@ export class TrailerPlayer extends Component {
     }
 
     /**
-     * Request highest available playback quality from YouTube immediately.
-     * Evaluates available quality tiers from the player (e.g. hd1080, hd720)
-     * and sets both the quality range and requested playback tier to prevent
-     * YouTube's adaptive bitrate engine from starting at low definition (144p-360p).
-     *
-     * @param {Object} [player] - YouTube Player instance
+     * Request a preferred quality on players that still expose the legacy quality controls.
+     * YouTube selects the actual startup quality through adaptive streaming.
      */
     _requestHighestQuality(player = this._ytPlayer) {
         if (!player) return;
+        try {
+            if (typeof player.setPlaybackQualityRange === 'function') {
+                player.setPlaybackQualityRange('hd1080');
+            }
+        } catch (e) {}
         // Guard check: if already running target HD resolution, avoid re-requesting
         try {
             if (typeof player.getPlaybackQuality === 'function') {
@@ -1023,6 +1112,12 @@ export class TrailerPlayer extends Component {
             case 'close':
             case 'exit':
                 this._close();
+                break;
+            case 'open-youtube':
+                if (this._videoId) {
+                    TrailerPlayer._openYouTube(this._videoId);
+                    this._close();
+                }
                 break;
             case 'togglePlay':
                 // Debounce guard: reject synthetic keyup activation clicks right on mount
@@ -1240,6 +1335,7 @@ export class TrailerPlayer extends Component {
             case 415: // MediaPlay
             case 19: // Pause
             case 32: // Space
+                if (e.target.closest?.('[data-action="open-youtube"]')) return;
                 e.preventDefault();
                 e.stopPropagation();
                 this._executeAction('togglePlay');
@@ -1355,6 +1451,7 @@ export class TrailerPlayer extends Component {
     }
 
     _hideOsd() {
+        if (this._playbackFailed) return;
         // Do not auto-hide the OSD while the trailer queue modal is open
         if (this._isQueueModalOpen) return;
         this._isOsdVisible = false;
@@ -1499,7 +1596,7 @@ export class TrailerPlayer extends Component {
                 const name = trailer.Name || `${i18n.t('Trailer') || 'Trailer'} ${index + 1}`;
 
                 // Determine thumbnail URL: priority to YouTube thumbnail, then parent item art
-                const ytId = this._extractYouTubeId(trailer.Url);
+                const ytId = TrailerPlayer._extractYouTubeId(trailer.Url);
                 let thumbUrl = '';
                 if (ytId) {
                     thumbUrl = `https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`;
@@ -1683,13 +1780,63 @@ export class TrailerPlayer extends Component {
         this.destroy();
     }
 
-    _initProxyPlayer(videoId) {
+    async _waitForProxy(loadId) {
+        if (!PlayerSettings.canUseTrailerProxy()) return false;
+        for (let attempt = 0; attempt < 5 && loadId === this._loadId && this._isProxy; attempt++) {
+            if (await this._probeProxy()) return true;
+            if (loadId !== this._loadId || !this._isProxy) return false;
+            if (attempt === 0) this._wakeProxy();
+            await new Promise((resolve) => setTimeout(resolve, 350));
+        }
+        return false;
+    }
+
+    _probeProxy() {
+        return new Promise((resolve) => {
+            const request = new XMLHttpRequest();
+            try {
+                request.open('GET', PROXY_ORIGIN + '/health');
+                request.timeout = 650;
+                request.onload = () => resolve(request.status === 200 && request.responseText === 'litefin-trailer');
+                request.onerror = request.ontimeout = () => resolve(false);
+                request.send();
+            } catch (_) {
+                resolve(false);
+            }
+        });
+    }
+
+    _wakeProxy() {
+        const onFailure = (err) => console.warn('[TrailerPlayer] Could not start local service:', err);
+        try {
+            if (platformInfo.isWebOS) {
+                webosAdapter.wakeTrailerService(onFailure);
+            } else if (platformInfo.isTizen) {
+                const packageId = tizen.application.getCurrentApplication().appInfo.id.split('.')[0];
+                tizen.application.launch(packageId + '.ytresolver', () => {}, onFailure);
+            }
+        } catch (err) {
+            onFailure(err);
+        }
+    }
+
+    async _initProxyPlayer(videoId, proxyReady = false) {
+        const loadId = this._loadId;
+        this._videoId = videoId;
+        if (!proxyReady) {
+            const ready = await this._waitForProxy(loadId);
+            if (loadId !== this._loadId || !this._isProxy) return;
+            if (!ready) {
+                this._fallBackFromProxy('Loopback service unavailable');
+                return;
+            }
+        }
         const container = this._overlay.querySelector('#trailerIframeContainer');
         // Clear fallback mode class to enforce isolated headless styling
         if (container) {
             container.classList.remove('trailer-fallback-mode');
         }
-        container.innerHTML = `<iframe id="ytProxyIframe" src="http://localhost:8123/player.html?videoId=${encodeURIComponent(videoId)}" width="100%" height="100%" frameborder="0" allow="autoplay; encrypted-media; fullscreen"></iframe>`;
+        container.innerHTML = `<iframe id="ytProxyIframe" tabindex="-1" src="${PROXY_ORIGIN}/player.html?videoId=${encodeURIComponent(videoId)}" width="100%" height="100%" frameborder="0" allow="autoplay; encrypted-media; fullscreen"></iframe>`;
         this._proxyIframe = this._overlay.querySelector('#ytProxyIframe');
 
         window.removeEventListener('message', this._onProxyMessage);
@@ -1700,8 +1847,21 @@ export class TrailerPlayer extends Component {
     }
 
     _onProxyMessage(ev) {
-        if (!ev.data || !ev.data.__ytbridge) return;
+        if (!this._proxyIframe || ev.origin !== PROXY_ORIGIN ||
+            ev.source !== this._proxyIframe.contentWindow || !ev.data?.__ytbridge) return;
         const msg = ev.data;
+        if (msg.type === 'error') {
+            this._fallBackFromProxy('YouTube error ' + msg.data);
+            return;
+        }
+        if (msg.type === 'autoplay-blocked') {
+            this._onYTAutoplayBlocked();
+        }
+        if (msg.type === 'ready') {
+            this._isPlaying = false;
+            this._playPauseBtn.innerHTML = osdIcons.play;
+            this._hideLoading();
+        }
 
         // Playing (1), paused (2) or ended (0), from a state change or the 500 ms time heartbeat
         let ytState = null;
@@ -1782,7 +1942,7 @@ export class TrailerPlayer extends Component {
 
     _sendProxyCommand(cmd, val) {
         if (this._proxyIframe && this._proxyIframe.contentWindow) {
-            this._proxyIframe.contentWindow.postMessage({ __ytbridge_cmd: true, cmd: cmd, val: val }, '*');
+            this._proxyIframe.contentWindow.postMessage({ __ytbridge_cmd: true, cmd: cmd, val: val }, PROXY_ORIGIN);
         }
     }
 }
