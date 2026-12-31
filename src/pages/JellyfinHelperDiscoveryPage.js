@@ -24,6 +24,7 @@ import { router } from '../core/Router.js';
 import { toast } from '../ui/Toast.js';
 import { logger } from '../utils/Logger.js';
 import { i18n } from '../utils/i18n.js';
+import { platformInfo } from '../utils/PlatformInfo.js';
 import { escapeHtml } from '../utils/Utils.js';
 
 const log = logger.create('JellyfinHelperDiscoveryPage');
@@ -39,11 +40,10 @@ class JellyfinHelperDiscoveryPage extends Page {
         super();
         this._isAsyncPage = true;
         this._activeTab = 'for-you';
-        this._traktDisabled = false;
         this._discoveryDisabled = false;
 
-        // Per-tab cached payloads: { result, linked?, error? }
-        this._tabState = new Map();
+        this._renderedState = null;
+        this._tabLoadId = 0;
         this._seerrDirectAvailable = false;
         this._modalBackdrop = null;
         this._previousFocusEl = null;
@@ -51,7 +51,7 @@ class JellyfinHelperDiscoveryPage extends Page {
 
     render() {
         return `
-            <div class="page jfh-discovery-page">
+            <div class="page jfh-discovery-page${platformInfo.isAndroidTv ? ' jfh-android-tv' : ''}">
                 <main class="page-content jfh-discovery-content">
                     <header class="jfh-header">
                         <h1 class="jfh-title">${escapeHtml(i18n.t('JellyfinHelperDiscoveryTitle') || 'Discovery')}</h1>
@@ -63,6 +63,7 @@ class JellyfinHelperDiscoveryPage extends Page {
                                     class="jfh-tab-btn${tab.id === this._activeTab ? ' active' : ''}"
                                     data-tab="${tab.id}"
                                     role="tab"
+                                    aria-selected="${tab.id === this._activeTab}"
                                     tabindex="0"
                                 >
                                     ${escapeHtml(i18n.t(tab.labelKey) || tab.fallback)}
@@ -72,7 +73,7 @@ class JellyfinHelperDiscoveryPage extends Page {
                         </div>
                     </header>
 
-                    <div id="jfh-body"></div>
+                    <div id="jfh-body" role="tabpanel"></div>
                 </main>
             </div>
         `;
@@ -94,9 +95,7 @@ class JellyfinHelperDiscoveryPage extends Page {
         this._bindEvents();
         this._registerTabFocus();
 
-        // Pre-probe Trakt in parallel so disabled Trakt tabs are hidden immediately
-        // without requiring the user to click them first; if enabled, the response is cached.
-        this._probeTraktAvailability();
+        this._warmTraktTabs();
 
         // Preload JellyfinHelper translations (e.g. reasonHighlyRated) alongside initial data
         await Promise.all([jellyfinHelper.getTranslations(), this._loadTab(this._activeTab)]);
@@ -129,8 +128,7 @@ class JellyfinHelperDiscoveryPage extends Page {
                 const card = e.target.closest('.jfh-card');
                 if (!card) return;
                 const index = Number(card.dataset.index);
-                const payload = this._tabState.get(this._activeTab);
-                const item = payload?.result?.recommendations?.[index];
+                const item = this._renderedState?.result?.recommendations?.[index];
                 if (item) {
                     this._openItemModal(item, card);
                 }
@@ -170,49 +168,44 @@ class JellyfinHelperDiscoveryPage extends Page {
 
         const buttons = this.el.querySelectorAll('.jfh-tab-btn');
         buttons.forEach((btn) => {
-            btn.classList.toggle('active', btn.dataset.tab === tabId);
+            const selected = btn.dataset.tab === tabId;
+            btn.classList.toggle('active', selected);
+            btn.setAttribute('aria-selected', String(selected));
         });
 
         await this._loadTab(tabId);
     }
 
     async _loadTab(tabId) {
-        this.setLoading(true);
         const bodyEl = this.$('#jfh-body');
+        if (!bodyEl) return;
+
+        const loadId = ++this._tabLoadId;
+        this._renderedState = null;
+        focusManager.unregister('jfh-grid');
+        bodyEl.setAttribute('aria-busy', 'true');
+        this._renderStateMessage(bodyEl, i18n.t('Loading') || 'Loading...', '');
 
         try {
-            let state = this._tabState.get(tabId);
-            if (!state) {
-                if (tabId === 'for-you') {
-                    const result = await jellyfinHelper.getForYou();
-                    state = { result };
-                } else if (tabId === 'trakt') {
-                    const res = await jellyfinHelper.getTraktPersonal();
-                    if (res.disabled) {
-                        this._traktDisabled = true;
-                        this._hideTraktTabs();
-                        await this._switchTab('for-you');
-                        return;
-                    }
-                    state = { linked: res.linked, result: res.result };
-                } else if (tabId === 'trakt-trending') {
-                    const res = await jellyfinHelper.getTraktTrending();
-                    if (res.disabled) {
-                        this._traktDisabled = true;
-                        this._hideTraktTabs();
-                        await this._switchTab('for-you');
-                        return;
-                    }
-                    state = { result: res.result };
-                }
-                this._tabState.set(tabId, state);
+            let state;
+            if (tabId === 'for-you') {
+                state = { result: await jellyfinHelper.getForYou() };
+            } else if (tabId === 'trakt') {
+                state = await jellyfinHelper.getTraktPersonal();
+            } else {
+                state = await jellyfinHelper.getTraktTrending();
             }
 
-            if (this._isDestroyed || this._activeTab !== tabId || !bodyEl) return;
+            if (this._isDestroyed || this._tabLoadId !== loadId) return;
+            if (state.disabled) {
+                this._hideTraktTabs();
+                await this._switchTab('for-you');
+                return;
+            }
             this._renderTabContent(tabId, state, bodyEl);
         } catch (err) {
             log.warn(`Failed to load JellyfinHelper tab '${tabId}'`, err);
-            if (!this._isDestroyed && this._activeTab === tabId && bodyEl) {
+            if (!this._isDestroyed && this._tabLoadId === loadId) {
                 const isForbidden = err?.status === 403;
                 if (isForbidden) {
                     // Hide tab bar when Discovery access is disabled so user cannot trigger repeated 403s
@@ -232,46 +225,38 @@ class JellyfinHelperDiscoveryPage extends Page {
                 );
             }
         } finally {
-            if (this._activeTab === tabId) {
-                this.setLoading(false);
+            if (!this._isDestroyed && this._tabLoadId === loadId) {
+                bodyEl.removeAttribute('aria-busy');
             }
         }
     }
 
     _hideTraktTabs() {
-        this.el.querySelectorAll('.jfh-tab-btn[data-tab^="trakt"]').forEach((btn) => {
+        const focused = focusManager.getFocused();
+        const tabs = this.el.querySelectorAll('.jfh-tab-btn[data-tab^="trakt"]');
+        tabs.forEach((btn) => {
             btn.classList.add('hidden');
+            if (btn === focused) {
+                focusManager.focusElement(this.$('.jfh-tab-btn[data-tab="for-you"]'));
+            }
         });
         focusManager.invalidateCache('jfh-tabs');
     }
 
-    async _probeTraktAvailability() {
-        try {
-            const res = await jellyfinHelper.getTraktPersonal();
-            if (this._isDestroyed) return;
-            if (res.disabled) {
-                this._traktDisabled = true;
+    _warmTraktTabs() {
+        // Either feed can finish first. A tab opened while it loads shares that request.
+        const hideIfDisabled = (state) => {
+            if (state.disabled && !this._isDestroyed && this._activeTab === 'for-you') {
                 this._hideTraktTabs();
-            } else {
-                // Cache the preloaded Trakt payload and warm Trakt Trending in the background
-                this._tabState.set('trakt', { linked: res.linked, result: res.result });
-                jellyfinHelper
-                    .getTraktTrending()
-                    .then((trendingRes) => {
-                        if (!this._isDestroyed && !trendingRes.disabled) {
-                            this._tabState.set('trakt-trending', { result: trendingRes.result });
-                        }
-                    })
-                    .catch(() => {});
             }
-        } catch (err) {
-            // 403 global Discovery disabled is already handled by _loadTab('for-you');
-            // ignore transient errors during background Trakt pre-probe.
-            log.debug('Trakt availability pre-probe skipped', err?.message || err);
-        }
+        };
+        const logWarmError = (err) => log.debug('Trakt feed preload failed', err?.message || err);
+        jellyfinHelper.getTraktPersonal().then(hideIfDisabled).catch(logWarmError);
+        jellyfinHelper.getTraktTrending().then(hideIfDisabled).catch(logWarmError);
     }
 
     _renderTabContent(tabId, state, bodyEl) {
+        this._renderedState = state;
         // Handle unlinked Trakt account explicitly
         if (tabId === 'trakt' && state.linked === false) {
             this._renderStateMessage(
@@ -471,7 +456,8 @@ class JellyfinHelperDiscoveryPage extends Page {
 
         requestBtn.addEventListener('click', async () => {
             requestBtn.disabled = true;
-            const currentDeliveryId = this._tabState.get(this._activeTab)?.result?.deliveryId || null;
+            const state = this._renderedState;
+            const currentDeliveryId = state?.result?.deliveryId || null;
             const selectedProfile =
                 loadedProfiles.length > 0 ? loadedProfiles[Number(profileSelect.value)] || null : null;
 
@@ -491,8 +477,9 @@ class JellyfinHelperDiscoveryPage extends Page {
                     this._closeModal();
                     // Re-render active tab so the Requested badge updates immediately
                     const bodyEl = this.$('#jfh-body');
-                    const state = this._tabState.get(this._activeTab);
-                    if (bodyEl && state) this._renderTabContent(this._activeTab, state, bodyEl);
+                    if (bodyEl && state === this._renderedState && state) {
+                        this._renderTabContent(this._activeTab, state, bodyEl);
+                    }
                 } else {
                     toast.show(res.message || i18n.t('RequestFailed') || 'Request failed');
                     requestBtn.disabled = false;
@@ -505,7 +492,7 @@ class JellyfinHelperDiscoveryPage extends Page {
 
         dismissBtn.addEventListener('click', async () => {
             dismissBtn.disabled = true;
-            const state = this._tabState.get(this._activeTab);
+            const state = this._renderedState;
             const currentDeliveryId = state?.result?.deliveryId || null;
 
             try {
@@ -522,7 +509,9 @@ class JellyfinHelperDiscoveryPage extends Page {
                 toast.show(i18n.t('JellyfinHelperDismissed') || 'Recommendation dismissed');
                 this._closeModal();
                 const bodyEl = this.$('#jfh-body');
-                if (bodyEl && state) this._renderTabContent(this._activeTab, state, bodyEl);
+                if (bodyEl && state === this._renderedState && state) {
+                    this._renderTabContent(this._activeTab, state, bodyEl);
+                }
             } catch (err) {
                 toast.show(err?.message || i18n.t('Error') || 'Action failed');
                 dismissBtn.disabled = false;

@@ -20,6 +20,8 @@ import { logger } from '../utils/Logger.js';
 const log = logger.create('JellyfinHelperClient');
 
 const DISCOVERY_BASE = '/JellyfinHelper/Discovery/My';
+// A cold Helper feed may score candidates and wait for upstream Trakt data.
+const TRAKT_FEED_TIMEOUT = 120000;
 
 // Reason keys whose localized text embeds a {0} anchor (person, genre, studio, franchise)
 const REASON_TEMPLATES = {
@@ -126,8 +128,7 @@ class JellyfinHelperClient {
         this._translations = null;
         this._translationsPromise = null;
         this._reportedDeliveries.clear();
-        this._feedCache.clear();
-        this._feedInFlight.clear();
+        this.invalidateFeedCache();
     }
 
     /**
@@ -135,6 +136,7 @@ class JellyfinHelperClient {
      */
     invalidateFeedCache() {
         this._feedCache.clear();
+        this._feedInFlight.clear();
     }
 
     /**
@@ -243,15 +245,19 @@ class JellyfinHelperClient {
             return this._feedInFlight.get(key);
         }
 
-        const promise = (async () => {
-            try {
-                const data = await fetcher();
-                this._feedCache.set(key, { data, cachedAt: Date.now() });
+        const promise = Promise.resolve()
+            .then(fetcher)
+            .then((data) => {
+                if (this._feedInFlight.get(key) === promise) {
+                    this._feedCache.set(key, { data, cachedAt: Date.now() });
+                }
                 return data;
-            } finally {
-                this._feedInFlight.delete(key);
-            }
-        })();
+            })
+            .finally(() => {
+                if (this._feedInFlight.get(key) === promise) {
+                    this._feedInFlight.delete(key);
+                }
+            });
 
         this._feedInFlight.set(key, promise);
         return promise;
@@ -276,7 +282,7 @@ class JellyfinHelperClient {
     async getTraktPersonal() {
         return this._fetchFeedCached('trakt', async () => {
             try {
-                const raw = await api.get(`${DISCOVERY_BASE}/Trakt`);
+                const raw = await api.get(`${DISCOVERY_BASE}/Trakt`, null, { timeout: TRAKT_FEED_TIMEOUT });
                 return {
                     linked: Boolean(raw?.Linked ?? raw?.linked),
                     result: normalizeDiscoveryResult(raw?.Result ?? raw?.result ?? null),
@@ -305,7 +311,9 @@ class JellyfinHelperClient {
     async getTraktTrending() {
         return this._fetchFeedCached('trakt-trending', async () => {
             try {
-                const raw = await api.get(`${DISCOVERY_BASE}/Trakt/Trending`);
+                const raw = await api.get(`${DISCOVERY_BASE}/Trakt/Trending`, null, {
+                    timeout: TRAKT_FEED_TIMEOUT
+                });
                 return {
                     result: normalizeDiscoveryResult(raw),
                     disabled: false
