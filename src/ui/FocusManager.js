@@ -39,6 +39,11 @@ const FOCUSABLE_SELECTOR = `
 // breathe and render without being overwhelmed or letting focus run off-screen.
 // Deliberate user keypresses (>150ms) experience 0ms added latency.
 const KEY_DEBOUNCE_MS = 125;
+const CARD_HOLD_MS = 500;
+
+function isEnter(e) {
+    return e.keyCode === 13 || e.key === 'Enter';
+}
 
 // Maximum number of empty sections to skip through when leaving a section.
 // Prevents infinite loops if section linking is misconfigured.
@@ -140,6 +145,33 @@ class FocusManager {
             { capture: true, passive: true }
         );
 
+        // Capture before dialogs, platform adapters and the player. Some remotes
+        // omit KeyboardEvent.repeat, and focus can change while OK is still down.
+        this._onEnterDown = (e) => {
+            if (!isEnter(e)) return;
+            if (this._enterDown || e.repeat) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                eventBus.emit('key:enterRepeat');
+                return;
+            }
+            this._enterDown = true;
+        };
+        this._onEnterUp = (e) => {
+            if (!isEnter(e)) return;
+            const press = this._cardPress;
+            this._resetEnter();
+            if (press && this._isCurrentCard(press)) this._activate();
+        };
+        this._resetEnter = () => {
+            this._enterDown = false;
+            this._cancelCardPress();
+        };
+        document.defaultView?.addEventListener('keydown', this._onEnterDown, true);
+        document.defaultView?.addEventListener('keyup', this._onEnterUp, true);
+        document.defaultView?.addEventListener('blur', this._resetEnter);
+        document.addEventListener('visibilitychange', this._resetEnter);
+
         eventBus.on('key:enter', (e) => {
             if (this._suspended) return;
 
@@ -152,12 +184,14 @@ class FocusManager {
             }
 
             e?.preventDefault(); // Prevent native button click (we trigger it manually for D-pad)
+            const card = this._focusedElement;
+            // Gamepad events and accessibility keyup-only input have no pending release.
+            if (e?.type === 'keydown' && this._enterDown && card?.matches('.media-row .media-card')) {
+                this._startCardPress(card);
+                return;
+            }
             this._activate();
         });
-
-        // REMOVED: Direct document keydown listener
-        // We now rely solely on TizenAdapter -> EventBus to be the Single Source of Truth.
-        // This fixes double-handling issues.
 
         // Track focus changes globally
         document.addEventListener('focusin', (e) => {
@@ -240,6 +274,7 @@ class FocusManager {
      * @private
      */
     _handleFocusChange(target) {
+        if (target !== this._focusedElement) this._cancelCardPress();
         // If trap is active, check if focus is escaping
         if (this.isTrapped()) {
             const trapConfig = this._sections.get('__trap__');
@@ -1020,6 +1055,7 @@ class FocusManager {
         // Cleanup old focus AFTER the geometry reads (style-only writes).
         // TIZEN FIX: Explicitly blur the old element to remove native :focus state
         if (this._focusedElement && this._focusedElement !== element) {
+            this._cancelCardPress();
             this._focusedElement.classList.remove(this._focusClassOf(this._focusedElement));
 
             // Remove generic .focused-row from parent settings items
@@ -1224,6 +1260,38 @@ class FocusManager {
         this.focusElement(target, { instantScroll: !!options.instantScroll });
     }
 
+    _isCurrentCard({ card, itemId }) {
+        return (
+            !this._suspended &&
+            this._focusedElement === card &&
+            document.contains(card) &&
+            card.dataset.itemId === itemId
+        );
+    }
+
+    _startCardPress(card) {
+        const press = { card, itemId: card.dataset.itemId };
+        this._cardPress = press;
+        press.timer = setTimeout(() => {
+            if (!this._isCurrentCard(press)) return;
+
+            // Match mouse/touch. A future menu calls preventDefault() to consume
+            // the hold. Otherwise release still activates the original card once.
+            const event = new CustomEvent('card:longpress', {
+                bubbles: true,
+                cancelable: true,
+                detail: { card, itemId: press.itemId || null, pointerType: 'remote', clientX: null, clientY: null }
+            });
+            if (!card.dispatchEvent(event)) this._cancelCardPress();
+        }, CARD_HOLD_MS);
+    }
+
+    _cancelCardPress() {
+        if (!this._cardPress) return;
+        clearTimeout(this._cardPress.timer);
+        this._cardPress = null;
+    }
+
     _activate() {
         if (this._suspended) return;
         if (this._focusedElement) {
@@ -1257,6 +1325,7 @@ class FocusManager {
      * to prevent FocusManager from double-handling key events.
      */
     suspend() {
+        this._cancelCardPress();
         this._suspended = true;
         log.info('Key processing suspended');
     }
@@ -1462,7 +1531,11 @@ class FocusManager {
     }
 
     destroy() {
-        // document.removeEventListener('keydown', this._onKeyDown);
+        this._resetEnter();
+        document.defaultView?.removeEventListener('keydown', this._onEnterDown, true);
+        document.defaultView?.removeEventListener('keyup', this._onEnterUp, true);
+        document.defaultView?.removeEventListener('blur', this._resetEnter);
+        document.removeEventListener('visibilitychange', this._resetEnter);
         this._sections.clear();
         this._focusMemory.clear();
     }

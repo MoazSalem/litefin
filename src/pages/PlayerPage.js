@@ -1279,11 +1279,15 @@ class PlayerPage extends Page {
                 });
             }
 
-            // Bind global document event listeners to intercept ALL key events while locked.
-            // This fires in the CAPTURE phase so it runs BEFORE the TV adapter's bubble-phase
-            // listener — stopImmediatePropagation() prevents the adapter from ever seeing the
-            // event, which means eventBus never gets any key:* emits while locked.
+            // Only count repeats if this press started while locked. Holding
+            // the button that locks the screen must not immediately unlock it.
+            let unlockKeyDown = false;
+            this.on('key:enterRepeat', () => {
+                if (unlockKeyDown && this._isScreenLocked) this._handleUnlockPress();
+            });
+            // Intercept locked input before the platform adapter sees it.
             this._onGlobalKeyDown = (e) => {
+                if (e.keyCode === 13) unlockKeyDown = this._isScreenLocked;
                 if (!this._isScreenLocked) return;
 
                 // Always swallow the raw DOM event unconditionally — nothing gets through.
@@ -1291,7 +1295,6 @@ class PlayerPage extends Page {
                 e.stopImmediatePropagation();
 
                 // OK/Enter (keyCode 13) is our unlock trigger.
-                // We count presses; 3 presses within 2 seconds unlocks.
                 if (e.keyCode === 13) {
                     this._handleUnlockPress();
                 } else {
@@ -1301,9 +1304,12 @@ class PlayerPage extends Page {
             };
             document.addEventListener('keydown', this._onGlobalKeyDown, true);
 
-            // keyup capture — just swallow it entirely when locked.
+            // Android treats a lone keyup as a press. Consume the matching
+            // release even if the lock was lifted during the hold.
             this._onGlobalKeyUp = (e) => {
-                if (!this._isScreenLocked) return;
+                const releasingUnlock = e.keyCode === 13 && unlockKeyDown;
+                if (releasingUnlock) unlockKeyDown = false;
+                if (!this._isScreenLocked && !releasingUnlock) return;
                 e.preventDefault();
                 e.stopImmediatePropagation();
             };
@@ -6314,10 +6320,7 @@ class PlayerPage extends Page {
      * Count consecutive OK/Enter presses to unlock.
      *
      * TVs fire keydown in rapid autorepeat bursts — we deliberately exploit this.
-     * The user holds OK/Enter; within ~2 seconds we receive enough repeat events
-     * to hit our threshold (default 8) and unlock.
-     *
-     * Window resets if no press arrives within 1.5 seconds.
+     * Count both taps and held OK ticks toward the same threshold.
      */
     _handleUnlockPress() {
         const PRESS_THRESHOLD = 5; // presses (fast taps or one held key with autorepeat)

@@ -125,7 +125,13 @@ function setupTestEnvironment() {
         documentElement: { dir: 'ltr' }
     };
 
+    const window = new EventTarget();
+    mockDoc.defaultView = window;
     const context = vm.createContext({
+        window,
+        CustomEvent,
+        setTimeout,
+        clearTimeout,
         eventBus: mockEventBus,
         logger: {
             create: () => ({
@@ -165,8 +171,82 @@ function setupTestEnvironment() {
     `;
 
     const fm = vm.runInContext(script, context);
-    return { fm, emittedEvents, document: mockDoc };
+    return { fm, emittedEvents, document: mockDoc, window, eventBus: mockEventBus };
 }
+
+function setupRemote() {
+    const { fm, window, eventBus, document } = setupTestEnvironment();
+    const card = new EventTarget();
+    card.dataset = { itemId: '42' };
+    card.matches = (selector) => selector === '.media-row .media-card';
+    document.body.appendChild(card);
+    fm._focusedElement = card;
+    let clicks = 0;
+    card.click = () => clicks++;
+    function key(type, repeat = false, keyCode = 13) {
+        const event = Object.assign(new Event(type, { cancelable: true }), { keyCode, repeat });
+        if (window.dispatchEvent(event) && type === 'keydown' && keyCode === 13) eventBus.emit('key:enter', event);
+        return event;
+    }
+    return { fm, card, key, eventBus, clicks: () => clicks };
+}
+
+test('OK repeats cannot activate a new target, while arrows and fresh presses still work', () => {
+    const { fm, key, card, eventBus, clicks } = setupRemote();
+    card.matches = () => false;
+    let ticks = 0;
+    eventBus.on('key:enterRepeat', () => ticks++);
+    key('keydown');
+    assert.equal(clicks(), 1);
+    fm._focusedElement = { matches: () => false, click: () => assert.fail('repeat activated the next page') };
+    key('keydown');
+    key('keydown', true);
+    assert.equal(ticks, 2);
+    assert.equal(key('keydown', true, 39).defaultPrevented, false);
+    key('keyup');
+    fm._focusedElement = card;
+    key('keydown');
+    assert.equal(clicks(), 2);
+});
+
+test('row card taps and unclaimed holds activate once, and a menu can consume the hold', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const { key, card, clicks } = setupRemote();
+    let holds = 0;
+    card.addEventListener('card:longpress', (event) => {
+        assert.equal(event.detail.card, card);
+        assert.equal(event.detail.itemId, '42');
+        assert.equal(event.bubbles, true);
+        if (++holds === 2) event.preventDefault();
+    });
+    key('keydown');
+    key('keyup');
+    assert.equal(clicks(), 1);
+    for (let i = 1; i <= 2; i++) {
+        key('keydown');
+        t.mock.timers.tick(499);
+        key('keydown', true);
+        assert.equal(holds, i - 1);
+        t.mock.timers.tick(1000);
+        assert.equal(holds, i);
+        key('keyup');
+        assert.equal(clicks(), 2);
+    }
+});
+
+test('blur and card recycling cancel pending OK activation', () => {
+    const { key, card, clicks } = setupRemote();
+    key('keydown');
+    key('blur');
+    key('keyup');
+    key('keydown');
+    card.dataset.itemId = '43';
+    key('keyup');
+    assert.equal(clicks(), 0);
+    key('keydown');
+    key('keyup');
+    assert.equal(clicks(), 1);
+});
 
 test('Focus trap blocks external setActiveSection and focusElement calls', () => {
     const { fm, emittedEvents, document } = setupTestEnvironment();
