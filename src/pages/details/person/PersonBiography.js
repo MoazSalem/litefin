@@ -1,8 +1,10 @@
+import DescriptionModal from '../../../components/DescriptionModal.js';
 import { focusManager } from '../../../ui/FocusManager.js';
 import { getOverviewClampClass, getOverviewButtonText, shouldAlwaysShowOverviewButton } from '../../../utils/Utils.js';
 import { updateOverviewButton } from '../shared/DetailsOverview.js';
 
-export function showBiography(page, content, { html = false } = {}) {
+export function showBiography(page, { describe, nextSection, html = false }) {
+    const content = describe(page._person).overview || '';
     const bio = page.$('#person-bio');
     if (bio) {
         if (html) {
@@ -25,11 +27,15 @@ export function showBiography(page, content, { html = false } = {}) {
         column.classList.add('visible');
     }
     page._biographyFrame = requestAnimationFrame(() => {
-        if (!page._isDestroyed) page._checkOverviewTruncation();
+        if (page._isDestroyed) return;
+        updateBiographyFocus(page, nextSection, () => {
+            // An admin refresh can replace the person while the header is still rendering.
+            if (!page._isDestroyed && page._person) DescriptionModal.show(describe(page._person), page);
+        });
     });
 }
 
-export function updateBiographyFocus(page, nextSection, openDescription) {
+function updateBiographyFocus(page, nextSection, openDescription) {
     const bio = page.$('#person-bio');
     const button = page.$('.see-more-btn');
     if (!bio || !button) return;

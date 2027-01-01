@@ -1,3 +1,4 @@
+import { observeRowSentinel } from '../browse/shared/RowSentinel.js';
 import { eventBus } from '../../core/EventBus.js';
 import { focusManager } from '../../ui/FocusManager.js';
 import { scrollController } from '../../ui/ScrollController.js';
@@ -227,39 +228,12 @@ export const DeferredRows = {
         );
     },
 
-    /**
-     * Sets up the IntersectionObserver on #home-rows-sentinel.
-     * Triggers _loadNextDeferredBatch() as the user scrolls near the bottom
-     * of the last rendered P2 batch. Mirrors DiscoverPage._setupScrollObserver().
-     * @private
-     */
     _setupHomeScrollObserver() {
-        const sentinel = this.$('#home-rows-sentinel');
-        if (!sentinel || typeof IntersectionObserver === 'undefined') return;
-
-        // Disconnect any previously-attached observer before creating a new one
-        if (this._homeSentinelObserver) {
-            this._homeSentinelObserver.disconnect();
-        }
-
-        // rootMargin '1200px 0px' triggers loading 3 full row heights before the sentinel
-        // enters the viewport, giving ample lookahead before the user scrolls near the bottom.
-        this._homeSentinelObserver = new IntersectionObserver(
-            (entries) => {
-                const entry = entries[0];
-                if (
-                    entry &&
-                    entry.isIntersecting &&
-                    !this._isDeferredLoading &&
-                    this._nextDeferredDescIndex < this._deferredDescriptors.length
-                ) {
-                    this._loadNextDeferredBatch(false);
-                }
-            },
-            { rootMargin: '1200px 0px', threshold: 0.01 }
-        );
-
-        this._homeSentinelObserver.observe(sentinel);
-        log.debug('Home scroll sentinel observer attached');
+        // Start fetching about three row heights ahead of the viewport.
+        observeRowSentinel(this, '#home-rows-sentinel', 1200, () => {
+            if (!this._isDeferredLoading && this._nextDeferredDescIndex < this._deferredDescriptors.length) {
+                this._loadNextDeferredBatch(false);
+            }
+        });
     }
 };

@@ -1,3 +1,5 @@
+import { bindBrowseCards } from '../browse/shared/BrowseRow.js';
+import { cardRoute, isPersonType } from '../shared/CardRoute.js';
 import { bindMediaActions } from '../../ui/MediaCardActions.js';
 import { state } from '../../core/StateManager.js';
 import { router } from '../../core/Router.js';
@@ -13,100 +15,39 @@ export const HomeActions = {
         if (!container) return;
         const refresh = (itemId) => this._applyPendingItemChanges(null, new Set([itemId]), false, true);
         bindMediaActions(this, {
-            groups: () => Array.from(this._rowRegistry.values(), entry => entry.virtualRow?.items),
-            accept: card => container.contains(card) && card.dataset.contextType !== 'library' && !isHssPseudoId(card.dataset.itemId),
-            remember: card => state.set('home:lastFocusedItem', {
-                itemId: card.dataset.itemId, rowId: card.closest('section[data-row-id]')?.dataset.rowId
-            }),
+            groups: () => Array.from(this._rowRegistry.values(), (entry) => entry.virtualRow?.items),
+            accept: (card) =>
+                container.contains(card) &&
+                card.dataset.contextType !== 'library' &&
+                !isHssPseudoId(card.dataset.itemId),
+            remember: (card) => this._rememberHomeCard(card),
             refresh,
             options: {
-                reconcile: full => this._reconcileItemPlaybackState(full),
-                onUserData: changed => {
+                reconcile: (full) => this._reconcileItemWithLastStopped(full),
+                onUserData: (changed) => {
                     const changes = new Map([[changed.Id, { userData: changed.UserData, seriesId: changed.SeriesId }]]);
                     const parents = ['Series', 'Season'].includes(changed.Type) ? new Set([changed.Id]) : null;
                     return this._applyPendingItemChanges(changes, parents, false, false);
                 }
             }
         });
-        let lastActivateTime = 0;
-
-        const handleActivate = (e) => {
-            const card = e.target.closest('.media-card');
-            if (!card?.dataset?.itemId) return;
-
-            const now = Date.now();
-            // Debounce to prevent double-navigation on hardware that fires both events
-            if (now - lastActivateTime < 400) return;
-            lastActivateTime = now;
-
-            // Stop propagation to avoid bubbling to unwanted handlers
-            e.stopPropagation();
-
-            // Save focused item + its row ID for exact focus restoration on back-nav
-            if (storage.getItem('pref:disableFocusRestore') !== 'true') {
-                const sectionEl = card.closest('section[data-row-id]');
-                const rowId = sectionEl ? sectionEl.getAttribute('data-row-id') : null;
-
-                state.set('home:lastFocusedItem', {
-                    itemId: card.dataset.itemId,
-                    rowId
-                });
-            }
-
-            // Home Screen Sections Discover / Upcoming cards are not library items
-            if (isHssPseudoId(card.dataset.itemId)) {
-                this._activateHssCard(card);
-                return;
-            }
-
-            // Navigate based on context type
-            const ctxType = card.dataset.contextType;
-            if (ctxType === 'library') {
-                if (card.dataset.collectionType === 'livetv') {
-                    router.navigate('/livetv');
-                } else {
-                    router.navigate(`/library/${card.dataset.itemId}`);
+        bindBrowseCards(container, this._rowRegistry, {
+            activate: (card) => {
+                this._rememberHomeCard(card);
+                if (isHssPseudoId(card.dataset.itemId)) {
+                    this._activateHssCard(card);
+                    return;
                 }
-            } else {
-                const itemType = card.dataset.type;
-                if (
-                    itemType === 'Person' ||
-                    itemType === 'MusicArtist' ||
-                    itemType === 'Artist' ||
-                    itemType === 'AlbumArtist'
-                ) {
-                    router.navigate(`/person/${card.dataset.itemId}`);
-                } else if (itemType === 'Season' && card.dataset.seriesId) {
-                    router.navigate(`/details/${card.dataset.seriesId}`);
+                const { contextType, collectionType, itemId, type, seriesId } = card.dataset;
+                if (contextType === 'library') {
+                    router.navigate(collectionType === 'livetv' ? '/livetv' : `/library/${itemId}`);
+                } else if (type === 'Season' && seriesId) {
+                    router.navigate(`/details/${seriesId}`);
                 } else {
-                    router.navigate(`/details/${card.dataset.itemId}`);
+                    router.navigate(cardRoute(card.dataset));
                 }
-            }
-        };
-
-        // Activate on click only (not mousedown) so drag-scrolling and long-press
-        // hold gestures on media cards can resolve before navigation fires.
-        container.addEventListener('click', handleActivate);
-
-        // ── FocusIn → Sync VirtualCardRow index & lookahead prefetch ──────────
-        // When focus jumps to a card via SpatialNavigator (bypassing onMove),
-        // we must sync the VirtualCardRow's internal currentIndex to match.
-        // We also check if the user is nearing the bottom of loaded rows so we
-        // can mount the next deferred row in advance before they reach it.
-        container.addEventListener('focusin', (e) => {
-            if (!e.target.classList.contains('media-card')) return;
-
-            const sectionEl = e.target.closest('section[data-row-id]');
-            if (!sectionEl) return;
-
-            const rowId = sectionEl.getAttribute('data-row-id');
-            const rowEntry = this._rowRegistry.get(rowId);
-            if (rowEntry) {
-                rowEntry.virtualRow.syncIndexFromNode(e.target);
-            }
-
-            // Proactive lookahead: mount the next row early before user presses Down
-            this._checkNearbyRowPrefetch(sectionEl);
+            },
+            focus: (card, section) => this._checkNearbyRowPrefetch(section)
         });
 
         // ── Remote Play key → play the focused card directly ─────────────────
@@ -117,6 +58,14 @@ export const HomeActions = {
         // (key:playPause). Page._subscriptions auto-unbinds these on destroy.
         this.on('key:play', () => this._playFocusedCard());
         this.on('key:playPause', () => this._playFocusedCard());
+    },
+
+    _rememberHomeCard(card) {
+        if (storage.getItem('pref:disableFocusRestore') === 'true') return;
+        state.set('home:lastFocusedItem', {
+            itemId: card.dataset.itemId,
+            rowId: card.closest('section[data-row-id]')?.getAttribute('data-row-id') || null
+        });
     },
 
     /**
@@ -135,19 +84,11 @@ export const HomeActions = {
         // Library/collection cards open a library view; people open a person
         // page — neither is directly playable, so let the Play key fall through.
         if (contextType === 'library') return;
-        if (['Person', 'MusicArtist', 'Artist', 'AlbumArtist'].includes(type)) return;
+        if (isPersonType(type)) return;
         // Home Screen Sections Discover / Upcoming cards have no playable item
         if (isHssPseudoId(itemId)) return;
 
-        // Persist focus for back-nav restoration, mirroring handleActivate().
-        if (storage.getItem('pref:disableFocusRestore') !== 'true') {
-            const sectionEl = card.closest('section[data-row-id]');
-            state.set('home:lastFocusedItem', {
-                itemId,
-                rowId: sectionEl ? sectionEl.getAttribute('data-row-id') : null
-            });
-        }
-
+        this._rememberHomeCard(card);
         log.info(`Play key: quick-playing focused card ${itemId} (${type || 'unknown'})`);
         quickPlayItem(itemId);
     },

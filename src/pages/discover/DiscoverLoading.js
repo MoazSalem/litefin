@@ -1,3 +1,4 @@
+import { observeRowSentinel, stopRowSentinel } from '../browse/shared/RowSentinel.js';
 import { focusManager } from '../../ui/FocusManager.js';
 import { i18n } from '../../utils/i18n.js';
 import { resolveDiscoverRows } from './DiscoverRowSet.js';
@@ -162,38 +163,14 @@ export const DiscoverLoading = {
         }, 1200);
     },
 
-    /**
-     * Sets up the IntersectionObserver on the bottom sentinel element to trigger
-     * lazy loading as the user scrolls down.
-     * @private
-     */
     _setupScrollObserver() {
-        const sentinel = this.$('#discover-sentinel');
-        if (!sentinel || typeof IntersectionObserver === 'undefined') return;
-
-        if (this._sentinelObserver) {
-            this._sentinelObserver.disconnect();
-        }
-
-        // Trigger loading when the sentinel is within 600px of entering the viewport
-        this._sentinelObserver = new IntersectionObserver(
-            (entries) => {
-                const entry = entries[0];
-                if (entry && entry.isIntersecting && !this._isLoadingMore && this._hasMoreRows()) {
-                    this._loadNextBatch(false);
-                }
-            },
-            { rootMargin: '600px 0px', threshold: 0.01 }
-        );
-
-        this._sentinelObserver.observe(sentinel);
+        observeRowSentinel(this, '#discover-sentinel', 600, () => {
+            if (!this._isLoadingMore && this._hasMoreRows()) this._loadNextBatch(false);
+        });
     },
 
     _stopRowLoading() {
         if (this._idlePrefetchTimer) clearTimeout(this._idlePrefetchTimer);
-        if (this._sentinelObserver) {
-            this._sentinelObserver.disconnect();
-            this._sentinelObserver = null;
-        }
+        stopRowSentinel(this);
     }
 };

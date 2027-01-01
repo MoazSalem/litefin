@@ -1,3 +1,4 @@
+import { watchItemChanges } from '../browse/shared/ItemChanges.js';
 import { state } from '../../core/StateManager.js';
 import { eventBus } from '../../core/EventBus.js';
 import { storage } from '../../utils/StorageService.js';
@@ -54,10 +55,7 @@ export const HomeKeepAlive = {
         this._staleWhileHidden = !state.get('home:pageCache');
         this._cacheChangedWhileHidden = false;
         this._fullRefreshOnResume = false;
-        this._pendingUserDataChanges = new Map();
-        this._pendingMetadataIds = new Set();
-        this._pendingMetadataAll = false;
-        this._pendingImagesChanged = false;
+        this._finishItemChanges = watchItemChanges(eventBus);
 
         this._onHiddenCacheChange = () => {
             this._cacheChangedWhileHidden = true;
@@ -68,42 +66,10 @@ export const HomeKeepAlive = {
             this._fullRefreshOnResume = true;
         };
         eventBus.on('player:stopped', this._onHiddenPlaybackStop);
-
-        // Option 1: collect played/favourite updates for instant in-place patching
-        this._onHiddenUserDataChange = (payload) => {
-            if (!payload || !payload.itemId) return;
-            const existing = this._pendingUserDataChanges.get(payload.itemId);
-            const mergedUserData = existing
-                ? { ...existing.userData, ...(payload.userData || {}) }
-                : { ...(payload.userData || {}) };
-            this._pendingUserDataChanges.set(payload.itemId, {
-                userData: mergedUserData,
-                seriesId: payload.seriesId || existing?.seriesId || null,
-                seasonId: payload.seasonId || existing?.seasonId || null,
-                type: payload.type || existing?.type || null
-            });
-        };
-        eventBus.on('item:userDataChanged', this._onHiddenUserDataChange);
-
-        // Option 2: collect metadata/image refreshes for targeted row & hero reloads
-        this._onHiddenMetadataChange = (payload) => {
-            if (!payload) return;
-            if (payload.scope === 'all') {
-                this._pendingMetadataAll = true;
-            } else {
-                if (payload.itemId) this._pendingMetadataIds.add(payload.itemId);
-                if (payload.seriesId) this._pendingMetadataIds.add(payload.seriesId);
-                if (payload.seasonId) this._pendingMetadataIds.add(payload.seasonId);
-            }
-            if (payload.imagesChanged) {
-                this._pendingImagesChanged = true;
-            }
-        };
-        eventBus.on('item:metadataChanged', this._onHiddenMetadataChange);
     },
 
     onResume() {
-        this._stopWatchingWhileHidden();
+        const { userDataChanges, metadataIds, metadataAll, imagesChanged } = this._stopWatchingWhileHidden();
 
         // If the server was still starting up (HTTP 503) when we navigated away,
         // resume the 5s readiness poll and probe immediately in case it is ready now.
@@ -113,25 +79,12 @@ export const HomeKeepAlive = {
             return;
         }
 
-        const hasUserDataChanges = this._pendingUserDataChanges && this._pendingUserDataChanges.size > 0;
-        const hasMetadataChanges =
-            this._pendingMetadataAll || (this._pendingMetadataIds && this._pendingMetadataIds.size > 0);
         const needFullRefresh = this._fullRefreshOnResume;
         const needFallbackRefresh = this._staleWhileHidden || this._cacheChangedWhileHidden;
-
-        // Snapshot and reset pending buffers before kicking off any async work
-        const userDataChanges = hasUserDataChanges ? new Map(this._pendingUserDataChanges) : null;
-        const metadataIds = hasMetadataChanges ? new Set(this._pendingMetadataIds) : null;
-        const metadataAll = this._pendingMetadataAll;
-        const imagesChanged = this._pendingImagesChanged;
 
         this._staleWhileHidden = false;
         this._cacheChangedWhileHidden = false;
         this._fullRefreshOnResume = false;
-        this._pendingUserDataChanges = new Map();
-        this._pendingMetadataIds = new Set();
-        this._pendingMetadataAll = false;
-        this._pendingImagesChanged = false;
 
         if (needFullRefresh) {
             // Playback affects Resume, Next Up, unplayed counts, and order globally
@@ -156,13 +109,8 @@ export const HomeKeepAlive = {
             eventBus.off('player:stopped', this._onHiddenPlaybackStop);
             this._onHiddenPlaybackStop = null;
         }
-        if (this._onHiddenUserDataChange) {
-            eventBus.off('item:userDataChanged', this._onHiddenUserDataChange);
-            this._onHiddenUserDataChange = null;
-        }
-        if (this._onHiddenMetadataChange) {
-            eventBus.off('item:metadataChanged', this._onHiddenMetadataChange);
-            this._onHiddenMetadataChange = null;
-        }
+        const changes = this._finishItemChanges?.();
+        this._finishItemChanges = null;
+        return changes || {};
     }
 };

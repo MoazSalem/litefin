@@ -1,9 +1,10 @@
+import { indexedRowMove, rowEntry } from '../src/pages/shared/VirtualRowFocus.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { bindPersonSwitcher } from '../src/pages/details/person/PersonSwitcher.js';
-import { composePage } from '../src/pages/details/shared/ComposePage.js';
+import { composePage } from '../src/pages/shared/ComposePage.js';
 
 // Supply the platform services at the module boundary without booting the TV app.
 function loadSection(path, services) {
@@ -93,9 +94,17 @@ test('biography preserves provider text handling and wires both directions of re
             registerFocusSection: (name, el, options) => {
                 focus = options;
             },
-            _checkOverviewTruncation: () => updateBiographyFocus(page, target, () => clicks++)
+            _person: { Name: 'Name', Overview: '<b>Biography</b>' }
         };
-        const { showBiography, updateBiographyFocus } = loadSection('person/PersonBiography', {
+        const { showBiography } = loadSection('person/PersonBiography', {
+            DescriptionModal: {
+                show({ title, overview }, owner) {
+                    assert.equal(owner, page);
+                    assert.equal(title, page._person.Name);
+                    assert.equal(overview, page._person.Overview);
+                    clicks++;
+                }
+            },
             getOverviewClampClass: () => 'clamp',
             getOverviewButtonText: () => 'More',
             shouldAlwaysShowOverviewButton: () => false,
@@ -105,7 +114,11 @@ test('biography preserves provider text handling and wires both directions of re
             },
             focusManager: { getSectionConfig: () => config, register: (id) => assert.equal(id, target) }
         });
-        showBiography(page, '<b>Biography</b>', { html });
+        showBiography(page, {
+            describe: (person) => ({ title: person.Name, overview: person.Overview }),
+            nextSection: target,
+            html
+        });
         assert.equal(bio[html ? 'innerHTML' : 'textContent'], '<b>Biography</b>');
         assert.equal(button.style.display, 'none');
         frame();
@@ -113,7 +126,11 @@ test('biography preserves provider text handling and wires both directions of re
         assert.equal(focus.leaveDown, target);
         assert.equal(config.leaveUp, 'person-see-more');
         button.onclick();
-        assert.equal(clicks, 1);
+        page._person = { Name: 'Updated name', Overview: 'Updated biography' };
+        button.onclick();
+        page._isDestroyed = true;
+        button.onclick();
+        assert.equal(clicks, 2);
     }
 });
 
@@ -153,6 +170,8 @@ test('virtual rows keep first-entry policy and synchronize before a repeated D-p
     for (const enterAtStart of [true, false]) {
         const calls = [];
         const { mediaRowNavigation } = loadSection('media/MediaRow', {
+            indexedRowMove,
+            rowEntry,
             focusManager: { focusElement: (node) => calls.push('focus ' + node) }
         });
         const row = {
@@ -306,4 +325,24 @@ test('menu focus wraps only for track and person action menus', () => {
     registerOptionsFocus(overlay, 'list', 'footer', { circular: false });
     assert.equal(configs.get('footer').onMove, undefined);
     assert.equal(configs.get('list').leaveUp, undefined);
+});
+
+test('person headers format valid years and clear stale metadata across providers', () => {
+    const { renderPersonHeader } = loadSection('person/PersonHeader', {
+        i18n: { t: (key, [year]) => key + ' ' + year }
+    });
+    const title = {};
+    const meta = {};
+    const page = { $: (id) => (id === '#person-name' ? title : meta) };
+    renderPersonHeader(page, {
+        name: 'A',
+        birth: '1971-05-03',
+        death: 'invalid',
+        place: 'Paris',
+        department: 'Acting'
+    });
+    assert.equal(title.textContent, 'A');
+    assert.equal(meta.textContent, 'BirthDateValue 1971 • Paris • Acting');
+    renderPersonHeader(page, { name: 'B' });
+    assert.equal(meta.textContent, '');
 });

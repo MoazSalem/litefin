@@ -1,3 +1,4 @@
+import { indexedRowMove, rowEntry } from '../../shared/VirtualRowFocus.js';
 import { focusManager } from '../../../ui/FocusManager.js';
 import { VirtualCardRow } from '../../../components/VirtualCardRow.js';
 
@@ -31,19 +32,7 @@ export function mediaRowNavigation(row, { enterAtStart = false } = {}) {
         onFocus(event) {
             if (event.target.classList.contains('media-card')) sync(event.target);
         },
-        onMove(direction, current) {
-            if (!current || current.dataset.virtualIndex === undefined) return false;
-            const next = row.handleMove(direction, parseInt(current.dataset.virtualIndex, 10));
-            if (!next) return false;
-            sync(next);
-            focusManager.focusElement(next);
-            return true;
-        },
-        onEnter(from, options) {
-            if (!from || !options || (options.direction !== 'up' && options.direction !== 'down')) return null;
-            const index = enterAtStart && !row._hasBeenFocused ? 0 : row.currentIndex;
-            row._updateWindow(index);
-            return row.domNodes.get(index);
-        }
+        onMove: indexedRowMove(row, focusManager, sync),
+        onEnter: rowEntry(row, { enterAtStart })
     };
 }

@@ -11,7 +11,7 @@ import BackdropManager from '../../../utils/BackdropManager.js';
 import { i18n } from '../../../utils/i18n.js';
 import { state } from '../../../core/StateManager.js';
 import { logger } from '../../../utils/Logger.js';
-import { composePage } from '../shared/ComposePage.js';
+import { composePage } from '../../shared/ComposePage.js';
 import { DetailsView } from './DetailsView.js';
 import { DetailsHero } from './DetailsHero.js';
 import { Availability } from './Availability.js';

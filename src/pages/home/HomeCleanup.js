@@ -1,3 +1,4 @@
+import { stopRowSentinel } from '../browse/shared/RowSentinel.js';
 import { eventBus } from '../../core/EventBus.js';
 import { idleGate } from '../../utils/IdleGate.js';
 import { imageCache } from '../../utils/ImageCache.js';
@@ -97,10 +98,7 @@ export const HomeCleanup = {
         }
 
         // Disconnect the scroll sentinel observer and clear any pending idle-prefetch timer
-        if (this._homeSentinelObserver) {
-            this._homeSentinelObserver.disconnect();
-            this._homeSentinelObserver = null;
-        }
+        stopRowSentinel(this);
         this._cancelBackgroundWork();
         this._stopWatchingWhileHidden();
 

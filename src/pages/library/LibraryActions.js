@@ -1,3 +1,4 @@
+import { cardRoute } from '../shared/CardRoute.js';
 import { api } from '../../api/index.js';
 import { router } from '../../core/Router.js';
 import { focusManager } from '../../ui/FocusManager.js';
@@ -58,21 +59,7 @@ export const LibraryActions = {
             return;
         }
 
-        // Special handling for Persons and Artists: navigate to the unified PersonPage
-        const itemType = card.dataset.type;
-        if (
-            itemType === 'Person' ||
-            itemType === 'MusicArtist' ||
-            itemType === 'Artist' ||
-            itemType === 'AlbumArtist'
-        ) {
-            log.debug('Navigating to PersonPage:', itemId);
-            router.navigate(`/person/${itemId}`);
-            return;
-        }
-
-        // Default: navigate to details page
-        router.navigate(`/details/${itemId}`);
+        router.navigate(cardRoute(card.dataset));
     },
 
     async _handleShuffle() {

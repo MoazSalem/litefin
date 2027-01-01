@@ -1,3 +1,4 @@
+import { linkBrowseRows } from '../browse/shared/BrowseRow.js';
 import { focusManager } from '../../ui/FocusManager.js';
 import { state } from '../../core/StateManager.js';
 import { storage } from '../../utils/StorageService.js';
@@ -16,30 +17,12 @@ export const DiscoverNavigation = {
         const currentSections = Array.from(container.querySelectorAll('section[data-row-id]'));
         this._orderedRowKeys = currentSections.map((el) => el.getAttribute('data-row-id')).filter(Boolean);
 
-        const rowCount = this._orderedRowKeys.length;
-
-        // Update each focus section configuration with its true adjacent neighbors
-        this._orderedRowKeys.forEach((key, index) => {
-            const sectionName = `discover-row-${key}`;
-            const config = focusManager.getSectionConfig(sectionName);
-            if (!config) return;
-
-            const prevKey = index > 0 ? this._orderedRowKeys[index - 1] : null;
-            const nextKey = index < rowCount - 1 ? this._orderedRowKeys[index + 1] : null;
-
-            config.leaveUp = prevKey ? `discover-row-${prevKey}` : null;
-            config.leaveDown = nextKey ? `discover-row-${nextKey}` : null;
-
-            // If this is the last rendered row but more descriptors exist, trigger on-demand load when navigating down
-            if (!nextKey && this._hasMoreRows()) {
-                config.leaveDown = () => {
-                    this._loadNextBatch(true);
-                    return false;
-                };
-            }
-
-            focusManager.register(sectionName, config.container, config);
-        });
+        linkBrowseRows(
+            focusManager,
+            'discover-row-',
+            this._orderedRowKeys,
+            this._hasMoreRows() ? () => this._loadNextBatch(true) : null
+        );
 
         // Invalidate FocusManager cache so updated leaveUp/leaveDown take effect immediately
         focusManager.invalidateCache();

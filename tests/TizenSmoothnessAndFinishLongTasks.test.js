@@ -1068,7 +1068,7 @@ test('HomePage batching & restore: yields between batch row mounts, defers cache
     assert.ok(cacheStart !== -1 && cacheEnd !== -1, '_scheduleDeferredBatchCacheRefresh must exist in DeferredRows.js');
 
     const turnMethodSrc = homeJs.slice(turnStart, turnEnd).replace(/,\s*\/\*\*[\s\S]*?\*\/\s*$/, '');
-    const cacheMethodSrc = homeJs.slice(cacheStart, cacheEnd).replace(/,\s*\/\*\*[\s\S]*?\*\/\s*$/, '');
+    const cacheMethodSrc = homeJs.slice(cacheStart, cacheEnd).replace(/,\s*(?:\/\*\*[\s\S]*?\*\/\s*)?$/, '');
 
     const scheduledIdleCbs = [];
     const mockIdleGate = {

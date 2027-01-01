@@ -1,25 +1,16 @@
+import { mediaRowSizing } from '../../shared/MediaRowSizing.js';
 import { focusManager } from '../../../ui/FocusManager.js';
-import CardRenderer from '../../../utils/CardRenderer.js';
 import { VirtualCardRow } from '../../../components/VirtualCardRow.js';
 
 export const LibraryVirtualRow = {
-    _mountLibraryVirtualRow(section, row, rowIndex, displayItems) {
+    _mountLibraryVirtualRow(section, row, rowIndex, displayItems, renderCard) {
         const trackContainer = section.querySelector('.row-items-track');
         const virtualRow = new VirtualCardRow(trackContainer, displayItems, {
             isLandscape: row.isLandscape || false,
             cardType: row.cardType || 'poster',
-            visibleCount: row.isLandscape ? 8 : 12,
-            // Eagerly render the first several cards so the row is navigable
-            // immediately when focused rather than building nodes on first keypress.
-            // 5 for landscape (wider cards), 7 for portrait.
-            initialWindow: row.isLandscape ? 5 : Math.min(7, displayItems.length),
+            ...mediaRowSizing(row.isLandscape, displayItems.length),
             focusSectionId: `library-row-${rowIndex}`,
-            renderCard: (item) =>
-                CardRenderer.createCardHtml(item, {
-                    isLandscape: row.isLandscape || false,
-                    type: row.cardType || 'poster',
-                    contextType: row.contextType || null
-                })
+            renderCard
         });
 
         if (!this._virtualRows) this._virtualRows = [];

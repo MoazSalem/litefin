@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { composePage } from '../src/pages/details/shared/ComposePage.js';
-import { indexedRowNavigation, titledRow } from '../src/pages/browse/shared/BrowseRow.js';
+import { composePage } from '../src/pages/shared/ComposePage.js';
+import { bindBrowseCards, linkBrowseRows, indexedRowNavigation, titledRow } from '../src/pages/browse/shared/BrowseRow.js';
 
 const read = (name) => readFileSync(new URL('../src/pages/' + name + '.js', import.meta.url), 'utf8');
 const pageSource = read('discover/DiscoverPage');
 const sections = [...pageSource.matchAll(/from '\.\/(Discover\w+)\.js'/g)].map((match) => read('discover/' + match[1]));
-const source = [...sections, pageSource]
+const source = [read('browse/shared/RowSentinel'), read('browse/shared/MountBrowseRow'), ...sections, pageSource]
     .join('\n')
     .replace(/^import .*;$/gm, '')
     .replace(/^export default DiscoverPage;/m, 'DiscoverPage;')
@@ -38,6 +38,8 @@ function setup(rows, state = new Map(), available = true) {
     const content = { scrollTop: 0 };
     const services = {
         composePage,
+        bindBrowseCards,
+        linkBrowseRows,
         indexedRowNavigation,
         titledRow,
         state,

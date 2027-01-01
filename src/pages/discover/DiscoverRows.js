@@ -1,8 +1,8 @@
-import { VirtualCardRow } from '../../components/VirtualCardRow.js';
+import { mountBrowseRow } from '../browse/shared/MountBrowseRow.js';
 import { focusManager } from '../../ui/FocusManager.js';
 import { lazyLoader } from '../../utils/LazyLoader.js';
 import { escapeHtml } from '../../utils/Utils.js';
-import { titledRow, indexedRowNavigation } from '../browse/shared/BrowseRow.js';
+import { titledRow } from '../browse/shared/BrowseRow.js';
 
 export const DiscoverRows = {
     /**
@@ -44,24 +44,13 @@ export const DiscoverRows = {
         }
 
         // Initialize VirtualCardRow for high-performance windowed rendering
-        const trackEl = sectionEl.querySelector('.row-items-track');
-        const virtualRow = new VirtualCardRow(trackEl, items, {
+        const virtualRow = mountBrowseRow(this, sectionEl, items, {
             isLandscape,
             cardType: def.cardType || 'poster',
             visibleCount: 10,
             initialWindow: Math.min(items.length, 12),
             focusSectionId: `discover-row-${def.key}`,
             renderCard: (item) => this._renderMediaCard(item, isLandscape, def.cardType || 'poster', 'discover')
-        });
-
-        // Register focus section for horizontal D-pad navigation within the row
-        const itemsContainer = sectionEl.querySelector('.row-items');
-        this.registerFocusSection(`discover-row-${def.key}`, itemsContainer, {
-            orientation: 'horizontal',
-            leaveUp: null, // Will be dynamically linked by _rebuildNavigationChain
-            leaveDown: null, // Will be dynamically linked by _rebuildNavigationChain
-            leaveLeft: 'sidebar',
-            ...indexedRowNavigation(virtualRow, focusManager)
         });
 
         // Store references in local registries

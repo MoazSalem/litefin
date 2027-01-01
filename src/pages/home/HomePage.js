@@ -2,7 +2,7 @@
 import '../../styles/home.css';
 import '../../styles/hero-carousel.css';
 
-import { composePage } from '../details/shared/ComposePage.js';
+import { composePage } from '../shared/ComposePage.js';
 import { HomeKeepAlive } from './HomeKeepAlive.js';
 import { RowRefresh } from './RowRefresh.js';
 import { HomeCleanup } from './HomeCleanup.js';
@@ -28,7 +28,7 @@ import { LibraryThumbnails } from './LibraryThumbnails.js';
 import { HomeCache } from './HomeCache.js';
 import { HomeHero } from './HomeHero.js';
 import { RowPartition } from './RowPartition.js';
-import { PlaybackState } from './PlaybackState.js';
+import { PlaybackState } from '../shared/PlaybackState.js';
 import Page from '../Page.js';
 import { api } from '../../api/index.js';
 import { router } from '../../core/Router.js';
@@ -58,7 +58,7 @@ class HomePage extends Page {
         this._networkPrefetchStaggerTimers = [];
         this._eagerCacheTimer = null;
         this._pendingScrollFinishedBatch = false;
-        this._homeSentinelObserver = null;
+        this._sentinelObserver = null;
         this._homeIdlePrefetchTask = null;
         this._homeIdlePrefetchTimer = null;
         this._deferredCacheTask = null;

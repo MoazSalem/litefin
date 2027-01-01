@@ -1,5 +1,6 @@
+import { renderPersonHeader } from '../person/PersonHeader.js';
 import { firstBlurHash, mountPoster } from './Poster.js';
-import { showBiography, updateBiographyFocus } from '../person/PersonBiography.js';
+import { showBiography } from '../person/PersonBiography.js';
 import { api } from '../../../api/index.js';
 import { router } from '../../../core/Router.js';
 import { focusManager } from '../../../ui/FocusManager.js';
@@ -8,7 +9,6 @@ import { i18n } from '../../../utils/i18n.js';
 import { state } from '../../../core/StateManager.js';
 import FavoriteButton from '../../../components/FavoriteButton.js';
 import { seerr } from '../../../api/seerrClient.js';
-import DescriptionModal from '../../../components/DescriptionModal.js';
 import BackdropManager from '../../../utils/BackdropManager.js';
 import CardRenderer from '../../../utils/CardRenderer.js';
 import { detailsIcons } from '../../../utils/Icons.js';
@@ -169,9 +169,12 @@ export const PersonHero = {
             log.error('Could not find #person-fav-actions container');
         }
 
-        // Name
-        const nameEl = this.$('#person-name');
-        if (nameEl) nameEl.textContent = p.Name;
+        renderPersonHeader(this, {
+            name: p.Name,
+            birth: p.PremiereDate,
+            death: p.EndDate,
+            place: p.ProductionLocations?.length ? i18n.t('BirthPlaceValue', [p.ProductionLocations[0]]) : null
+        });
 
         // Poster
         const posterContainer = this.$('#person-poster');
@@ -214,55 +217,10 @@ export const PersonHero = {
             }
         }
 
-        // Meta (Born / Death / Place)
-        const metaEl = this.$('#person-meta');
-        if (metaEl) {
-            const parts = [];
-
-            if (p.PremiereDate) {
-                try {
-                    const born = new Date(p.PremiereDate).getFullYear();
-                    parts.push(i18n.t('BirthDateValue', [born]));
-                } catch (e) {}
-            }
-
-            if (p.EndDate) {
-                try {
-                    const died = new Date(p.EndDate).getFullYear();
-                    parts.push(i18n.t('DeathDateValue', [died]));
-                } catch (e) {}
-            }
-
-            if (p.ProductionLocations && p.ProductionLocations.length > 0) {
-                parts.push(i18n.t('BirthPlaceValue', [p.ProductionLocations[0]]));
-            }
-
-            metaEl.textContent = parts.join(' • ');
-        }
-
-        showBiography(this, p.Overview || '', { html: true });
-    },
-
-    /**
-     * ============================================================================
-     * Truncation Handling & See More Button Bindings
-     * ============================================================================
-     * Checks if the biography/overview text length exceeds the container bounds
-     * (e.g., clientHeight is less than scrollHeight). If so, we reveal the "Show More"
-     * button, register a focus zone, and bind an event listener to toggle expansion.
-     * ============================================================================
-     */
-    _checkOverviewTruncation() {
-        updateBiographyFocus(this, 'person-fav-actions', () => {
-            if (!this._person) return;
-
-            DescriptionModal.show(
-                {
-                    title: this._person.Name,
-                    overview: this._person.Overview
-                },
-                this
-            );
+        showBiography(this, {
+            describe: (person) => ({ title: person.Name, overview: person.Overview }),
+            nextSection: 'person-fav-actions',
+            html: true
         });
     }
 };

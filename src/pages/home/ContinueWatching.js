@@ -69,7 +69,7 @@ export function mergedResumeRow(page, homeRowLimit) {
                         }
 
                         // Reconcile against recent authoritative playback stop state
-                        page._reconcileItemPlaybackState(item);
+                        page._reconcileItemWithLastStopped(item);
 
                         // Exclude items already marked as watched/played
                         if (item.UserData?.Played) {
@@ -137,7 +137,7 @@ export function mergedResumeRow(page, homeRowLimit) {
                     }
 
                     // Reconcile against recent authoritative playback stop state
-                    page._reconcileItemPlaybackState(item);
+                    page._reconcileItemWithLastStopped(item);
 
                     // Exclude items already marked as watched/played
                     if (item.UserData?.Played) {
@@ -168,7 +168,7 @@ export function mergedResumeRow(page, homeRowLimit) {
                         return false;
 
                     // Reconcile against recent authoritative playback stop state
-                    page._reconcileItemPlaybackState(item);
+                    page._reconcileItemWithLastStopped(item);
 
                     // Drop items already watched or completed
                     if (item.UserData?.Played) return false;
@@ -286,7 +286,7 @@ export function resumeRow(page, homeRowLimit) {
                 if (!item || item.IsFolder) return false;
 
                 // Reconcile against recent authoritative playback stop state
-                page._reconcileItemPlaybackState(item);
+                page._reconcileItemWithLastStopped(item);
 
                 // Exclude items already marked as watched/played
                 if (item.UserData?.Played) return false;
@@ -337,7 +337,7 @@ export function nextUpRow(page, homeRowLimit) {
                 if (!item || item.Type === 'Season' || item.Type === 'Series' || item.IsFolder) return false;
 
                 // Reconcile against recent authoritative playback stop state
-                page._reconcileItemPlaybackState(item);
+                page._reconcileItemWithLastStopped(item);
 
                 // Drop items already watched or completed
                 if (item.UserData?.Played) return false;

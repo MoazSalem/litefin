@@ -1,16 +1,26 @@
+import { cardRoute, isPersonType } from '../src/pages/shared/CardRoute.js';
+import { watchItemChanges, hasMetadataChanges, prepareCardUpdates } from '../src/pages/browse/shared/ItemChanges.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { composePage } from '../src/pages/details/shared/ComposePage.js';
-import { indexedRowNavigation, titledRow } from '../src/pages/browse/shared/BrowseRow.js';
+import { composePage } from '../src/pages/shared/ComposePage.js';
+import { bindBrowseCards, linkBrowseRows, indexedRowNavigation, titledRow } from '../src/pages/browse/shared/BrowseRow.js';
 import { readHomeSource } from './helpers/readHomeSource.js';
 
 // Exercise the actual composition and lifecycle without booting device services.
 function loadHome(services = {}) {
     const page = readHomeSource('HomePage');
     const modules = [...page.matchAll(/from '\.\/(\w+)\.js'/g)].map((match) => match[1]);
-    const source = readHomeSource(...modules, 'CollectionRows', 'ContinueWatching', 'HomePage')
+    const source = readHomeSource(
+        '../browse/shared/RowSentinel',
+        '../browse/shared/MountBrowseRow',
+        '../shared/PlaybackState',
+        ...modules,
+        'CollectionRows',
+        'ContinueWatching',
+        'HomePage'
+    )
         .replace(/^import .*;$/gm, '')
         .replace(/^export default HomePage;/m, 'HomePage;')
         .replace(/^export /gm, '');
@@ -29,6 +39,13 @@ function loadHome(services = {}) {
             }
         },
         composePage,
+        watchItemChanges,
+        hasMetadataChanges,
+        prepareCardUpdates,
+        cardRoute,
+        isPersonType,
+        bindBrowseCards,
+        linkBrowseRows,
         indexedRowNavigation,
         titledRow,
         logger: { create: () => log },
@@ -213,4 +230,120 @@ test('skeleton transfer and Back restore address the same virtual row on fresh a
         assert.equal(page._rowRegistry.get('resume').virtualRow, page._virtualRows[0]);
         assert.deepEqual(trace, [['two', true], 'link', 'restore']);
     }
+});
+
+test('replacing or destroying the Home observer ignores queued intersections', () => {
+    const observers = [];
+    const Home = loadHome({
+        IntersectionObserver: class {
+            constructor(notify, options) {
+                this.notify = notify;
+                assert.equal(options.rootMargin, '1200px 0px');
+                observers.push(this);
+            }
+            observe() {}
+            disconnect() {
+                this.disconnected = true;
+            }
+        },
+        imageCache: { cancel() {} }
+    });
+    const page = new Home();
+    page.$ = (selector) => (selector === '#home-rows-sentinel' ? {} : null);
+    page._deferredDescriptors = [{}];
+    let loads = 0;
+    page._loadNextDeferredBatch = () => loads++;
+    page._setupHomeScrollObserver();
+    page._setupHomeScrollObserver();
+    assert.ok(observers[0].disconnected);
+    const visible = [{ isIntersecting: true }];
+    observers[0].notify(visible);
+    observers[1].notify(visible);
+    assert.equal(loads, 1);
+    page._isDeferredLoading = true;
+    observers[1].notify(visible);
+    page._isDeferredLoading = false;
+    page.onDestroyed();
+    assert.ok(observers[1].disconnected);
+    observers[1].notify(visible);
+    assert.equal(loads, 1);
+});
+
+test('Home delegates recycled card clicks once and keeps season, artist and library destinations', () => {
+    for (const [dataset, route] of [
+        [{ type: 'Season', seriesId: 'parent' }, '/details/parent'],
+        [{ type: 'AlbumArtist' }, '/person/id'],
+        [{ type: 'Movie' }, '/details/id'],
+        [{ contextType: 'library' }, '/library/id'],
+        [{ contextType: 'library', collectionType: 'livetv' }, '/livetv']
+    ]) {
+        const state = new Map();
+        const routes = [];
+        const Home = loadHome({
+            state,
+            router: { navigate: (path) => routes.push(path) },
+            bindMediaActions() {},
+            isHssPseudoId: () => false
+        });
+        const page = new Home();
+        const handlers = {};
+        page.on = () => {};
+        page.$ = () => ({ addEventListener: (name, fn) => (handlers[name] = fn) });
+        page._attachDelegatedListeners();
+        const card = { dataset: { ...dataset, itemId: 'id' }, closest: () => ({ getAttribute: () => 'row' }) };
+        const event = { target: { closest: () => card }, stopPropagation() {} };
+        handlers.click(event);
+        handlers.click(event);
+        assert.deepEqual(routes, [route]);
+        assert.deepEqual({ ...state.get('home:lastFocusedItem') }, { itemId: 'id', rowId: 'row' });
+    }
+});
+
+test('Home keeps the hero connected to the first live row when a skeleton resolves', () => {
+    const configs = { 'home-hero': {}, 'home-row-a': {}, 'home-row-b': {} };
+    const Home = loadHome({
+        focusManager: { getSectionConfig: (name) => configs[name] },
+        layoutManager: { isHeroCarouselEnabled: () => true }
+    });
+    const page = new Home();
+    const rows = ['a', 'b'].map((id) => ({ getAttribute: () => id }));
+    let live = rows[1];
+    const container = { querySelectorAll: () => rows, querySelector: () => live };
+    page._relinkAdjacentSections(container);
+    assert.equal(configs['home-hero'].leaveDown, 'home-row-b');
+    assert.equal(configs['home-row-b'].leaveUp, 'home-hero');
+    live = rows[0];
+    page._relinkAdjacentSections(container);
+    assert.equal(configs['home-hero'].leaveDown, 'home-row-a');
+    assert.equal(configs['home-row-a'].leaveUp, 'home-hero');
+    assert.equal(configs['home-row-a'].leaveDown, 'home-row-b');
+    assert.equal(configs['home-row-b'].leaveUp, 'home-row-a');
+});
+
+test('Home applies the most specific stop snapshot and ignores stale playback data', () => {
+    const id = 'episode';
+    const now = Date.now();
+    const state = new Map([
+        ['playback:lastStopped', { itemId: id, timestamp: now, positionTicks: 10 }],
+        ['playback:lastStoppedMap', { [id]: { timestamp: now, positionTicks: 20 } }],
+        ['playback:lastStopped:' + id, { timestamp: now, isNearComplete: true }]
+    ]);
+    const Home = loadHome({ state });
+    const page = new Home();
+    const item = { Id: id, UserData: { PlaybackPositionTicks: 5, IsFavorite: true } };
+    page._reconcileItemWithLastStopped(item);
+    assert.equal(item.UserData.Played, true);
+    assert.equal(item.UserData.PlaybackPositionTicks, 0);
+    assert.equal(item.UserData.IsFavorite, true);
+    state.delete('playback:lastStopped:' + id);
+    const partial = { Id: id };
+    page._reconcileItemWithLastStopped(partial);
+    assert.equal(partial.UserData.PlaybackPositionTicks, 20);
+    state.delete('playback:lastStoppedMap');
+    page._reconcileItemWithLastStopped(partial);
+    assert.equal(partial.UserData.PlaybackPositionTicks, 10);
+    state.set('playback:lastStopped', { itemId: id, timestamp: now - 3600000, positionTicks: 1 });
+    partial.UserData.LastPlayedDate = new Date(now).toISOString();
+    page._reconcileItemWithLastStopped(partial);
+    assert.equal(partial.UserData.PlaybackPositionTicks, 10);
 });

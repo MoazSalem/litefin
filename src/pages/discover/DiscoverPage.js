@@ -1,7 +1,7 @@
 import '../../styles/discover.css';
 
 import Page from '../Page.js';
-import { composePage } from '../details/shared/ComposePage.js';
+import { composePage } from '../shared/ComposePage.js';
 import { seerr } from '../../api/seerrClient.js';
 import { state } from '../../core/StateManager.js';
 import { storage } from '../../utils/StorageService.js';

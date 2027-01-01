@@ -1,3 +1,4 @@
+import { PlaybackState } from '../../shared/PlaybackState.js';
 import '../../../styles/details.css';
 import '../../../styles/season.css';
 import { getActionTooltipsMode, bindActionTooltips } from '../shared/DetailsTooltips.js';
@@ -7,7 +8,7 @@ import { eventBus } from '../../../core/EventBus.js';
 import { state } from '../../../core/StateManager.js';
 import { logger } from '../../../utils/Logger.js';
 import { i18n } from '../../../utils/i18n.js';
-import { composePage } from '../shared/ComposePage.js';
+import { composePage } from '../../shared/ComposePage.js';
 import { disposeDetails } from './DetailsCleanup.js';
 import { DetailsView } from './DetailsView.js';
 import { DetailsEvents } from './DetailsEvents.js';
@@ -216,6 +217,7 @@ composePage(
     DetailsEvents,
     DetailsActions,
     DetailsRefresh,
+    PlaybackState,
     DetailsLoading,
     TrackSelection,
     DetailsImages,

@@ -11,7 +11,7 @@ export function readDetailsSource(name) {
         const sections = [];
         for (const match of source.matchAll(/^(?:import|export) .*? from ['"](.+?)['"]/gm)) {
             const child = new URL(match[1], file);
-            if (child.href.startsWith(root.href + 'details/')) sections.push(visit(child));
+            if (child.href.startsWith(root.href + 'details/') || child.href.startsWith(root.href + 'shared/')) sections.push(visit(child));
         }
         return [source, ...sections].join('\n');
     }

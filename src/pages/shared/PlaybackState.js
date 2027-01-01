@@ -9,8 +9,8 @@ export const PlaybackState = {
      * @param {Object} item - Media item with UserData
      * @private
      */
-    _reconcileItemPlaybackState(item) {
-        if (!item) return;
+    _reconcileItemWithLastStopped(item) {
+        if (!item?.Id) return;
 
         // Retrieve last stopped snapshot from item-scoped key, bounded map, or singular fallback
         const lastStopped =

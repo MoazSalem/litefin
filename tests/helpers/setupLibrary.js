@@ -1,7 +1,11 @@
+import { rowEntry } from '../../src/pages/shared/VirtualRowFocus.js';
+import { mediaRowSizing } from '../../src/pages/shared/MediaRowSizing.js';
+import { cardRoute } from '../../src/pages/shared/CardRoute.js';
+import { watchItemChanges, hasMetadataChanges, prepareCardUpdates } from '../../src/pages/browse/shared/ItemChanges.js';
 import { readLibrarySource } from './readLibrarySource.js';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { composePage } from '../../src/pages/details/shared/ComposePage.js';
+import { composePage } from '../../src/pages/shared/ComposePage.js';
 import { rowTrack } from '../../src/pages/browse/shared/BrowseRow.js';
 
 const pageSource = readLibrarySource('LibraryPage');
@@ -52,6 +56,12 @@ export function setupLibrary(id = 'movies', extra = {}) {
             }
         },
         composePage,
+        watchItemChanges,
+        hasMetadataChanges,
+        prepareCardUpdates,
+        cardRoute,
+        mediaRowSizing,
+        rowEntry,
         rowTrack,
         URLSearchParams,
         document: { createElement: element, documentElement: { getAttribute: () => '' }, contains: () => true },

@@ -4,7 +4,7 @@ import { renderPersonShell } from '../person/PersonShell.js';
 import { bindPersonSwitcher } from '../person/PersonSwitcher.js';
 import Page from '../../Page.js';
 import { logger } from '../../../utils/Logger.js';
-import { composePage } from '../shared/ComposePage.js';
+import { composePage } from '../../shared/ComposePage.js';
 import { PersonLoading } from './PersonLoading.js';
 import { PersonHero } from './PersonHero.js';
 import { PersonCredits } from './PersonCredits.js';

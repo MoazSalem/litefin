@@ -33,6 +33,31 @@ test('Library horizontal rows retain their own focus section, sizing and index r
     }
 });
 
+test('virtual library rows defer card creation while genre grids render immediately', () => {
+    for (const viewType of ['Suggestions', 'Upcoming', 'Genres']) {
+        const renders = [];
+        const { page } = setupLibrary('movies', {
+            CardRenderer: {
+                createCardHtml(item, options) {
+                    renders.push([item.Id, options.isGrid]);
+                    return '<article></article>';
+                }
+            }
+        });
+        page.state.viewType = viewType;
+        const items = [{ Id: 'one' }, { Id: 'two' }];
+        page._renderHorizontalRows([{ title: 'Title', items }]);
+        if (viewType === 'Genres') {
+            assert.deepEqual(renders, [['one', true], ['two', true]]);
+        } else {
+            // The test row does not mount a window until its renderer is called.
+            assert.deepEqual(renders, []);
+            page._virtualRows[0].options.renderCard(items[1]);
+            assert.deepEqual(renders, [['two', false]]);
+        }
+    }
+});
+
 test('Library genre grids move Up from the first line to the genre header', () => {
     for (const view of ['Genres', 'MusicGenres']) {
         const { page, events, sections, rows } = setupLibrary();

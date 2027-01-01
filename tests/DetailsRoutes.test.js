@@ -68,7 +68,7 @@ function load(file) {
     modules.set(file.href, exports);
     const resolve = (id) => {
         const dep = new URL(id, file);
-        if (dep.href.startsWith(pages.href + 'details/')) return load(dep);
+        if (dep.href.startsWith(pages.href + 'details/') || dep.href.startsWith(pages.href + 'shared/')) return load(dep);
         if (id.endsWith('/Page.js')) return { __esModule: true, default: Page };
         if (id.endsWith('/BackdropManager.js')) return { __esModule: true, default: { clearBackdrop() {} } };
         return services;

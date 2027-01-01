@@ -141,7 +141,7 @@ export const HomeScreenSections = {
 
         // Ensure the scroll observer and background loaders wake up if the
         // native queue had already finished or started out empty.
-        if (!this._homeSentinelObserver) {
+        if (!this._sentinelObserver) {
             this._setupHomeScrollObserver();
         }
         if (!this._isDeferredLoading) {

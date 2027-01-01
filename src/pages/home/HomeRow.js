@@ -1,5 +1,5 @@
-import { titledRow, indexedRowNavigation } from '../browse/shared/BrowseRow.js';
-import { VirtualCardRow } from '../../components/VirtualCardRow.js';
+import { titledRow } from '../browse/shared/BrowseRow.js';
+import { mountBrowseRow } from '../browse/shared/MountBrowseRow.js';
 import { focusManager } from '../../ui/FocusManager.js';
 import { markPerfOperation } from '../../utils/PerfMarker.js';
 import { lazyLoader } from '../../utils/LazyLoader.js';
@@ -66,48 +66,34 @@ export const HomeRow = {
         sectionEl.innerHTML = titledRow(descriptor.title, `row-items-${descriptor.id}`);
 
         // ── Instantiate VirtualCardRow ────────────────────────────────────────
-        const trackEl = sectionEl.querySelector('.row-items-track');
 
         const cardType = descriptor.cardType || 'poster';
         const rowItemsEl = sectionEl.querySelector('.row-items');
         const rowWidth = rowItemsEl ? rowItemsEl.clientWidth : 0;
         const { visibleCount, initialWindow } = this._computeRowSizing(isLandscape, cardType, rowWidth);
 
-        const virtualRow = new VirtualCardRow(trackEl, items, {
-            isLandscape,
-            cardType,
-            hideLabels: shouldHideLabels,
-            visibleCount,
-            initialWindow,
-            focusSectionId: `home-row-${descriptor.id}`,
-            // Card render function — delegates to CardRenderer via Page._renderMediaCard
-            renderCard: (item) =>
-                this._renderMediaCard(
-                    item,
-                    isLandscape,
-                    descriptor.cardType || descriptor.contextType || 'poster',
-                    descriptor.contextType
-                )
-        });
-
-        // ── Register FocusManager section for this row ────────────────────────
-        // We register on .row-items (not .media-row) to get CSS containment benefits.
-        // Note: leaveUp and leaveDown start as null and are patched by
-        // _relinkAdjacentSections() after each row renders, so that progressively
-        // appearing rows always have correct D-pad navigation links.
-        const itemsContainer = sectionEl.querySelector('.row-items');
-
-        this.registerFocusSection(`home-row-${descriptor.id}`, itemsContainer, {
-            orientation: 'horizontal',
-            leaveUp: null, // Patched post-render by _relinkAdjacentSections()
-            leaveDown: null, // Patched post-render by _relinkAdjacentSections()
-            leaveLeft: 'sidebar',
-
-            ...indexedRowNavigation(virtualRow, focusManager),
-
-            // Restore specific virtual index (used by back-navigation state)
-            onRestoreIndex: (index) => virtualRow.focusByIndex(index)
-        });
+        const virtualRow = mountBrowseRow(
+            this,
+            sectionEl,
+            items,
+            {
+                isLandscape,
+                cardType,
+                hideLabels: shouldHideLabels,
+                visibleCount,
+                initialWindow,
+                focusSectionId: `home-row-${descriptor.id}`,
+                // Card render function — delegates to CardRenderer via Page._renderMediaCard
+                renderCard: (item) =>
+                    this._renderMediaCard(
+                        item,
+                        isLandscape,
+                        descriptor.cardType || descriptor.contextType || 'poster',
+                        descriptor.contextType
+                    )
+            },
+            { restoreIndex: true }
+        );
 
         // ── Transfer focus that landed on this row's skeleton ─────────────────
         // If the D-pad hopped into the skeleton placeholder while data was still
@@ -137,7 +123,7 @@ export const HomeRow = {
         // ── Patch D-pad Up/Down links for this row and its neighbours ─────────
         // Since rows render progressively, we re-link surrounding sections after
         // each row appears so navigation is always correct and up-to-date.
-        this._relinkAdjacentSections(container, sectionEl, descriptor.id);
+        this._relinkAdjacentSections(container);
 
         // ── First row focus initialization ────────────────────────────────────
         // The very first row to finish rendering should receive focus

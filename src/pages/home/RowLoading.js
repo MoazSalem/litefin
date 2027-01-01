@@ -71,15 +71,7 @@ export const RowLoading = {
 
                 // Relink remaining rows so the new top row connects to home-hero
                 const container = this.$('#home-rows');
-                if (container) {
-                    const firstRow =
-                        container.querySelector('section[data-row-id]:not(.media-row--skeleton)') ||
-                        container.querySelector('section[data-row-id]');
-                    if (firstRow) {
-                        const firstRowId = firstRow.getAttribute('data-row-id');
-                        this._relinkAdjacentSections(container, firstRow, firstRowId);
-                    }
-                }
+                if (container) this._relinkAdjacentSections(container);
                 return false;
             }
 

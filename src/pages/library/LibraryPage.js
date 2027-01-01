@@ -3,7 +3,7 @@ import '../../styles/library_rows.css';
 
 import Page from '../Page.js';
 import { platformInfo } from '../../utils/PlatformInfo.js';
-import { composePage } from '../details/shared/ComposePage.js';
+import { composePage } from '../shared/ComposePage.js';
 
 import { LibrarySession } from './LibrarySession.js';
 import { LibraryRoute } from './LibraryRoute.js';

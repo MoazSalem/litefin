@@ -1,3 +1,4 @@
+import { hasMetadataChanges, prepareCardUpdates } from '../browse/shared/ItemChanges.js';
 import { focusManager } from '../../ui/FocusManager.js';
 import CardRenderer from '../../utils/CardRenderer.js';
 import { log } from './HomeConfig.js';
@@ -23,7 +24,11 @@ function sameRowItems(a, b) {
         if (ix.Primary !== iy.Primary || ix.Thumb !== iy.Thumb) return false;
         const bx = x.BackdropImageTags && x.BackdropImageTags[0];
         const by = y.BackdropImageTags && y.BackdropImageTags[0];
-        if (bx !== by || x.ParentThumbImageTag !== y.ParentThumbImageTag || x.ParentPrimaryImageTag !== y.ParentPrimaryImageTag) {
+        if (
+            bx !== by ||
+            x.ParentThumbImageTag !== y.ParentThumbImageTag ||
+            x.ParentPrimaryImageTag !== y.ParentPrimaryImageTag
+        ) {
             return false;
         }
         const ux = x.UserData || {};
@@ -69,14 +74,7 @@ export const RowRefresh = {
 
             // ── 1. UserData changes: patch cards in place, queue filtered rows ──
             if (userDataChanges && userDataChanges.size > 0) {
-                let anyPlayedChanged = false;
-                const changedSeriesIds = new Set();
-                for (const change of userDataChanges.values()) {
-                    if (change.userData && change.userData.Played !== undefined) {
-                        anyPlayedChanged = true;
-                        if (change.seriesId) changedSeriesIds.add(change.seriesId);
-                    }
-                }
+                const updates = prepareCardUpdates(userDataChanges, CardRenderer);
 
                 // Server-filtered rows depend on Played/PlaybackPositionTicks for membership
                 if (this._rowRegistry.has('resume')) rowsToRefetch.add('resume');
@@ -88,31 +86,11 @@ export const RowRefresh = {
                     if (!items || !items.length) continue;
 
                     // Re-fetch Latest rows only when hiding played items and played state changed
-                    if (hidePlayedInLatest && anyPlayedChanged && id.startsWith('latest-')) {
+                    if (hidePlayedInLatest && updates.playedChanged && id.startsWith('latest-')) {
                         rowsToRefetch.add(id);
                     }
 
-                    for (let i = 0; i < items.length; i++) {
-                        const item = items[i];
-                        if (!item) continue;
-
-                        // Direct match: patch item UserData and its live DOM card in place
-                        const change = userDataChanges.get(item.Id);
-                        if (change) {
-                            item.UserData = { ...(item.UserData || {}), ...change.userData };
-                            const cards = entry.sectionEl
-                                ? entry.sectionEl.querySelectorAll(`.media-card[data-item-id="${item.Id}"]`)
-                                : [];
-                            for (let c = 0; c < cards.length; c++) {
-                                CardRenderer.patchCardUserData(cards[c], item);
-                            }
-                        }
-
-                        // Episode played change affects its parent Series card's unplayed badge count
-                        if (changedSeriesIds.has(item.Id)) {
-                            rowsToRefetch.add(id);
-                        }
-                    }
+                    if (updates.patch(items, entry.sectionEl).needsReload) rowsToRefetch.add(id);
                 }
             }
 
@@ -127,14 +105,7 @@ export const RowRefresh = {
                 for (const [id, entry] of this._rowRegistry) {
                     const items = entry.virtualRow && entry.virtualRow.items;
                     if (!items || !items.length) continue;
-                    const hasMatch = items.some(
-                        (item) =>
-                            item &&
-                            (metadataIds.has(item.Id) ||
-                                (item.SeriesId && metadataIds.has(item.SeriesId)) ||
-                                (item.SeasonId && metadataIds.has(item.SeasonId)))
-                    );
-                    if (hasMatch) {
+                    if (hasMetadataChanges(items, metadataIds)) {
                         rowsToRefetch.add(id);
                         // Force replace on explicit metadata/image refreshes so even
                         // same-tag overwrites pick up the new cached image.
@@ -146,9 +117,7 @@ export const RowRefresh = {
                 if (this._hero && Array.isArray(this._hero._items)) {
                     refreshHero = this._hero._items.some(
                         (item) =>
-                            item &&
-                            (metadataIds.has(item.Id) ||
-                                (item.SeriesId && metadataIds.has(item.SeriesId)))
+                            item && (metadataIds.has(item.Id) || (item.SeriesId && metadataIds.has(item.SeriesId)))
                     );
                 }
             }
@@ -172,7 +141,11 @@ export const RowRefresh = {
                     const current = this._rowRegistry.get(id);
                     if (!current) continue;
                     const nextItems = items || [];
-                    if (!forceReplaceIds.has(id) && !imagesChanged && sameRowItems(current.virtualRow.items, nextItems)) {
+                    if (
+                        !forceReplaceIds.has(id) &&
+                        !imagesChanged &&
+                        sameRowItems(current.virtualRow.items, nextItems)
+                    ) {
                         continue;
                     }
                     this._replaceRow(desc, current, nextItems);
@@ -245,11 +218,7 @@ export const RowRefresh = {
             const next = entry.sectionEl.nextElementSibling;
             focusManager.unregister(sectionName);
             entry.sectionEl.remove();
-            for (const neighbour of [prev, next]) {
-                if (neighbour && neighbour.dataset && neighbour.dataset.rowId && container) {
-                    this._relinkAdjacentSections(container, neighbour, neighbour.dataset.rowId);
-                }
-            }
+            if (container) this._relinkAdjacentSections(container);
             if (hadFocus) {
                 const target =
                     (next && next.dataset && next.dataset.rowId) || (prev && prev.dataset && prev.dataset.rowId);

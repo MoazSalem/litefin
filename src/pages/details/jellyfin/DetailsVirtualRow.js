@@ -1,11 +1,10 @@
+import { mediaRowSizing } from '../../shared/MediaRowSizing.js';
+import { cardRoute } from '../../shared/CardRoute.js';
 import { rememberCard } from '../shared/CardFocus.js';
 import { mountMediaRow, mediaRowNavigation } from '../media/MediaRow.js';
 import { router } from '../../../core/Router.js';
 import { lazyLoader } from '../../../utils/LazyLoader.js';
 import { scrollController } from '../../../ui/ScrollController.js';
-import { logger } from '../../../utils/Logger.js';
-
-const log = logger.create('DetailsPage');
 
 export const DetailsVirtualRow = {
     _renderVirtualRow(options) {
@@ -27,11 +26,7 @@ export const DetailsVirtualRow = {
             options,
             {
                 isLandscape: isLandscape,
-                visibleCount: isLandscape ? 8 : 12,
-                // For portrait rows, eagerly render up to 7 cards on initial load to prevent
-                // the blank-then-pop effect when the user first navigates down to the row.
-                // We cap portrait at 7 instead of items.length to keep construction time low.
-                initialWindow: isLandscape ? 5 : Math.min(7, items.length),
+                ...mediaRowSizing(isLandscape, items.length),
                 focusSectionId: focusSectionName,
                 cardType: cardType,
                 renderCard: renderCard,
@@ -66,20 +61,7 @@ export const DetailsVirtualRow = {
                 if (onClick) {
                     onClick(card);
                 } else if (card.dataset.itemId) {
-                    // Special handling for Persons and Artists: navigate to the unified PersonPage
-                    const itemType = card.dataset.type;
-                    if (
-                        itemType === 'Person' ||
-                        itemType === 'MusicArtist' ||
-                        itemType === 'Artist' ||
-                        itemType === 'AlbumArtist'
-                    ) {
-                        log.info('Navigating to PersonPage:', card.dataset.itemId);
-                        router.navigate(`/person/${card.dataset.itemId}`);
-                    } else {
-                        log.info('Navigating to item details:', card.dataset.itemId);
-                        router.navigate(`/details/${card.dataset.itemId}`);
-                    }
+                    router.navigate(cardRoute(card.dataset));
                 }
             }
         };

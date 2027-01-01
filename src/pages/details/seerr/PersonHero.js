@@ -1,7 +1,6 @@
-import { showBiography, updateBiographyFocus } from '../person/PersonBiography.js';
-import { i18n } from '../../../utils/i18n.js';
+import { renderPersonHeader } from '../person/PersonHeader.js';
+import { showBiography } from '../person/PersonBiography.js';
 import { tmdbUrl } from '../../../api/seerrNormalize.js';
-import DescriptionModal from '../../../components/DescriptionModal.js';
 import BackdropManager from '../../../utils/BackdropManager.js';
 import CardRenderer from '../../../utils/CardRenderer.js';
 
@@ -37,9 +36,13 @@ export const PersonHero = {
         const p = this._person;
         if (!p) return;
 
-        // Set person full name header
-        const nameEl = this.$('#person-name');
-        if (nameEl) nameEl.textContent = p.name || p.Name || '';
+        renderPersonHeader(this, {
+            name: p.name || p.Name,
+            birth: p.birthday || p.Birthday,
+            death: p.deathday || p.Deathday,
+            place: p.placeOfBirth || p.place_of_birth || p.PlaceOfBirth,
+            department: p.knownForDepartment || p.known_for_department || p.KnownForDepartment
+        });
 
         // Render profile poster image
         const posterContainer = this.$('#person-poster');
@@ -68,64 +71,12 @@ export const PersonHero = {
             }
         }
 
-        // Build metadata parts: Born, Died, Place of Birth, Known For
-        const metaEl = this.$('#person-meta');
-        if (metaEl) {
-            const parts = [];
-
-            const bday = p.birthday || p.Birthday;
-            if (bday) {
-                try {
-                    const born = new Date(bday).getFullYear();
-                    if (!isNaN(born)) {
-                        parts.push(i18n.t('BirthDateValue', [born]) || `Born ${born}`);
-                    }
-                } catch (e) {}
-            }
-
-            const dday = p.deathday || p.Deathday;
-            if (dday) {
-                try {
-                    const died = new Date(dday).getFullYear();
-                    if (!isNaN(died)) {
-                        parts.push(i18n.t('DeathDateValue', [died]) || `Died ${died}`);
-                    }
-                } catch (e) {}
-            }
-
-            const pob = p.placeOfBirth || p.place_of_birth || p.PlaceOfBirth;
-            if (pob) {
-                parts.push(pob);
-            }
-
-            const kfd = p.knownForDepartment || p.known_for_department || p.KnownForDepartment;
-            if (kfd) {
-                parts.push(kfd);
-            }
-
-            metaEl.textContent = parts.join(' • ');
-        }
-
-        showBiography(this, p.biography || p.Biography || p.overview || p.Overview || '');
-    },
-
-    /**
-     * Checks if the biography text exceeds the line-clamp boundary and reveals modal trigger.
-     */
-    _checkOverviewTruncation() {
-        updateBiographyFocus(this, 'person-tab-switcher', () => {
-            if (!this._person) return;
-            DescriptionModal.show(
-                {
-                    title: this._person.name || this._person.Name,
-                    overview:
-                        this._person.biography ||
-                        this._person.Biography ||
-                        this._person.overview ||
-                        this._person.Overview
-                },
-                this
-            );
+        showBiography(this, {
+            describe: (person) => ({
+                title: person.name || person.Name,
+                overview: person.biography || person.Biography || person.overview || person.Overview
+            }),
+            nextSection: 'person-tab-switcher'
         });
     }
 };

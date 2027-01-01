@@ -157,15 +157,7 @@ export const HomeHero = {
 
         // Relink the first rendered row and the hero carousel now that the hero has initialized
         const container = this.$('#home-rows');
-        if (container) {
-            const firstRow =
-                container.querySelector('section[data-row-id]:not(.media-row--skeleton)') ||
-                container.querySelector('section[data-row-id]');
-            if (firstRow) {
-                const firstRowId = firstRow.getAttribute('data-row-id');
-                this._relinkAdjacentSections(container, firstRow, firstRowId);
-            }
-        }
+        if (container) this._relinkAdjacentSections(container);
         return true;
     }
 };

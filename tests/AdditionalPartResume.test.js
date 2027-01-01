@@ -24,7 +24,7 @@ function setup(parts, snapshots = {}) {
         _renderVirtualRow(config) { this.row = config; }
     };
     const logger = { create: () => log };
-    page._reconcileItemWithLastStopped = section('DetailsRefresh', {
+    page._reconcileItemWithLastStopped = section('../../shared/PlaybackState', {
         logger, state: { get: (key) => snapshots[key] }
     })._reconcileItemWithLastStopped;
     Object.assign(page, section('rows/AdditionalParts', { logger, api }));

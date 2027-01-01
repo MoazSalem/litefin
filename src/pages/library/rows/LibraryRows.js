@@ -1,3 +1,4 @@
+import { rowEntry } from '../../shared/VirtualRowFocus.js';
 import { focusManager } from '../../../ui/FocusManager.js';
 import { layoutManager } from '../../../ui/LayoutManager.js';
 import CardRenderer from '../../../utils/CardRenderer.js';
@@ -125,51 +126,33 @@ export const LibraryRows = {
             // Use row-items (horizontal scroll) for Upcoming/Suggestions, genre-grid-items (grid) for Genres
             const isHorizontalRow = this.state.viewType === 'Upcoming' || this.state.viewType === 'Suggestions';
 
-            // Grid Items (Max 12)
             const displayItems = (row.items || []).slice(0, 12);
-            let contentHtml = '';
+            const renderCard = (item) =>
+                CardRenderer.createCardHtml(item, {
+                    isLandscape: row.isLandscape || false,
+                    type: row.cardType || 'poster',
+                    contextType: row.contextType || null,
+                    isGrid: !isHorizontalRow
+                });
 
-            if (displayItems.length > 0) {
-                contentHtml = displayItems
-                    .map((item) =>
-                        // -----------------------------------------------------
-                        // Static/Grid Card Rendering
-                        // -----------------------------------------------------
-                        // If this is a static vertical sub-grid (like a Genre list
-                        // under the Genres tab), we set 'isGrid: true' (which is
-                        // !isHorizontalRow) so cards render safely without
-                        // expanding transitions. For horizontal slider rows
-                        // (Upcoming/Suggestions), we leave 'isGrid: false' so they
-                        // can expand beautifully.
-                        // -----------------------------------------------------
-                        CardRenderer.createCardHtml(item, {
-                            isLandscape: row.isLandscape || false,
-                            type: row.cardType || 'poster',
-                            contextType: row.contextType || null,
-                            isGrid: !isHorizontalRow
-                        })
-                    )
-                    .join('');
-            } else {
-                contentHtml = '<div class="empty-msg">No items</div>';
-            }
-
-            let virtualRow = null;
-
+            // Virtual rows render their own window. Only static genre grids need HTML here.
             if (isHorizontalRow) {
                 section.innerHTML = `
                     ${headerHtml}
                     ${rowTrack(listId, '                    ')}
                 `;
             } else {
+                const contentHtml = displayItems.length
+                    ? displayItems.map(renderCard).join('')
+                    : '<div class="empty-msg">No items</div>';
                 this._renderGenreGrid(section, headerHtml, listId, contentHtml);
             }
 
             container.appendChild(section);
 
-            if (isHorizontalRow) {
-                virtualRow = this._mountLibraryVirtualRow(section, row, rowIndex, displayItems);
-            }
+            const virtualRow = isHorizontalRow
+                ? this._mountLibraryVirtualRow(section, row, rowIndex, displayItems, renderCard)
+                : null;
 
             // Lazy Load Images
             lazyLoader.observe(section);
@@ -197,26 +180,8 @@ export const LibraryRows = {
                 scrollOffsetTop: 50, // Ultra-tight top alignment
                 enterTo: null, // Allow spatial entry (don't force header)
                 onMove: onMoveHandler,
-                onEnter:
-                    isHorizontalRow && virtualRow
-                        ? (fromElement, options) => {
-                              if (
-                                  fromElement &&
-                                  options &&
-                                  (options.direction === 'up' || options.direction === 'down')
-                              ) {
-                                  virtualRow._updateWindow(virtualRow.currentIndex);
-                                  return virtualRow.domNodes.get(virtualRow.currentIndex);
-                              }
-                              return null;
-                          }
-                        : null,
-                onRestoreIndex:
-                    isHorizontalRow && virtualRow
-                        ? (index) => {
-                              return virtualRow.focusByIndex(index);
-                          }
-                        : null
+                onEnter: virtualRow ? rowEntry(virtualRow) : null,
+                onRestoreIndex: virtualRow ? (index) => virtualRow.focusByIndex(index) : null
             });
         });
 
