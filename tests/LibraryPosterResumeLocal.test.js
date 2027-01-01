@@ -1,6 +1,6 @@
+import { readLibrarySource } from './helpers/readLibrarySource.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { loadVisibleLibraryPosters } from '../src/utils/LibraryPosterResume.js';
 
 const image = (src, extra={}) => ({dataset:{src}, isConnected:true, ...extra});
@@ -47,11 +47,11 @@ test('subsequent pass uses current geometry and skips already started requests',
     assert.deepEqual(loaded,['a','b']);
 });
 test('webOS recovery is wired to foreground and both kept/rebuilt routes without route reload',()=>{
-    const source=readFileSync(new URL('../src/pages/LibraryPage.js',import.meta.url),'utf8');
+    const source=readLibrarySource('LibraryEvents', 'LibraryPage', 'navigation/LibraryKeepAlive', 'navigation/LibraryNavigation');
     assert.match(source,/_onAppVisible = \(\) => \{[\s\S]*?if \(platformInfo\.isWebOS\) this\._schedulePosterResume\(\);/);
     assert.match(source,/reobserveImages\(\) \{[\s\S]*?if \(platformInfo\.isWebOS\) \{\s*this\._schedulePosterResume\(\);/);
     assert.match(source,/onScrollFocusRestored\(\) \{[\s\S]*?if \(platformInfo\.isWebOS\) this\._schedulePosterResume\(\);/);
-    const fn=source.slice(source.indexOf('    _schedulePosterResume() {'),source.indexOf('    _saveState('));
+    const fn=source.slice(source.indexOf('    _schedulePosterResume() {'),source.indexOf('    _cancelPosterResume() {'));
     assert.match(fn,/document\.hidden \|\| router\.getCurrentPage\(\) !== this/);
     assert.doesNotMatch(fn,/router\.reload|scrollTop\s*=|focusElement\(/);
     assert.match(source,/onSuspend\(\) \{\s*this\._cancelPosterResume\(\);/);

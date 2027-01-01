@@ -1,3 +1,4 @@
+import { readLibrarySource } from './helpers/readLibrarySource.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -50,7 +51,7 @@ test('LazyLoader: rootMargin calibrated and redundant batch preloading removed f
 
 test('LibraryPage: _hookGridCards registers cards with observers without synchronous forceLoad during recycling', () => {
     // Read LibraryPage source code
-    const librarySource = readFileSync(new URL('../src/pages/LibraryPage.js', import.meta.url), 'utf8');
+    const librarySource = readLibrarySource('grid/GridCards', 'grid/GridRows', 'grid/GridRecycling');
 
     // Verify _hookGridCards signature accepts eagerLoad = false
     assert.strictEqual(
@@ -94,7 +95,7 @@ test('LibraryPage: _hookGridCards registers cards with observers without synchro
 
 test('LibraryPage: _syncVirtualGrid restores focus cache immediately and delegates pre-warming to _schedulePreWarm', () => {
     // Read LibraryPage source code
-    const librarySource = readFileSync(new URL('../src/pages/LibraryPage.js', import.meta.url), 'utf8')
+    const librarySource = readLibrarySource('grid/GridRecycling')
         .replace(/\r\n/g, '\n');
 
     // Verify focus cache invalidation runs once when domChanged is true
@@ -114,7 +115,7 @@ test('LibraryPage: _syncVirtualGrid restores focus cache immediately and delegat
 
 test('LibraryPage: _schedulePreWarm and _preWarmUpcomingRows deduplicate work and reduce lookahead', () => {
     // Read LibraryPage source code
-    const librarySource = readFileSync(new URL('../src/pages/LibraryPage.js', import.meta.url), 'utf8');
+    const librarySource = readLibrarySource('grid/PosterPrefetch', 'LibraryCleanup');
 
     // 1. Verify _schedulePreWarm definition exists
     assert.strictEqual(

@@ -13,13 +13,14 @@
  * ============================================================================
  */
 
+import { readLibrarySource } from './helpers/readLibrarySource.js';
 import test from 'node:test';
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 
 test('LibraryPage & SettingsPage: Page size limit defaults to 50 items', () => {
     const settingsSource = readFileSync(new URL('../src/pages/settings/SettingsPage.js', import.meta.url), 'utf8');
-    const librarySource = readFileSync(new URL('../src/pages/LibraryPage.js', import.meta.url), 'utf8');
+    const librarySource = readLibrarySource('LibrarySession', 'LibraryEvents', 'LibraryLoadLayout');
     const liveTvSource = readFileSync(new URL('../src/pages/LiveTvPage.js', import.meta.url), 'utf8');
 
     // 1. SettingsPage dropdown default fallback
@@ -66,7 +67,7 @@ test('LibraryPage & SettingsPage: Page size limit defaults to 50 items', () => {
 });
 
 test('LibraryPage: Skip lazy loading and row recycling for grids with limit < 60', () => {
-    const librarySource = readFileSync(new URL('../src/pages/LibraryPage.js', import.meta.url), 'utf8').replace(
+    const librarySource = readLibrarySource('grid/GridRows', 'grid/GridRecycling', 'grid/GridCards').replace(
         /\r\n/g,
         '\n'
     );
@@ -109,7 +110,7 @@ test('LibraryPage: Skip lazy loading and row recycling for grids with limit < 60
 });
 
 test('LibraryPage: Immediate Frame 1 visible image load & progressive idle chunk queue', () => {
-    const librarySource = readFileSync(new URL('../src/pages/LibraryPage.js', import.meta.url), 'utf8');
+    const librarySource = readLibrarySource('grid/GridRows', 'grid/PosterPrefetch', 'LibraryCleanup');
 
     // 1. Visible viewport items (first 14) loaded immediately on initial render
     assert.strictEqual(

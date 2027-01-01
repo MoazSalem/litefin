@@ -1,3 +1,4 @@
+import { readLibrarySource } from './helpers/readLibrarySource.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -51,8 +52,7 @@ test('SettingsPage: contains Default Library View Mode and Items Per Row setting
 });
 
 test('LibraryPage: respects configured default viewMode and column count without overriding custom modes', () => {
-    const libraryPath = path.resolve('src/pages/LibraryPage.js');
-    const source = readFileSync(libraryPath, 'utf8');
+    const source = readLibrarySource('data/LibraryPreferences', 'grid/LibraryColumns');
 
     // Verify fallback checks user-configured defaultLibraryViewMode
     assert.match(

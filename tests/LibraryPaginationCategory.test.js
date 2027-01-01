@@ -1,5 +1,5 @@
+import { readLibrarySource } from './helpers/readLibrarySource.js';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 /**
@@ -20,9 +20,7 @@ import test from 'node:test';
  */
 
 test('LibraryPage source integrity: category tab rehydration and pagination propagation', () => {
-    // Resolve path to LibraryPage.js using import.meta.url for cwd portability
-    const libraryPath = new URL('../src/pages/LibraryPage.js', import.meta.url);
-    const source = readFileSync(libraryPath, 'utf8');
+    const source = readLibrarySource('LibraryRoute', 'navigation/LibraryNavigation', 'LibraryTabs', 'navigation/LibraryPagination');
 
     // ------------------------------------------------------------------------
     // Check 1: onInit tab parameter rehydration
@@ -247,8 +245,7 @@ test('LibraryPage functional simulation: Items (default) category keeps clean UR
 });
 
 test('LibraryPage source integrity: active filters rehydration, cache partitioning, and pagination preservation', () => {
-    const libraryPath = new URL('../src/pages/LibraryPage.js', import.meta.url);
-    const source = readFileSync(libraryPath, 'utf8');
+    const source = readLibrarySource('LibraryRoute', 'navigation/LibraryNavigation', 'data/LibraryPreferences', 'navigation/LibraryPagination', 'LibraryActions');
 
     // ------------------------------------------------------------------------
     // Check 1: onInit filters query parameter rehydration

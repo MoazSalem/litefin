@@ -1,8 +1,8 @@
 /** The caller owns the section, title escaping and insertion order. */
-export function rowTrack(listId) {
+export function rowTrack(listId, indent = '            ') {
     return `<div class="row-items" id="${listId}">
-                <div class="row-items-track"></div>
-            </div>`;
+${indent}    <div class="row-items-track"></div>
+${indent}</div>`;
 }
 
 export function titledRow(title, listId) {

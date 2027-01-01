@@ -1,3 +1,4 @@
+import { readLibrarySource } from './helpers/readLibrarySource.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -106,7 +107,7 @@ test('Router: clearHistoryState purges captured page state for matching routes',
 });
 
 test('LibraryPage: Validates active page size limit on init and setNavigationState', () => {
-    const librarySource = readFileSync(new URL('../src/pages/LibraryPage.js', import.meta.url), 'utf8')
+    const librarySource = readLibrarySource('navigation/LibraryRestore', 'navigation/LibraryNavigation', 'LibraryLoadLayout', 'LibraryEvents')
         .replace(/\r\n/g, '\n');
 
     // 1. Verify onInit checks active limit and detects mismatch

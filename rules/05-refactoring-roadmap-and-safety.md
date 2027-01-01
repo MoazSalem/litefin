@@ -24,12 +24,12 @@ Refactoring a codebase that targets 12 years of Smart TV platforms with single-c
 
 ## 2. Phased Refactoring Roadmap
 
-Phases 1 and 4 are complete. Phase 2 has covered Home and Discover. Library rows are next. Phases 3 and 5 remain pending.
+Phases 1 and 4 are complete. The Phase 2 code changes are complete. On-device verification remains open. Phases 3 and 5 remain pending.
 
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 1 | Settings | Complete |
-| 2 | Home, Discover and Library | Home and Discover extracted, Library next |
+| 2 | Home, Discover and Library | Refactored, device checks pending |
 | 3 | API client | Pending |
 | 4 | Media and person details | Complete |
 | 5 | Player and OSD | Pending |
@@ -44,14 +44,18 @@ Use the [Settings re-export](../src/pages/SettingsPage.js) and [tab modules](../
 
 **Discover checkpoint.** Step 3 is implemented in [Discover](../src/pages/discover/DiscoverPage.js). [DiscoverRows](../src/pages/discover/DiscoverRows.js) shares the Home template and indexed navigation callbacks. All eight [Discover page tests](../tests/DiscoverPage.test.js) passed against the original and extracted implementations using simulated services and DOM. The full suite passed before and after (1,717 and 1,725 tests). All four TV builds compiled both times. Live Seerr, physical remote, touch and device memory checks remain open.
 
+**Library checkpoint.** Steps 4 and 5 are implemented in [Library](../src/pages/library/LibraryPage.js). [LibraryRows](../src/pages/library/rows/LibraryRows.js) reuses the shared track while preserving separate virtual row and genre grid behavior. All 86 original method signatures remain. The ten [behavior tests](../tests/LibrarySections.test.js) passed on both versions with simulated device services. A separate test checks the route export and stylesheet order. The full suite passed before and after (1,725 and 1,736 tests). Modern, normal, legacy and ultra-legacy builds compiled both times.
+
+**Phase 2 closeout.** Automated checks passed for all three pages. Physical remote and touch navigation, live Jellyfin and Seerr sessions, and device memory checks after repeated navigation remain unverified.
+
 **Goal.** Remove repeated row presentation and focus logic. Give each page a small lifecycle coordinator and a clear owner for each feature. Performance work is complete for this scope. Keep stylesheets, markup, navigation algorithms, rendering, request order, caching, timing and loading thresholds unchanged. No CSS moves, new pooling, tuning or feature changes.
 
 #### What belongs together
 
 | Existing code | Share | Keep local |
 | --- | --- | --- |
-| [Home](../src/pages/HomePage.js) `_renderRow` and [Discover](../src/pages/DiscoverPage.js) `_renderAndMountRow` | Title and track template, horizontal movement from `data-virtual-index`, vertical re-entry at the current card | Title escaping, section creation and insertion, sizing, labels, card context, registry entries, restoration and links between rows |
-| [Library](../src/pages/LibraryPage.js) `_renderHorizontalRows` | Suggestions and Upcoming can reuse the inner `.row-items` and `.row-items-track` template | Headers, 12-item slice, sizing, selectors and focus registration. Genres and MusicGenres render a grid with actionable headers. Keep them separate from virtual rows. |
+| [Home](../src/pages/home/HomeRow.js) `_renderRow` and [Discover](../src/pages/discover/DiscoverRows.js) `_renderAndMountRow` | Title and track template, horizontal movement from `data-virtual-index`, vertical re-entry at the current card | Title escaping, section creation and insertion, sizing, labels, card context, registry entries, restoration and links between rows |
+| [Library](../src/pages/library/rows/LibraryRows.js) `_renderHorizontalRows` | Suggestions and Upcoming reuse the inner `.row-items` and `.row-items-track` template | Headers, 12-item slice, sizing, selectors and focus registration. Genres and MusicGenres render a grid with actionable headers. Keep them separate from virtual rows. |
 | All three pages | Continue using `VirtualCardRow`, `CardRenderer`, `bindMediaActions`, `focusManager` and `lazyLoader` | Data sources, click and play actions, cache keys, loading triggers, ready signals and teardown order |
 
 Follow the [Details row example](../src/pages/details/media/MediaRow.js) for composition. Its mount helper expects existing sections and a keyed row object, and its focus callbacks synchronize the index immediately. The browse pages have different contracts. Keep Details unchanged.
