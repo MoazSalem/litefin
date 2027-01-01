@@ -24,12 +24,12 @@ Refactoring a codebase that targets 12 years of Smart TV platforms with single-c
 
 ## 2. Phased Refactoring Roadmap
 
-Phases 1 and 4 are complete. Phase 2 started with Home. Discover and the matching Library rows are next. Phases 3 and 5 remain pending.
+Phases 1 and 4 are complete. Phase 2 has covered Home and Discover. Library rows are next. Phases 3 and 5 remain pending.
 
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 1 | Settings | Complete |
-| 2 | Home, Discover and Library | Home extracted, Discover next |
+| 2 | Home, Discover and Library | Home and Discover extracted, Library next |
 | 3 | API client | Pending |
 | 4 | Media and person details | Complete |
 | 5 | Player and OSD | Pending |
@@ -41,6 +41,8 @@ Use the [Settings re-export](../src/pages/SettingsPage.js) and [tab modules](../
 ### Phase 2: Home, Discover and Library
 
 **Home checkpoint.** Steps 0–2 are implemented in [Home](../src/pages/home/HomePage.js) and [BrowseRow](../src/pages/browse/shared/BrowseRow.js). The baseline passed 1,710 tests. After extraction, all 1,717 tests passed on the full rerun. Modern, normal, legacy and ultra-legacy compiled before and after. The [Home behavior tests](../tests/HomeSections.test.js) cover focus transfer, hero restoration, collection fallbacks and subscription cleanup with simulated services. Physical remote, touch and on-device memory checks remain open.
+
+**Discover checkpoint.** Step 3 is implemented in [Discover](../src/pages/discover/DiscoverPage.js). [DiscoverRows](../src/pages/discover/DiscoverRows.js) shares the Home template and indexed navigation callbacks. All eight [Discover page tests](../tests/DiscoverPage.test.js) passed against the original and extracted implementations using simulated services and DOM. The full suite passed before and after (1,717 and 1,725 tests). All four TV builds compiled both times. Live Seerr, physical remote, touch and device memory checks remain open.
 
 **Goal.** Remove repeated row presentation and focus logic. Give each page a small lifecycle coordinator and a clear owner for each feature. Performance work is complete for this scope. Keep stylesheets, markup, navigation algorithms, rendering, request order, caching, timing and loading thresholds unchanged. No CSS moves, new pooling, tuning or feature changes.
 
