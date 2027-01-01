@@ -35,6 +35,9 @@ Litefin provides centralized spatial navigation via [`FocusManager`](src/ui/Focu
    When a page, modal, or tab is destroyed, it MUST call `focusManager.removeSection(sectionId)` to avoid ghost navigation targets.
 
 ### Exception for Grids & Carousels (`*GridController` / `*RowController`)
+
+> During [roadmap Phase 2](05-refactoring-roadmap-and-safety.md), preserve existing movement and boundary handling in Home, Discover and Library. Moving code into a controller does not require converting geometry checks to index math.
+
 Inside uniform 2D grids (`LibraryGridController`) and horizontal rows, do NOT use geometric DOM bounding-box queries (`getBoundingClientRect()`) to find the next card. Use pure index math (`nextIndex = currentIndex + columns` for Down, `- columns` for Up, `+- 1` for Left/Right). Only delegate to `FocusManager` when focus leaves the grid boundary (e.g., moving Up from Row 0 into `header-tabs` or Left from Column 0 into `sidebar-nav`).
 
 ---

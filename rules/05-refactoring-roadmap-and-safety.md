@@ -24,41 +24,59 @@ Refactoring a codebase that targets 12 years of Smart TV platforms with single-c
 
 ## 2. Phased Refactoring Roadmap
 
-```mermaid
-flowchart TD
-    P1["Phase 1: Architecture Probe - Single Tab (AboutTab.js)"] --> P2["Phase 2: LibraryPage Decomposition & Grid Performance (Priority Target)"]
-    P2 --> P3["Phase 3: ApiClient Domain Services (3.3k lines)"]
-    P3 --> P4["Phase 4: Shared Media and Person Details"]
-    P4 --> P5["Phase 5: Player Engine & OSD Subsystem (14.8k lines)"]
+Phases 1 and 4 are complete. Phase 2 started with Home. Discover and the matching Library rows are next. Phases 3 and 5 remain pending.
 
-    style P1 fill:#1e293b,stroke:#38bdf8,stroke-width:2px,color:#fff
-    style P2 fill:#1e293b,stroke:#10b981,stroke-width:2px,color:#fff
-    style P3 fill:#1e293b,stroke:#38bdf8,stroke-width:2px,color:#fff
-    style P4 fill:#1e293b,stroke:#38bdf8,stroke-width:2px,color:#fff
-    style P5 fill:#1e293b,stroke:#38bdf8,stroke-width:2px,color:#fff
-```
+| Phase | Scope | Status |
+| --- | --- | --- |
+| 1 | Settings | Complete |
+| 2 | Home, Discover and Library | Home extracted, Discover next |
+| 3 | API client | Pending |
+| 4 | Media and person details | Complete |
+| 5 | Player and OSD | Pending |
 
-### Phase 1: Architecture Probe & Safety Baseline (`AboutTab.js`)
-- **Target:** Extract just ONE simple tab from [`src/pages/SettingsPage.js`](src/pages/SettingsPage.js) (`AboutTab.js`) into `src/pages/settings/tabs/`.
-- **Why First:** We do NOT need to extract all 14 Settings tabs before fixing actual performance bottlenecks. Testing the waters with one simple, self-contained tab verifies the multi-file architecture, Webpack build aliases across all tiers, and test harness compatibility with zero risk.
-- **Milestones:**
-  1. Create `src/pages/settings/tabs/AboutTab.js` and extract `_renderAboutTab()` logic.
-  2. Import and mount `AboutTab` inside `SettingsPage.js`.
-  3. Verify Webpack builds (`build:modern`, `build:legacy`) and run regression tests.
+### Phase 1: Settings (complete)
 
-### Phase 2: LibraryPage Decomposition & Grid Performance (Priority Target)
-- **Target:** [`src/pages/LibraryPage.js`](src/pages/LibraryPage.js) (6,849 lines -> < 250 lines orchestrator).
-- **Goal:** Eliminate the library scroll lag bug immediately by decomposing the monolithic file and applying index-math navigation and pagination thresholds.
-- **Milestones:**
-  1. **Data Layer:** Extract `LibraryDataController.js` (manages API requests, pagination state, sort/filter state; zero DOM references).
-  2. **Modals & Jump Bar:** Extract `LibraryModals.js` (Sort, Filter, ViewMode dialogs) and `LibraryAlphaPicker.js`.
-  3. **Grid & Performance Controller:** Extract `LibraryGridController.js`:
-     - **Pagination Threshold (<= 70 items):** Bypass `VirtualGrid` and `LazyLoader` completely. Render cards directly and stagger `img.src` assignment in chunks of 10–14 per frame so initial D-pad input is never blocked.
-     - **Virtual / Infinite Threshold (> 70 items):** Maintain an `isNavigating` lock during active D-pad key repeats. Never mutate `img.src` while navigating; flush pending updates 150ms after the last keypress.
-     - **Index-Math Spatial Navigation:** Use pure arithmetic (`index +- columns` / `+- 1`) inside the 2D grid instead of `getBoundingClientRect()` to prevent layout thrashing.
-  4. **Orchestrator:** Reduce `LibraryPage.js` to a clean lifecycle orchestrator under 250 lines.
+Use the [Settings re-export](../src/pages/SettingsPage.js) and [tab modules](../src/pages/settings/tabs/) as the precedent for stable imports and small, independently owned features.
 
-### Phase 3: API Client Domain Service Extraction
+### Phase 2: Home, Discover and Library
+
+**Home checkpoint.** Steps 0–2 are implemented in [Home](../src/pages/home/HomePage.js) and [BrowseRow](../src/pages/browse/shared/BrowseRow.js). The baseline passed 1,710 tests. After extraction, all 1,717 tests passed on the full rerun. Modern, normal, legacy and ultra-legacy compiled before and after. The [Home behavior tests](../tests/HomeSections.test.js) cover focus transfer, hero restoration, collection fallbacks and subscription cleanup with simulated services. Physical remote, touch and on-device memory checks remain open.
+
+**Goal.** Remove repeated row presentation and focus logic. Give each page a small lifecycle coordinator and a clear owner for each feature. Performance work is complete for this scope. Keep stylesheets, markup, navigation algorithms, rendering, request order, caching, timing and loading thresholds unchanged. No CSS moves, new pooling, tuning or feature changes.
+
+#### What belongs together
+
+| Existing code | Share | Keep local |
+| --- | --- | --- |
+| [Home](../src/pages/HomePage.js) `_renderRow` and [Discover](../src/pages/DiscoverPage.js) `_renderAndMountRow` | Title and track template, horizontal movement from `data-virtual-index`, vertical re-entry at the current card | Title escaping, section creation and insertion, sizing, labels, card context, registry entries, restoration and links between rows |
+| [Library](../src/pages/LibraryPage.js) `_renderHorizontalRows` | Suggestions and Upcoming can reuse the inner `.row-items` and `.row-items-track` template | Headers, 12-item slice, sizing, selectors and focus registration. Genres and MusicGenres render a grid with actionable headers. Keep them separate from virtual rows. |
+| All three pages | Continue using `VirtualCardRow`, `CardRenderer`, `bindMediaActions`, `focusManager` and `lazyLoader` | Data sources, click and play actions, cache keys, loading triggers, ready signals and teardown order |
+
+Follow the [Details row example](../src/pages/details/media/MediaRow.js) for composition. Its mount helper expects existing sections and a keyed row object, and its focus callbacks synchronize the index immediately. The browse pages have different contracts. Keep Details unchanged.
+
+Put shared functions in `src/pages/browse/shared/`. Keep them independent of providers and page instances. Pass a list ID to the track template and a virtual row to the focus callback factory. Let callers supply already formatted titles and register their own sections. Avoid a base page, a second virtualizer or a switch on page name.
+
+#### Extraction order
+
+Each numbered step can span several commits. Move one responsibility per commit and apply section 3 before continuing. Keep the original default exports as re-export facades when relocating implementations into `src/pages/home/`, `discover/` and `library/`. Preserve [App.js](../src/core/App.js) proxy methods, routes, lazy imports, chunk names and stylesheet load order. Target at most 250 lines per finished coordinator and 400 per extracted file. Split by responsibility, never by copying the whole page into a helper.
+
+0. **Record the baseline.** Run section 3 on the unchanged tree and record existing failures. Find tests that read the three page files directly. Move each source assertion to its owning module in the same commit as the code. Keep import and route checks on the original entry points. Capture representative rendered rows, focus section options and navigation state for comparison.
+1. **Start with one Home row.** Extract the title and track template plus the indexed move and vertical entry callbacks from `_renderRow`. Test missing indices, edge fallback, connected cards and rebuilding a missing window. Keep skeleton replacement, measurement after insertion, `onRestoreIndex`, focus transfer and `_relinkAdjacentSections` in Home. Verify both fresh and cached rows before changing Discover.
+2. **Finish the Home split.** Move descriptor builders by source, keeping recommendations and Home Screen Sections with their existing providers. Separate the skeleton and deferred loading pipeline from row mounting and replacement. Reuse `HomeRowPrefetch`. Extract hero setup, dynamic library thumbnails, delegated actions, focus restoration, cache snapshots and playback reconciliation independently. Keep startup, splash dismissal, server-ready retries, suspend, resume and destruction coordinated by the page.
+3. **Migrate Discover.** Replace the matching template and callbacks with the Home extractions. Keep `discover/DiscoverRowSet.js` responsible for slider definitions and fallback. Isolate batch loading and observer cleanup, row insertion and navigation, then cache and restoration. Preserve escaped titles, definition order when requests finish out of order, skipped empty rows, last-row loading and the existing restore path. Do not add Home's restore callback.
+4. **Migrate Library rows.** Separate horizontal rows from genre grids first. Reuse the track template only where output matches. Library syncs on `focusin`, calls `handleMove(direction)` without an explicit index and refreshes the window on vertical entry. Preserve both `library-row-N` for virtual cards and `row-N` for registered sections. Check headers, empty states and transitions to tabs, controls, sidebar and pagination.
+5. **Finish Library independently.** Extract view preferences and query building, then data loading by view, including Seerr catalog calls. Separate tabs, alpha picker, sort, filter and view dialogs. Finally isolate existing grid rendering, window management, poster resume and pagination in small modules. Keep the current direct and infinite paths intact. Keep state in one owner per concern and pass results to renderers. No grid logic belongs in the shared row functions.
+6. **Close out.** Remove superseded implementations and temporary forwarding methods after checking callers. Compare the baseline with the final facades. Check that each timer, observer, subscription and focus registration has one cleanup owner. Suspend must retain resumable state. Destruction must release it after required snapshots.
+
+#### Acceptance checks
+
+- **Home** — exercise initial focus, skeleton-to-card handoff, hero and sidebar boundaries, merged Resume and Next Up, plugin rows, server startup, playback return and soft refresh. Retain coverage in `HomeInitialFocus`, `HomeServerStarting503`, `HomeRowPrefetchMergedRows` and `HomePageIdleBatching`.
+- **Discover** — cover configured and fallback rows, empty and failed batches, rapid D-pad movement, loading at the bottom, opening Seerr details and Back to the same card. Add row behavior tests alongside existing `SeerrCatalog` coverage.
+- **Library** — switch among Suggestions, Upcoming, Genres, MusicGenres and regular grids. Check genre drill-down, filters, modal return, alphabet jumps, page-size changes and playback return. Preserve `LibraryDirectProgressiveLoading`, `LibraryRowRecyclingOptimization`, `LibraryPaginationCategory` and `LibraryResumePreservation` assertions.
+- **Across pages** — compare DOM order, IDs, classes, data attributes and focus targets. Repeat entry, exit and Back with requests in flight. Check remote, pointer and touch where available. Record any unverified device checks.
+
+
+### Phase 3: API Client Domain Service Extraction (pending)
 - **Target:** [`src/api/ApiClient.js`](src/api/ApiClient.js) (3,341 lines -> < 250 lines facade).
 - **Goal:** Decouple backend requests into focused, typed domain services.
 - **Milestones:**
@@ -66,7 +84,7 @@ flowchart TD
   2. Extract domain services: `AuthService.js`, `ItemsService.js`, `PlaybackService.js`, `LiveTvService.js`, `LibraryService.js`, `ServerService.js`, `SyncPlayService.js`.
   3. Ensure `ApiClient.js` re-exports all methods as a facade for complete backward compatibility.
 
-### Phase 4: Shared Media and Person Details
+### Phase 4: Shared Media and Person Details (complete)
 
 Keep the four original entry points (`DetailsPage`, `PersonPage`, `SeerrDetailsPage`, `SeerrPersonPage`) as re-export facades, following [Settings](../src/pages/SettingsPage.js). Keep the existing routes, lazy chunks and stylesheet imports. The profile picker owns authentication and stays separate. Remaining Settings cleanup and eventual CSS work are independent follow-ups.
 
@@ -82,7 +100,7 @@ Compose two layouts under `src/pages/details/`. Keep common behavior in `shared/
 
 Apply section 3 at each extraction. Compare rendered output with the baseline and test actual remote and touch navigation where available. Record unverified device checks explicitly. Keep feature changes and CSS out of this phase.
 
-### Phase 5: Player Engine & OSD Subsystem Modularization
+### Phase 5: Player Engine & OSD Subsystem Modularization (pending)
 - **Targets:**
   - [`src/pages/PlayerPage.js`](src/pages/PlayerPage.js) (5,026 lines).
   - [`src/player/osd/OSDController.js`](src/player/osd/OSDController.js) (5,014 lines).

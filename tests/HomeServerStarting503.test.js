@@ -1,3 +1,4 @@
+import { readHomeSource } from './helpers/readHomeSource.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 
-const homePageSrc = fs.readFileSync(path.join(rootDir, 'src/pages/HomePage.js'), 'utf8');
+const homePageSrc = readHomeSource('RenderPipeline', 'ServerReadiness', 'HomeCleanup');
 const authManagerSrc = fs.readFileSync(path.join(rootDir, 'src/api/AuthManager.js'), 'utf8');
 const sidebarSrc = fs.readFileSync(path.join(rootDir, 'src/components/Sidebar.js'), 'utf8');
 const appSrc = fs.readFileSync(path.join(rootDir, 'src/core/App.js'), 'utf8');

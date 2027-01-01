@@ -1,3 +1,4 @@
+import { readHomeSource } from './helpers/readHomeSource.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -161,7 +162,7 @@ test('HomeRowPrefetch fires /Litefin/MergedRows/ContinueAndNextUp when companion
 });
 
 test('HomePage.js & HomeTab.js share shouldMergeResumeNextUp() and HomePage avoids legacy fallback on empty healthy plugin response', () => {
-    const homePageSrc = readSrc('src/pages/HomePage.js');
+    const homePageSrc = readHomeSource('RowDescriptors', 'ContinueWatching');
     const homeTabSrc = readSrc('src/pages/settings/tabs/HomeTab.js');
 
     assert.match(homePageSrc, /const mergeResumeNextUp = shouldMergeResumeNextUp\(\);/);

@@ -1,3 +1,4 @@
+import { readHomeSource } from './helpers/readHomeSource.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -19,7 +20,7 @@ import path from 'node:path';
  */
 
 test('HomePage: Source contract verification for hidePlayedInLatest and cache invalidation', () => {
-    const homeSource = readFileSync(path.resolve('src/pages/HomePage.js'), 'utf8');
+    const homeSource = readHomeSource('RowDescriptors', 'RowPrefetch', 'HomeCache');
 
     // 1. Verify resolver helper method definition
     assert.match(

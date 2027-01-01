@@ -1,3 +1,4 @@
+import { readHomeSource } from './helpers/readHomeSource.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -74,8 +75,7 @@ test('SettingsDropdownDispatcher: invalidates home page cache on initial focus c
 
 test('HomePage: defaults to first-row initial focus and respects carousel preference', () => {
     // Read HomePage implementation
-    const homePath = path.resolve('src/pages/HomePage.js');
-    const source = readFileSync(homePath, 'utf8');
+    const source = readHomeSource('HomeFocus', 'HeroLoading', 'HomeHero');
 
     // Confirm initial focus preference check defaults to first-row
     assert.match(

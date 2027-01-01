@@ -299,7 +299,7 @@ test('modern/home.css: Contains explicit legacy and ultra-legacy tier margin-lef
 
 test('HomePage.js: Skeletons assign modern layout dimensions instead of expanding values', () => {
     // Read HomePage source using URL relative to test suite
-    const js = readFileSync(new URL('../src/pages/HomePage.js', import.meta.url), 'utf8');
+    const js = readFileSync(new URL('../src/pages/home/SkeletonRows.js', import.meta.url), 'utf8');
 
     // Ensure isModern branch does NOT set expanding values (175.5px or 468px)
     assert.ok(

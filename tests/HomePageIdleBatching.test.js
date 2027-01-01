@@ -1,3 +1,4 @@
+import { readHomeSource } from './helpers/readHomeSource.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
@@ -47,12 +48,11 @@ test('VersionChecker: checkAtStartup routes through idleGate.runWhenIdle', () =>
 });
 
 test('HomePage: Deferred batch prefetch is gated behind idleGate', () => {
-    const homePath = path.resolve('src/pages/HomePage.js');
-    const source = fs.readFileSync(homePath, 'utf8');
+    const source = readHomeSource('DeferredScheduling', 'DeferredRows', 'HomeCleanup');
 
     // Confirm idleGate is imported
     assert.ok(
-        source.includes("import { idleGate } from '../utils/IdleGate.js';"),
+        source.includes("import { idleGate } from '../../utils/IdleGate.js';"),
         'HomePage must import idleGate'
     );
 
@@ -96,8 +96,7 @@ test('HomePage: Deferred batch prefetch is gated behind idleGate', () => {
 });
 
 test('HomePage: consecutive deferred batches are spaced by a real-time gap', () => {
-    const homePath = path.resolve('src/pages/HomePage.js');
-    const source = fs.readFileSync(homePath, 'utf8');
+    const source = readHomeSource('DeferredScheduling', 'DeferredRows');
 
     assert.ok(
         source.includes('const DEFERRED_BATCH_MIN_SPACING_MS = 150;'),
@@ -134,8 +133,7 @@ test('HomePage: consecutive deferred batches are spaced by a real-time gap', () 
 
 test('HomePage: eagerly mounts core and pre-fetched rows up to cap while preserving layout order', async () => {
     const vm = await import('node:vm');
-    const homePath = path.resolve('src/pages/HomePage.js');
-    const source = fs.readFileSync(homePath, 'utf8');
+    const source = readHomeSource('HomeConfig', 'RowPartition');
 
     // Extract the helper methods and constants into an isolated sandbox to verify behavior directly.
     const eagerConstMatch = source.match(/const EAGER_ROW_COUNT = \d+;/);
@@ -143,16 +141,15 @@ test('HomePage: eagerly mounts core and pre-fetched rows up to cap while preserv
     assert.ok(eagerConstMatch && capConstMatch, 'EAGER_ROW_COUNT and EAGER_PREFETCH_CAP must be defined');
 
     const cacheStart = source.indexOf('_applyCachedRowData(descriptors, rowCache, rowTitles) {');
-    const cacheEnd = source.indexOf('_reconcileItemPlaybackState(item) {');
-    assert.ok(cacheStart !== -1 && cacheEnd !== -1, 'Helper block must exist in HomePage.js');
+    const cacheEnd = source.lastIndexOf('};');
+    assert.ok(cacheStart !== -1 && cacheEnd !== -1, 'Helper block must exist in RowPartition.js');
     const helperMethods = source.slice(cacheStart, cacheEnd);
 
     const sandbox = vm.createContext({});
-    const HelperClass = vm.runInContext(
-        `${eagerConstMatch[0]}\n${capConstMatch[0]}\n(class HomePartitionTest {\n${helperMethods}\n})`,
+    const page = vm.runInContext(
+        `${eagerConstMatch[0]}\n${capConstMatch[0]}\n({\n${helperMethods}\n})`,
         sandbox
     );
-    const page = new HelperClass();
 
     // 1. Default layout with 5 pre-fetched Latest rows mounts all ready core rows before splash dismissal
     const defaultDescriptors = [

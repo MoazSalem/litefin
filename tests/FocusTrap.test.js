@@ -446,7 +446,7 @@ test('_move self-heals when activeSection is missing or invalid', () => {
 });
 
 test('HomePage onBack returns true and emits app:exitRequested', () => {
-    const homePageSource = readFileSync(new URL('../src/pages/HomePage.js', import.meta.url), 'utf8');
+    const homePageSource = readFileSync(new URL('../src/pages/home/HomePage.js', import.meta.url), 'utf8');
     assert.match(
         homePageSource,
         /onBack\(\)\s*\{[^}]*eventBus\.emit\(['"]app:exitRequested['"]\)[^}]*return true;/,

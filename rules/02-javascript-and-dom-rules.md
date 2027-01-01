@@ -25,6 +25,8 @@ The following browser APIs are non-existent or catastrophically slow on Tier 1 a
 
 ## 2. DOM Virtualization & The Staged Migration Strategy
 
+> **[Roadmap Phase 2](05-refactoring-roadmap-and-safety.md) is a structural refactor.** When extracting Home, Discover or Library modules, preserve the current rendering, virtualization, image loading and pagination behavior. The migration stages and thresholds below do not apply to those extractions.
+
 ### The Current Reality vs The Future Standard
 - **Current Baseline:** [`CardRenderer.js`](src/utils/CardRenderer.js) generates HTML strings (`imageInnerHtml`, template literals). Components currently inject cards via `innerHTML` or `tempDiv.firstElementChild`.
 - **The Problem:** String parsing inside active scrolling causes rapid allocation and triggers garbage collection (GC) pauses on single-core ARM Cortex-A53 TVs, resulting in jerky 15–25 FPS scrolling.

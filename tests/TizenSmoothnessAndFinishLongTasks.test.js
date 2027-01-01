@@ -1,3 +1,4 @@
+import { readHomeSource } from './helpers/readHomeSource.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -1055,19 +1056,19 @@ test('HeroCarousel Pass-1 optimization: TV-safe single masks across .hero-item a
 });
 
 test('HomePage batching & restore: yields between batch row mounts, defers cache walk until scroll idle, and restores scrollTop before focusing', async () => {
-    const homeJs = readSrc('src/pages/HomePage.js');
+    const homeJs = readHomeSource('RowLoading', 'DeferredRows', 'RenderPipeline', 'RowPrefetch', 'HomeFocus');
 
     // Extract _acquireRowRenderTurn and _scheduleDeferredBatchCacheRefresh into VM to test runtime behavior
     const turnStart = homeJs.indexOf('_acquireRowRenderTurn() {');
     const turnEnd = homeJs.indexOf('async _loadAndRenderRow(', turnStart);
-    assert.ok(turnStart !== -1 && turnEnd !== -1, '_acquireRowRenderTurn must exist in HomePage.js');
+    assert.ok(turnStart !== -1 && turnEnd !== -1, '_acquireRowRenderTurn must exist in RowLoading.js');
 
     const cacheStart = homeJs.indexOf('_scheduleDeferredBatchCacheRefresh() {');
     const cacheEnd = homeJs.indexOf('_setupHomeScrollObserver() {', cacheStart);
-    assert.ok(cacheStart !== -1 && cacheEnd !== -1, '_scheduleDeferredBatchCacheRefresh must exist in HomePage.js');
+    assert.ok(cacheStart !== -1 && cacheEnd !== -1, '_scheduleDeferredBatchCacheRefresh must exist in DeferredRows.js');
 
-    const turnMethodSrc = homeJs.slice(turnStart, turnEnd).replace(/\/\*\*[\s\S]*?\*\/\s*$/, '');
-    const cacheMethodSrc = homeJs.slice(cacheStart, cacheEnd).replace(/\/\*\*[\s\S]*?\*\/\s*$/, '');
+    const turnMethodSrc = homeJs.slice(turnStart, turnEnd).replace(/,\s*\/\*\*[\s\S]*?\*\/\s*$/, '');
+    const cacheMethodSrc = homeJs.slice(cacheStart, cacheEnd).replace(/,\s*\/\*\*[\s\S]*?\*\/\s*$/, '');
 
     const scheduledIdleCbs = [];
     const mockIdleGate = {

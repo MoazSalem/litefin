@@ -1,3 +1,4 @@
+import { readHomeSource } from './helpers/readHomeSource.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
@@ -206,7 +207,7 @@ test('LazyLoader: focus handling avoids redundant work on virtual cards', () => 
 // ============================================================================
 
 test('HomePage: deferred batch cache work runs in one deduplicated idle task', () => {
-    const source = read('src/pages/HomePage.js');
+    const source = readHomeSource('DeferredRows');
 
     const loadBody = sliceBetween(source, 'async _loadNextDeferredBatch(', '_scheduleDeferredBatchCacheRefresh() {');
     assert.ok(
@@ -231,12 +232,12 @@ test('HomePage: deferred batch cache work runs in one deduplicated idle task', (
 
     // onDestroyed (and onSuspend) cancel through the shared _cancelBackgroundWork helper
     assert.ok(
-        sliceBetween(source, 'onDestroyed() {', '_scheduleDeferredBatchCacheRefresh').includes(
+        readHomeSource('HomeCleanup').split('onDestroyed() {')[1].includes(
             'this._cancelBackgroundWork()'
         ),
         'onDestroyed() must cancel background work'
     );
-    const destroyBody = sliceBetween(source, '_cancelBackgroundWork() {', 'Preserves homepage state');
+    const destroyBody = sliceBetween(readHomeSource('HomeCleanup'), '_cancelBackgroundWork() {', 'onBeforeDestroy() {');
     assert.ok(
         destroyBody.includes('idleGate.cancel(this._deferredCacheTask)'),
         'destroy() must cancel the pending cache refresh task'
@@ -245,8 +246,8 @@ test('HomePage: deferred batch cache work runs in one deduplicated idle task', (
 
 test('HomePage: deferred batch follow-up uses a 350ms idle threshold', () => {
     // Read HomePage source to verify deferred batch follow-up scheduling
-    const source = read('src/pages/HomePage.js');
-    const followupBody = sliceBetween(source, '_scheduleDeferredBatchFollowup() {', '_relinkAdjacentSections(');
+    const source = readHomeSource('DeferredScheduling');
+    const followupBody = sliceBetween(source, '_scheduleDeferredBatchFollowup() {', '_scheduleDeferredNetworkPrefetch(');
 
     // Follow-up prefetch uses snappy 350ms quiet threshold to ensure continuous row loading
     assert.ok(
@@ -260,7 +261,7 @@ test('HomePage: deferred batch follow-up uses a 350ms idle threshold', () => {
 });
 
 test('HomePage: row image pre-warming is gated behind idleGate and cancelled on destroy', () => {
-    const source = read('src/pages/HomePage.js');
+    const source = readHomeSource('RowLoading');
     const rowRenderBody = sliceBetween(source, 'async _loadAndRenderRow(', '} catch (error) {');
 
     assert.ok(
@@ -278,12 +279,12 @@ test('HomePage: row image pre-warming is gated behind idleGate and cancelled on 
 
     // onDestroyed (and onSuspend) cancel through the shared _cancelBackgroundWork helper
     assert.ok(
-        sliceBetween(source, 'onDestroyed() {', '_scheduleDeferredBatchCacheRefresh').includes(
+        readHomeSource('HomeCleanup').split('onDestroyed() {')[1].includes(
             'this._cancelBackgroundWork()'
         ),
         'onDestroyed() must cancel background work'
     );
-    const destroyBody = sliceBetween(source, '_cancelBackgroundWork() {', 'Preserves homepage state');
+    const destroyBody = sliceBetween(readHomeSource('HomeCleanup'), '_cancelBackgroundWork() {', 'onBeforeDestroy() {');
     assert.ok(
         destroyBody.includes('this._rowPrewarmTasks') &&
             destroyBody.includes('idleGate.cancel(this._rowPrewarmTasks[i])'),
@@ -654,7 +655,7 @@ test('SmartHubManager & Bootstrap: delegates ytresolver launch when SmartHub own
 // ============================================================================
 
 test('HomePage: schedules _scheduleDeferredBatchCacheRefresh once on final batch only', () => {
-    const source = read('src/pages/HomePage.js');
+    const source = readHomeSource('DeferredRows');
     const loadBody = sliceBetween(source, 'async _loadNextDeferredBatch(', '_scheduleDeferredBatchCacheRefresh() {');
 
     const branchMarker = 'if (this._nextDeferredDescIndex < this._deferredDescriptors.length)';

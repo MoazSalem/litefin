@@ -1,3 +1,4 @@
+import { readHomeSource } from './helpers/readHomeSource.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -352,7 +353,7 @@ test('saveSectionList / readSectionList: round-trip and survive bad data', () =>
 // ----------------------------------------------------------------------------
 
 test('HomePage: pseudo cards never reach details or playback', () => {
-    const source = readFileSync(path.resolve('src/pages/HomePage.js'), 'utf8');
+    const source = readHomeSource('HomeActions', 'HomeScreenSections');
     assert.match(
         source,
         /if \(isHssPseudoId\(card\.dataset\.itemId\)\) \{\s*this\._activateHssCard\(card\);\s*return;/
@@ -363,7 +364,7 @@ test('HomePage: pseudo cards never reach details or playback', () => {
 });
 
 test('HomePage: Home Screen Sections rows follow the plugin switch and are cached with the page', () => {
-    const source = readFileSync(path.resolve('src/pages/HomePage.js'), 'utf8');
+    const source = readHomeSource('RowDescriptors', 'HomeCache', 'RenderPipeline');
     assert.match(source, /isHomeScreenSectionsEnabled\(storage\) && this\._hssSections\.length > 0/);
     assert.match(source, /hssSections: this\._hssSections/);
     assert.match(source, /this\._hssSections = cache\.hssSections \|\| \[\]/);
