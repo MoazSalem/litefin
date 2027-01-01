@@ -51,6 +51,10 @@ const THEME_MODES = {
 // Default Theme Color (Litefin Purple Blue)
 const DEFAULT_THEME_COLOR = '#6b6ede';
 
+// Border of the focused poster (Settings > Display); the colors are defined in base.css
+const HIGHLIGHT_COLORS = ['follow-theme', 'white', 'black', 'yellow', 'orange', 'red', 'pink', 'green', 'cyan'];
+const HIGHLIGHT_THICKNESSES = ['normal', 'thick', 'extra-thick'];
+
 /*
  * Unique default accent color per artistic theme mode.
  * Applied automatically when the user selects the mode, unless they have
@@ -234,6 +238,10 @@ class LayoutManager {
         // Hover border style: 'follow-theme', 'inverted', 'white', 'black', 'hidden'
         this._hoverBorderStyle = 'white';
 
+        // Border around the focused poster: see HIGHLIGHT_COLORS and HIGHLIGHT_THICKNESSES
+        this._highlightColor = 'follow-theme';
+        this._highlightThickness = 'normal';
+
         // Sidebar unselected icon color: 'grey', 'white', 'black', 'accent'
         this._sidebarUnselectedColor = 'grey';
 
@@ -398,6 +406,8 @@ class LayoutManager {
         const savedHideUnfocusedBorders = storage.getItem('litefin:hideUnfocusedBorders') === 'true';
         const savedFocusBorderStyle = storage.getItem('litefin:focusBorderStyle') || 'hidden';
         const savedHoverBorderStyle = storage.getItem('litefin:hoverBorderStyle') || 'white';
+        const savedHighlightColor = storage.getItem('litefin:highlightColor') || 'follow-theme';
+        const savedHighlightThickness = storage.getItem('litefin:highlightThickness') || 'normal';
         const savedSidebarUnselectedColor = storage.getItem('litefin:sidebarUnselectedColor') || 'grey';
         const savedSidebarSelectedColor = storage.getItem('litefin:sidebarSelectedColor') || 'white';
         const savedSidebarLogoColor = storage.getItem('litefin:sidebarLogoColor') || 'icon-colors';
@@ -455,6 +465,8 @@ class LayoutManager {
         this.setHideUnfocusedBorders(savedHideUnfocusedBorders, false);
         this.setFocusBorderStyle(savedFocusBorderStyle, false);
         this.setHoverBorderStyle(savedHoverBorderStyle, false);
+        this.setHighlightColor(savedHighlightColor, false);
+        this.setHighlightThickness(savedHighlightThickness, false);
         this.setSidebarUnselectedColor(savedSidebarUnselectedColor, false);
         this.setSidebarSelectedColor(savedSidebarSelectedColor, false);
         this.setSidebarLogoColor(savedSidebarLogoColor, false);
@@ -2173,6 +2185,61 @@ class LayoutManager {
         }
         log.info(`Hover border style updated: ${style}`);
         eventBus.emit('hoverBorderStyle:changed', { style });
+    }
+
+    getHighlightColor() {
+        return this._highlightColor;
+    }
+
+    /**
+     * Color of the border around the focused poster or card. The default leaves it to the theme
+     * (no attribute, so none of the override rules apply).
+     * @param {string} color - One of HIGHLIGHT_COLORS
+     * @param {boolean} [save=true]
+     */
+    setHighlightColor(color, save = true) {
+        if (!HIGHLIGHT_COLORS.includes(color)) {
+            log.warn(`Invalid highlight color specified: "${color}"`);
+            return;
+        }
+        this._highlightColor = color;
+        if (color === 'follow-theme') {
+            document.documentElement.removeAttribute('data-highlight-color');
+        } else {
+            document.documentElement.setAttribute('data-highlight-color', color);
+        }
+        if (save) {
+            storage.setItem('litefin:highlightColor', color);
+        }
+        log.info(`Highlight color updated: ${color}`);
+        eventBus.emit('highlightColor:changed', { color });
+    }
+
+    getHighlightThickness() {
+        return this._highlightThickness;
+    }
+
+    /**
+     * Thickness of the border around the focused poster or card.
+     * @param {string} thickness - One of HIGHLIGHT_THICKNESSES
+     * @param {boolean} [save=true]
+     */
+    setHighlightThickness(thickness, save = true) {
+        if (!HIGHLIGHT_THICKNESSES.includes(thickness)) {
+            log.warn(`Invalid highlight thickness specified: "${thickness}"`);
+            return;
+        }
+        this._highlightThickness = thickness;
+        if (thickness === 'normal') {
+            document.documentElement.removeAttribute('data-highlight-thickness');
+        } else {
+            document.documentElement.setAttribute('data-highlight-thickness', thickness);
+        }
+        if (save) {
+            storage.setItem('litefin:highlightThickness', thickness);
+        }
+        log.info(`Highlight thickness updated: ${thickness}`);
+        eventBus.emit('highlightThickness:changed', { thickness });
     }
 
     getSidebarUnselectedColor() {

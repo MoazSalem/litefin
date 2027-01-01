@@ -15,7 +15,7 @@ export function renderEpisodeListItem(page, ep, isNextUp) {
             : 0;
     const progressHtml =
         progress > 0
-            ? `<div style="position: absolute; bottom: 0; left: 0; width: 100%; height: 6px; background-color: rgba(0,0,0,0.7); z-index: 100;"><div style="width: ${progress}%; height: 100%; background-color: var(--jf-accent);"></div></div>`
+            ? `<div class="episode-progress" style="position: absolute; bottom: 0; left: 0; width: 100%; height: 6px; background-color: rgba(0,0,0,0.7); z-index: 100;"><div style="width: ${progress}%; height: 100%; background-color: var(--jf-accent);"></div></div>`
             : '';
 
     const playedBadgeHtml = CardRenderer.getPlayedBadgeHtml(ep);
