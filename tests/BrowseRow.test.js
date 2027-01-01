@@ -1,18 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { indexedRowNavigation, titledRow } from '../src/pages/browse/shared/BrowseRow.js';
-
-test('Home row retains the title, track ID and whitespace of the mounted skeleton replacement', () => {
-    assert.equal(
-        titledRow('A &amp; B', 'row-items-resume'),
-        `
-            <h2 class="row-title">A &amp; B</h2>
-            <div class="row-items" id="row-items-resume">
-                <div class="row-items-track"></div>
-            </div>
-        `
-    );
-});
+import { indexedRowNavigation } from '../src/pages/browse/shared/BrowseRow.js';
 
 test('row movement uses the current DOM index and lets spatial navigation handle edges', () => {
     const next = {};

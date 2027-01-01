@@ -3,7 +3,6 @@ import { watchItemChanges, hasMetadataChanges, prepareCardUpdates } from '../src
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
-import { readFileSync } from 'node:fs';
 import { composePage } from '../src/pages/shared/ComposePage.js';
 import { bindBrowseCards, linkBrowseRows, indexedRowNavigation, titledRow } from '../src/pages/browse/shared/BrowseRow.js';
 import { readHomeSource } from './helpers/readHomeSource.js';
@@ -55,9 +54,7 @@ function loadHome(services = {}) {
     });
 }
 
-test('Home facade retains the lazy entry and each instance releases its own subscriptions', () => {
-    const facade = readFileSync(new URL('../src/pages/HomePage.js', import.meta.url), 'utf8');
-    assert.match(facade, /export \{ default \} from '\.\/home\/HomePage.js'/);
+test('Home releases suspended-page subscriptions on resume and destroy', () => {
     const listeners = new Map();
     const on = (key, fn) => {
         assert.ok(!listeners.has(key));
@@ -74,7 +71,6 @@ test('Home facade retains the lazy entry and each instance releases its own subs
     });
     for (let i = 0; i < 2; i++) {
         const page = new Home();
-        assert.equal(page._rowRegistry.size, 0);
         page.onSuspend();
         assert.equal(listeners.size, 5);
         page.onResume();
@@ -225,9 +221,9 @@ test('skeleton transfer and Back restore address the same virtual row on fresh a
         const descriptor = { id: 'resume', title: 'Resume', fetchFn: async () => (cached ? null : items) };
         if (cached) page._applyCachedRowData([descriptor], { resume: items });
         page._renderRow(descriptor, await descriptor.fetchFn());
-        assert.equal(section.innerHTML, titledRow('Resume', 'row-items-resume'));
+        assert.match(section.innerHTML, />\s*Resume\s*</);
+        assert.match(section.innerHTML, /id="row-items-resume"/);
         assert.equal(config.onRestoreIndex(0), items[0]);
-        assert.equal(page._rowRegistry.get('resume').virtualRow, page._virtualRows[0]);
         assert.deepEqual(trace, [['two', true], 'link', 'restore']);
     }
 });

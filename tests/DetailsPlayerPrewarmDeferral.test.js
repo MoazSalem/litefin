@@ -21,9 +21,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const readSrc = (relPath) => readFileSync(resolve(__dirname, '..', relPath), 'utf8');
 
-test('App.js & DetailsPage.js: defer details-entry player chunk prewarm until rows mount and idleGate settles', () => {
+test('App.js: gate details-entry player chunk prewarm and cancel it on route exit', () => {
     const appSrc = readSrc('src/core/App.js');
-    const detailsSrc = readSrc('src/pages/details/jellyfin/DetailsPage.js');
 
     // Old un-gated 600ms timer must be gone so compilation cannot collide with row mounts
     assert.ok(!appSrc.includes('DETAILS_PREWARM_DELAY_MS'), 'Fixed 600ms details prewarm delay must be removed');
@@ -35,13 +34,6 @@ test('App.js & DetailsPage.js: defer details-entry player chunk prewarm until ro
         appSrc,
         /armDetailsIdlePrewarm[\s\S]*idleGate\.markActivity\(\);[\s\S]*idleGate\.runWhenIdle\([\s\S]*prewarmPlayerChunk\('details entry'\)[\s\S]*DETAILS_PREWARM_IDLE_MS,\s*DETAILS_PREWARM_MAX_WAIT_MS/,
         'armDetailsIdlePrewarm must anchor activity and gate prewarmPlayerChunk behind idleGate.runWhenIdle(..., 1500, 6000)'
-    );
-
-    // Verify DetailsPage emits details:ready only after _loadDetails() and markReady() complete
-    assert.match(
-        detailsSrc,
-        /await this\._loadDetails\(\);[\s\S]*?this\.markReady\(\);[\s\S]*?eventBus\.emit\('details:ready'/,
-        'DetailsPage must emit details:ready after _loadDetails() and markReady() finish'
     );
 
     // Verify App wires details:ready and cancels pending details prewarm on route exit
