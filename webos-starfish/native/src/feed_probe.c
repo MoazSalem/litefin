@@ -118,6 +118,8 @@ static int build_payload(char *payload,size_t payload_size,const char *window_id
     snprintf(codecs,sizeof codecs,"\"video\":\"%s\"%s%s%s",m.hevc?"H265":"H264",m.audio?",\"audio\":\"":"",m.audio?m.audio:"",m.audio?"\"":"");
     if(m.dv_profile>=0)snprintf(extra,sizeof extra,",\"DolbyHdrInfo\":{\"trackType\":\"single\",\"encryptionType\":\"clear\",\"profileId\":%d}",m.dv_profile);
     if(m.audio&&!strcmp(m.audio,"AC3 PLUS")){size_t z=strlen(extra);snprintf(extra+z,sizeof extra-z,",\"ac3PlusInfo\":{\"channels\":%d,\"frequency\":%g}",m.audio_channels,m.audio_rate/1000.0);}
+    /* Only for a track that is Atmos: declared on any other one it can stall the audio. */
+    if(m.audio_atmos){size_t z=strlen(extra);snprintf(extra+z,sizeof extra-z,",\"immersive\":\"ATMOS\"");}
     return snprintf(payload,payload_size,
         "{\"args\":[{\"mediaTransportType\":\"BUFFERSTREAM\",\"option\":{"
         "\"appId\":\"org.litefin.starfish\",\"windowId\":\"%s\","
@@ -352,7 +354,12 @@ int run_feed_source(const char *window_id, char *out, size_t size, ContainerSour
                     if(after_seek&&lane==1&&packet.pts_ns<seek_floor){pb_pop(queue,lane);continue;}
                     /* No firmware calls or data pointers survive a queue pop. */
                     if(atomic_load(&seek_pending)||atomic_load(&stop_requested))continue;
-                    char json[160];snprintf(json,sizeof json,"{\"bufferAddr\":\"%p\",\"bufferSize\":%u,\"pts\":%lld,\"esData\":%d}",(const void*)packet.data,packet.size,(long long)(packet.pts_ns>=feed_base?packet.pts_ns-feed_base:0),packet.type);
+                    long long feed_pts=packet.pts_ns>=feed_base?packet.pts_ns-feed_base:0;
+                    /* The TV looks up each picture's Dolby Vision metadata by its exact 90 kHz time, and
+                     * its own rounding can end one tick late. Profile 5 then pulses in brightness; one
+                     * nanosecond less avoids it (measured by the Plyn project). */
+                    if(lane==0&&m.dv_profile==5&&feed_pts>0)feed_pts--;
+                    char json[160];snprintf(json,sizeof json,"{\"bufferAddr\":\"%p\",\"bufferSize\":%u,\"pts\":%lld,\"esData\":%d}",(const void*)packet.data,packet.size,feed_pts,packet.type);
                     _Alignas(8) unsigned char reply[32]={0};feed(reply,object,json);
                     const char *r=NULL;memcpy(&r,reply,sizeof r);
                     if(r&&strstr(r,"BufferFull")){

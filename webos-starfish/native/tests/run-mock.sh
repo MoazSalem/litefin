@@ -25,3 +25,4 @@ cc -std=c11 -Wall -Wextra -Werror -Isrc tests/test-buffer.c src/packet_buffer.c 
 MOCK_FULL=1 LD_LIBRARY_PATH="$T" "$T/test"
 MOCK_BITRATE=1 MOCK_FULL=1 LD_LIBRARY_PATH="$T" "$T/test"
 MOCK_STALL=1 LD_LIBRARY_PATH="$T" "$T/test"
+MOCK_DOLBY=1 LD_LIBRARY_PATH="$T" "$T/test"
