@@ -976,12 +976,12 @@ class WebOSAdapter {
         const uri = 'luna://org.litefin.app.service';
         if (window.webOS?.service?.request) {
             window.webOS.service.request(uri, {
-                method: 'discover',
-                parameters: { subscribe: false },
+                method: 'startTrailer',
+                parameters: {},
                 onFailure
             });
         } else if (typeof window.PalmServiceBridge !== 'undefined') {
-            this._callPalmServiceBridge(uri + '/discover', { subscribe: false }, (reply) => {
+            this._callPalmServiceBridge(uri + '/startTrailer', {}, (reply) => {
                 try {
                     if (JSON.parse(reply).returnValue === false) onFailure(reply);
                 } catch (_) {

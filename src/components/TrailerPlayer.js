@@ -529,7 +529,9 @@ export class TrailerPlayer extends Component {
         console.log('[TrailerPlayer] extracted ytId=', ytId);
 
         if (ytId) {
-            if (this._isProxy) {
+            if (platformInfo.isDesktop && platformInfo.operatingSystem === 'macOS') {
+                this._openMacOSTrailer(ytId);
+            } else if (this._isProxy) {
                 this._initProxyPlayer(ytId);
             } else {
                 this._initYouTubePlayer(ytId);
@@ -618,6 +620,17 @@ export class TrailerPlayer extends Component {
             if (this._isProxy && this._videoId) this._fallBackFromProxy('Playback timed out');
             else this._showPlaybackError('Playback timed out');
         }, 12000);
+    }
+
+    async _openMacOSTrailer(videoId) {
+        const loadId = this._loadId;
+        try {
+            const bridge = window.__TAURI_INTERNALS__ || window.__TAURI__?.core;
+            await bridge.invoke('open_youtube_trailer', { videoId });
+            if (loadId === this._loadId) this._close();
+        } catch (err) {
+            if (loadId === this._loadId) this._showPlaybackError(String(err));
+        }
     }
 
     _fallBackFromProxy(reason) {

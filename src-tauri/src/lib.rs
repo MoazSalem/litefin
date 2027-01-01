@@ -11,6 +11,23 @@
 // Native UDP server discovery and Wake-on-LAN command handlers.
 // -----------------------------------------------------------------------------
 mod discovery;
+#[cfg(target_os = "macos")]
+mod youtube_trailer;
+
+#[tauri::command]
+async fn open_youtube_trailer(
+    #[allow(unused_variables)] window: tauri::WebviewWindow,
+    #[allow(unused_variables)] video_id: String,
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        youtube_trailer::open(&window, &video_id)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("Native YouTube trailer playback is only available on macOS".into())
+    }
+}
 
 // -----------------------------------------------------------------------------
 // Window Management Commands
@@ -120,6 +137,7 @@ pub fn run() {
             discovery::discover_servers,
             discovery::cancel_server_discovery,
             discovery::send_wake_on_lan,
+            open_youtube_trailer,
             toggle_fullscreen,
         ])
         // Run the application with generated context

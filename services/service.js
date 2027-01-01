@@ -45,14 +45,14 @@ if (isWebOS) {
     var udpClient = dgram.createSocket('udp4');
     
     // Jellyfin autodiscovery constants (protocol is fixed — do not change)
-    const DISCOVERY_PORT = 7359;
-    const DISCOVERY_MESSAGE = 'who is JellyfinServer?';
+    var DISCOVERY_PORT = 7359;
+    var DISCOVERY_MESSAGE = 'who is JellyfinServer?';
     
     /*
      * How often to re-broadcast the discovery probe while there are active
      * subscriptions. 15 seconds is what the official jellyfin-webos app uses.
      */
-    const RESCAN_INTERVAL_MS = 15 * 1000;
+    var RESCAN_INTERVAL_MS = 15 * 1000;
     
     /*
      * Accumulated discovery results, keyed by server ID so duplicates are
@@ -72,6 +72,7 @@ if (isWebOS) {
     // UDP socket setup
     // ============================================================================
     
+    var discoverySocketReady = false;
     udpClient.on('listening', function () {
         var addr = udpClient.address();
         console.log('[Litefin Discovery] UDP socket listening on ' + addr.address + ':' + addr.port);
@@ -79,6 +80,7 @@ if (isWebOS) {
         // Must enable broadcast before sending to 255.255.255.255
         udpClient.setBroadcast(true);
         udpClient.setMulticastTTL(128);
+        discoverySocketReady = true;
     });
     
     udpClient.on('message', function (message, remote) {
@@ -114,6 +116,7 @@ if (isWebOS) {
     });
     
     udpClient.on('error', function (err) {
+        discoverySocketReady = false;
         console.log('[Litefin Discovery] UDP socket error: ' + err.message);
         try { udpClient.close(); } catch (_) {}
     });
@@ -132,7 +135,10 @@ if (isWebOS) {
      * Servers respond asynchronously via the `message` event above.
      */
     function sendDiscoveryProbe() {
-        var msg = Buffer.from(DISCOVERY_MESSAGE);
+        if (!discoverySocketReady) return;
+        var msg = typeof Buffer.from === 'function'
+            ? Buffer.from(DISCOVERY_MESSAGE)
+            : new Buffer(DISCOVERY_MESSAGE);
         udpClient.send(msg, 0, msg.length, DISCOVERY_PORT, '255.255.255.255', function (err) {
             if (err) {
                 console.log('[Litefin Discovery] Failed to send probe: ' + err.message);
@@ -195,11 +201,15 @@ if (isWebOS) {
      * Response schema:
      *   { results: { [serverId]: { Id, Name, Address, sourceAddress, sourcePort } } }
      */
+    service.register('startTrailer').on('request', function (message) {
+        message.respond({ returnValue: true });
+    });
+
     var discoverMethod = service.register('discover');
     
     discoverMethod.on('request', function (message) {
-        // Immediately send any servers we already know about
-        pushToSubscribers(null);
+        // Reply to this caller, including non-subscribing service wake requests.
+        message.respond({ results: scanResults });
     
         // Always trigger a fresh probe so the caller gets fresh responses quickly
         sendDiscoveryProbe();
@@ -277,194 +287,8 @@ function writeResponse(res, code, contentType, body) {
     res.end(body);
 }
 
-var PLAYER_HTML = `<!doctype html>
-<html>
-<head>
-<meta name="referrer" content="strict-origin-when-cross-origin">
-<style>
-    /* Complete viewport reset with pointer events disabled to suppress hover overlays */
-    html, body {
-        margin: 0;
-        padding: 0;
-        background: #000;
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-        pointer-events: none;
-    }
-    iframe#player {
-        position: absolute;
-        top: 0;
-        left: 0;
-        display: block;
-        margin: 0;
-        padding: 0;
-        border: 0;
-    }
-    /* Lock player container and child iframes from receiving mouse or cursor events */
-    #player, #player iframe {
-        width: 100%;
-        height: 100%;
-        pointer-events: none;
-    }
-</style>
-</head>
-<body>
-<div id="player" style="width:100%;height:100%;"></div>
-<script>
-    var VID = new URLSearchParams(window.location.search).get('videoId');
-    function post(type, data, t, d, s) {
-        window.parent.postMessage({ __ytbridge: true, type: type, data: data, t: t||0, d: d||0, s: s||-1 }, '*');
-    }
-    var tag = document.createElement('script');
-    tag.src = "https://www.youtube.com/iframe_api";
-    tag.onerror = function() { post('error', 'iframe API failed to load'); };
-    document.head.appendChild(tag);
-
-    var player;
-    var autoplayAttempted = false;
-
-    /*
-     * Request a preferred quality through legacy controls where available.
-     * YouTube selects the actual quality through adaptive streaming.
-     */
-    function enforceQuality() {
-        if (!player) return;
-        try {
-            if (typeof player.setPlaybackQualityRange === 'function') {
-                player.setPlaybackQualityRange('hd1080');
-            }
-        } catch (e) {}
-        try {
-            if (typeof player.setPlaybackQuality === 'function') {
-                var levels = typeof player.getAvailableQualityLevels === 'function'
-                    ? player.getAvailableQualityLevels()
-                    : null;
-                if (Array.isArray(levels) && levels.length > 0) {
-                    var preferred = ['highres', 'hd2160', 'hd1440', 'hd1080', 'hd720'];
-                    var target = null;
-                    for (var i = 0; i < preferred.length; i++) {
-                        if (levels.indexOf(preferred[i]) !== -1) {
-                            target = preferred[i];
-                            break;
-                        }
-                    }
-                    if (target) player.setPlaybackQuality(target);
-                } else {
-                    player.setPlaybackQuality('hd1080');
-                }
-            }
-        } catch (e) {}
-    }
-
-    /*
-     * Suppress and unload automatic closed captions.
-     * YouTube automatically turns on captions for many trailers by default;
-     * unloading the caption module ensures clean playback without subtitle overlay.
-     */
-    function disableCaptions() {
-        if (!player) return;
-        try {
-            if (typeof player.unloadModule === 'function') {
-                player.unloadModule('captions');
-                player.unloadModule('cc');
-            }
-        } catch (e) {}
-        try {
-            if (typeof player.setOption === 'function') {
-                player.setOption('captions', 'track', {});
-                player.setOption('cc', 'track', {});
-                player.setOption('captions', 'reload', false);
-            }
-        } catch (e) {}
-    }
-
-    window.onYouTubeIframeAPIReady = function() {
-        /* Explicit pixel dimensions signal full HD viewport to the adaptive streamer */
-        var targetWidth = window.innerWidth || 1920;
-        var targetHeight = window.innerHeight || 1080;
-
-        player = new YT.Player('player', {
-            height: targetHeight,
-            width: targetWidth,
-            videoId: VID,
-            playerVars: {
-                'autoplay': 0, // Start after the initial quality request in onReady.
-                'controls': 0,
-                'disablekb': 1,
-                'enablejsapi': 1,
-                'origin': window.location.protocol + '//' + window.location.host,
-                'playsinline': 1,
-                'mute': 0,
-                'rel': 0,
-                'showinfo': 0,
-                'iv_load_policy': 3,
-                'modestbranding': 1,
-                'fs': 0,
-                'cc_load_policy': 0,
-                'cc_lang_pref': 'none',
-                'vq': 'hd1080'
-            },
-            events: {
-                'onReady': function(ev) {
-                    if (typeof player.getIframe === 'function') player.getIframe().tabIndex = -1;
-                    post('ready');
-
-                    disableCaptions();
-                    enforceQuality();
-
-                    if (!autoplayAttempted && typeof player.playVideo === 'function') {
-                        autoplayAttempted = true;
-                        player.playVideo();
-                    }
-
-                    // Staggered enforcement passes to catch delayed track and manifest load
-                    var delays = [200, 500, 1000, 2000];
-                    for (var dIdx = 0; dIdx < delays.length; dIdx++) {
-                        setTimeout(function() {
-                            disableCaptions();
-                            enforceQuality();
-                        }, delays[dIdx]);
-                    }
-
-                    setInterval(function(){
-                        if(player && player.getCurrentTime) {
-                            post('time', null, player.getCurrentTime()*1000, player.getDuration()*1000, player.getPlayerState());
-                            try {
-                                var d = player.getVideoData();
-                                if (d && d.title) post('title', d.title);
-                            } catch(e) {}
-                        }
-                    }, 500);
-                },
-                'onAutoplayBlocked': function() { post('autoplay-blocked'); },
-                'onStateChange': function(ev) {
-                    // Re-assert top tier quality and no captions on state change (e.g. playing/buffering)
-                    disableCaptions();
-                    enforceQuality();
-                    post('state', ev.data);
-                },
-                'onError': function(ev) { post('error', ev.data); }
-            }
-        });
-    };
-
-    window.addEventListener('message', function(ev) {
-        if (ev.source !== window.parent || !ev.data || !ev.data.__ytbridge_cmd || !player) return;
-        var m = ev.data;
-        if (m.cmd === 'play') player.playVideo();
-        else if (m.cmd === 'pause') player.pauseVideo();
-        else if (m.cmd === 'stop') player.stopVideo();
-        else if (m.cmd === 'seek') player.seekTo(m.val / 1000, true);
-        else if (m.cmd === 'volume') player.setVolume(m.val);
-        else if (m.cmd === 'mute') {
-            if (m.val) player.mute();
-            else player.unMute();
-        }
-    });
-</script>
-</body>
-</html>`;
+// webOS 4.x runs Node 0.12, which cannot parse template literals.
+var PLAYER_HTML = require('fs').readFileSync(require('path').join(__dirname, 'player.html'), 'utf8');
 
 /**
  * Send a Wake-on-LAN (WOL) Magic Packet

@@ -27,6 +27,30 @@ test('saved proxy preference resolves to the iframe player without a TV service'
     assert.equal(player._preferProxy, false);
 });
 
+test('macOS trailer playback passes only the video ID to the native player', async () => {
+    const calls = [];
+    const TrailerPlayer = loadPlayer({
+        window: {
+            __TAURI_INTERNALS__: { invoke: async (name, args) => calls.push([name, args.videoId]) }
+        }
+    });
+    const player = { _loadId: 1, _close: () => calls.push('close') };
+    await TrailerPlayer.prototype._openMacOSTrailer.call(player, '6RLJbzf_qrE');
+    assert.deepEqual(calls, [['open_youtube_trailer', '6RLJbzf_qrE'], 'close']);
+});
+
+test('a failed macOS playback request shows the player error', async () => {
+    const TrailerPlayer = loadPlayer({
+        window: {
+            __TAURI_INTERNALS__: { invoke: async () => { throw new Error('Could not open the window'); } }
+        }
+    });
+    const errors = [];
+    const player = { _loadId: 1, _showPlaybackError: (error) => errors.push(error) };
+    await TrailerPlayer.prototype._openMacOSTrailer.call(player, '6RLJbzf_qrE');
+    assert.deepEqual(errors, ['Error: Could not open the window']);
+});
+
 test('trailer queue renders a YouTube thumbnail and a fallback for other URLs', () => {
     const TrailerPlayer = loadPlayer({
         document: {
