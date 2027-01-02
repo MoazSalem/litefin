@@ -604,6 +604,40 @@ export class DisplayTab {
                         layoutManager.getHoverBorderStyle()
                     )
                 )}
+                ${this._item(
+                    i18n.t('HighlightColor') || 'Highlight Color',
+                    i18n.t('HighlightColorDescription') ||
+                        'Choose the color of the border around the selected poster or card.',
+                    this._drop(
+                        'highlight-color-select',
+                        [
+                            { value: 'follow-theme', label: i18n.t('FocusBorderFollowTheme') || 'Follow Theme' },
+                            { value: 'white', label: i18n.t('FocusBorderWhite') || 'White' },
+                            { value: 'black', label: i18n.t('FocusBorderBlack') || 'Black' },
+                            { value: 'yellow', label: i18n.t('SubtitleYellow') || 'Yellow' },
+                            { value: 'orange', label: i18n.t('HighlightOrange') || 'Orange' },
+                            { value: 'red', label: i18n.t('SubtitleRed') || 'Red' },
+                            { value: 'pink', label: i18n.t('HighlightPink') || 'Pink' },
+                            { value: 'green', label: i18n.t('SubtitleGreen') || 'Green' },
+                            { value: 'cyan', label: i18n.t('SubtitleCyan') || 'Cyan' }
+                        ],
+                        layoutManager.getHighlightColor()
+                    )
+                )}
+                ${this._item(
+                    i18n.t('HighlightThickness') || 'Highlight Thickness',
+                    i18n.t('HighlightThicknessDescription') ||
+                        'Choose how thick the border around the selected poster or card is.',
+                    this._drop(
+                        'highlight-thickness-select',
+                        [
+                            { value: 'normal', label: i18n.t('Normal') || 'Normal' },
+                            { value: 'thick', label: i18n.t('HighlightThick') || 'Thick' },
+                            { value: 'extra-thick', label: i18n.t('HighlightExtraThick') || 'Extra Thick' }
+                        ],
+                        layoutManager.getHighlightThickness()
+                    )
+                )}
                 ${this._item(i18n.t('RoundedCorners'), i18n.t('RoundedCornersDescription'), `<button class="toggle-switch ${layoutManager.getRoundedCorners() ? 'active' : ''}" id="toggle-rounded-corners" tabindex="0"></button>`)}
         `;
     }

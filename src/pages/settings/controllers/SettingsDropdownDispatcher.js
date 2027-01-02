@@ -165,6 +165,8 @@ export class SettingsDropdownDispatcher {
             'button-style-select': () => layoutManager.setButtonStyle(newValue),
             'focus-border-style-select': () => layoutManager.setFocusBorderStyle(newValue),
             'hover-border-style-select': () => layoutManager.setHoverBorderStyle(newValue),
+            'highlight-color-select': () => layoutManager.setHighlightColor(newValue),
+            'highlight-thickness-select': () => layoutManager.setHighlightThickness(newValue),
             'sidebar-layout-select': () => layoutManager.setSidebarLayout(newValue),
             'sidebar-selected-color-select': () => layoutManager.setSidebarSelectedColor(newValue),
             'sidebar-unselected-color-select': () => layoutManager.setSidebarUnselectedColor(newValue),

@@ -220,6 +220,8 @@ export function getSettingsDropdownMap() {
         'icon-style-select': { key: 'pref:iconStyle', type: 'local', triggerEvent: true },
         'icon-variant-select': { key: 'pref:iconVariant', type: 'local', triggerEvent: true },
         'hover-border-style-select': { key: 'litefin:hoverBorderStyle', type: 'local' },
+        'highlight-color-select': { key: 'litefin:highlightColor', type: 'local' },
+        'highlight-thickness-select': { key: 'litefin:highlightThickness', type: 'local' },
         'sidebar-selected-color-select': { key: 'litefin:sidebarSelectedColor', type: 'local' },
         'sidebar-unselected-color-select': { key: 'litefin:sidebarUnselectedColor', type: 'local' },
         'sidebar-logo-color-select': { key: 'litefin:sidebarLogoColor', type: 'local' },

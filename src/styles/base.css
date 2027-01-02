@@ -2053,6 +2053,138 @@ html[data-disable-card-scaling="true"] .media-card:focus .favorite-badge {
     transform: none !important;
 }
 
+/*
+ * 3. POSTER HIGHLIGHT
+ * Color and thickness of the border around the focused poster (Settings > Display).
+ * At the defaults <html> has neither attribute and the theme's own border is used.
+ */
+html[data-highlight-color="white"] { --jf-focus-border-color: #ffffff !important; }
+html[data-highlight-color="black"] { --jf-focus-border-color: #000000 !important; }
+html[data-highlight-color="yellow"] { --jf-focus-border-color: #ffe100 !important; }
+html[data-highlight-color="orange"] { --jf-focus-border-color: #ff8c00 !important; }
+html[data-highlight-color="red"] { --jf-focus-border-color: #ff2d2d !important; }
+html[data-highlight-color="pink"] { --jf-focus-border-color: #ff4fa3 !important; }
+html[data-highlight-color="green"] { --jf-focus-border-color: #39e75f !important; }
+html[data-highlight-color="cyan"] { --jf-focus-border-color: #00e5ff !important; }
+
+/* Cards whose border does not use --jf-focus-border-color by default */
+html[data-highlight-color] .episode-card:focus,
+html[data-highlight-color] .episode-card.focused,
+html[data-highlight-color] .episode-row-card:focus::after,
+html[data-highlight-color] .episode-row-card.focused::after,
+html[data-highlight-color] .jfh-card:focus,
+html[data-highlight-color] .jfh-card.focused,
+html[data-highlight-color] .media-card.seerr-logo-card:focus .card-image,
+html[data-highlight-color] .media-card.seerr-logo-card.focused .card-image {
+    border-color: var(--jf-focus-border-color) !important;
+}
+
+/*
+ * A thicker ring is drawn over the artwork, like the modern layouts already do: nothing moves or
+ * resizes, and library grids (which clip their cards) cannot cut it off. The classic border under
+ * it turns transparent, so there is one ring and not two.
+ */
+html[data-highlight-thickness] .media-card:focus .card-image,
+html[data-highlight-thickness] .media-card.focused .card-image,
+html[data-highlight-thickness] .media-card.seerr-logo-card:focus .card-image,
+html[data-highlight-thickness] .media-card.seerr-logo-card.focused .card-image,
+html[data-highlight-thickness] .episode-card:focus,
+html[data-highlight-thickness] .episode-card.focused {
+    border-color: transparent !important;
+}
+
+html[data-highlight-thickness] .episode-card {
+    position: relative;
+}
+
+html[data-highlight-thickness] .media-card:focus .card-image::after,
+html[data-highlight-thickness] .media-card.focused .card-image::after,
+html[data-highlight-thickness] .episode-card:focus::after,
+html[data-highlight-thickness] .episode-card.focused::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    border: 8px solid var(--jf-focus-border-color, var(--jf-accent));
+    border-width: 8px !important;
+    border-radius: calc(var(--jf-border-radius) - 3px);
+    box-sizing: border-box;
+    z-index: 10;
+    pointer-events: none;
+}
+
+html[data-highlight-thickness] .episode-row-card:focus::after,
+html[data-highlight-thickness] .episode-row-card.focused::after {
+    border-width: 8px !important;
+}
+
+html[data-highlight-thickness="extra-thick"] .media-card:focus .card-image::after,
+html[data-highlight-thickness="extra-thick"] .media-card.focused .card-image::after,
+html[data-highlight-thickness="extra-thick"] .episode-card:focus::after,
+html[data-highlight-thickness="extra-thick"] .episode-card.focused::after,
+html[data-highlight-thickness="extra-thick"] .episode-row-card:focus::after,
+html[data-highlight-thickness="extra-thick"] .episode-row-card.focused::after {
+    border-width: 12px !important;
+}
+
+/* Keep the classic progress bar, which runs along the bottom edge, inside the ring */
+html[data-highlight-thickness]:not([data-media-rows-family="modern"]) .media-card:focus .card-progress-container,
+html[data-highlight-thickness]:not([data-media-rows-family="modern"]) .media-card.focused .card-progress-container {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    width: auto;
+}
+
+html[data-highlight-thickness="extra-thick"]:not([data-media-rows-family="modern"]) .media-card:focus .card-progress-container,
+html[data-highlight-thickness="extra-thick"]:not([data-media-rows-family="modern"]) .media-card.focused .card-progress-container {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+}
+
+/* The same for episodes (the !important is for the inline styles); in a row the thumbnail's right
+   side is inside the card, away from the ring */
+html[data-highlight-thickness] .episode-row-card:focus .episode-progress,
+html[data-highlight-thickness] .episode-row-card.focused .episode-progress {
+    left: 8px !important;
+    right: 0 !important;
+    bottom: 8px !important;
+    width: auto !important;
+}
+
+html[data-highlight-thickness="extra-thick"] .episode-row-card:focus .episode-progress,
+html[data-highlight-thickness="extra-thick"] .episode-row-card.focused .episode-progress {
+    left: 12px !important;
+    right: 0 !important;
+    bottom: 12px !important;
+    width: auto !important;
+}
+
+html[data-highlight-thickness] .episode-card:focus .episode-progress,
+html[data-highlight-thickness] .episode-card.focused .episode-progress {
+    left: 8px !important;
+    right: 8px !important;
+    bottom: 8px !important;
+    width: auto !important;
+}
+
+html[data-highlight-thickness="extra-thick"] .episode-card:focus .episode-progress,
+html[data-highlight-thickness="extra-thick"] .episode-card.focused .episode-progress {
+    left: 12px !important;
+    right: 12px !important;
+    bottom: 12px !important;
+    width: auto !important;
+}
+
+/* Jellyfin Helper cards have a border and a shadow ring of their own */
+html[data-highlight-thickness] .jfh-card:focus,
+html[data-highlight-thickness] .jfh-card.focused {
+    box-shadow: 0 0 0 6px var(--jf-focus-border-color, var(--jf-accent)) !important;
+}
+
 /* Disable OSD show/hide transitions for snappy player feel when card scaling is off */
 html[data-disable-card-scaling="true"] .player-osd,
 html[data-disable-card-scaling="true"] .osd-main,
