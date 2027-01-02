@@ -5,6 +5,7 @@ import vm from 'node:vm';
 
 function setup(overrides = {}, admin = false) {
     const calls = [];
+    const messages = [];
     const item = {
         Id: 'movie',
         Type: 'Movie',
@@ -16,6 +17,8 @@ function setup(overrides = {}, admin = false) {
     };
     const api = {
         getItem: async () => item,
+        getItems: async () => ({ Items: [] }),
+        getItemCollections: async () => ({ Items: [] }),
         markPlayed: async (id) => calls.push(['watched', id]),
         unmarkPlayed: async (id) => calls.push(['unwatched', id]),
         delete: async (path) => calls.push(['delete', path]),
@@ -37,7 +40,7 @@ function setup(overrides = {}, admin = false) {
         storage: { getItem() {} },
         getPreferredMediaSource() {},
         i18n: { t: (key, args) => args?.[0] || key },
-        toast: { show() {} },
+        toast: { show: (message) => messages.push(message) },
         seerr: { isAvailable: async () => false },
         PlayerSettings: { get() {} },
         eventBus: { emit: (name, data) => calls.push([name, data]) },
@@ -49,7 +52,12 @@ function setup(overrides = {}, admin = false) {
             }
         }
     });
-    for (const name of ['core/MediaActions', 'core/MediaPlayback', 'components/MediaActionDialog']) {
+    for (const name of [
+        'core/MediaActions',
+        'core/MediaPlayback',
+        'core/TargetMembership',
+        'components/MediaActionDialog'
+    ]) {
         const source = readFileSync(new URL('../src/' + name + '.js', import.meta.url), 'utf8')
             .replace(/^import [^;]+;/gm, '')
             .replace(/^export (default )?/gm, '')
@@ -66,7 +74,7 @@ function setup(overrides = {}, admin = false) {
     dialog.$ = (selector) => (selector.startsWith('[data-id=') ? selector : {});
     dialog._list();
     const ids = () => Array.from(dialog._visible, (opt) => opt.id);
-    return { dialog, ids, calls, api };
+    return { dialog, ids, calls, messages, api };
 }
 
 test('Home groups permitted management actions after loading item permissions', async () => {
@@ -140,6 +148,124 @@ test('non-admin subtitle permission keeps the editor on the main menu', async ()
     assert.ok(ids().includes('edit-subtitles'));
     await dialog._choose('manage');
     assert.deepEqual(ids(), ['add-to-playlist']);
+});
+
+test('playlist removal requires edit access and removes matching entry IDs after confirmation', async () => {
+    const { dialog, api, calls, messages, ids } = setup();
+    api.getItems = async () => ({
+        Items: [
+            { Id: 'editable', Name: 'Editable' },
+            { Id: 'read-only', Name: 'Read only' },
+            { Id: 'empty', Name: 'Unrelated' },
+            { Id: 'private', Name: 'Private' }
+        ]
+    });
+    api.getPlaylistUser = async (id) => {
+        if (id === 'private') throw Object.assign(new Error('Forbidden'), { status: 403 });
+        return { CanEdit: id !== 'read-only' };
+    };
+    api.getPlaylistItems = async (id) => {
+        assert.ok(['editable', 'empty'].includes(id));
+        return {
+            Items:
+                id === 'editable'
+                    ? [
+                          { Id: 'movie', PlaylistItemId: 'first' },
+                          { Id: 'other', PlaylistItemId: 'unrelated' },
+                          { Id: 'movie', PlaylistItemId: 'second' }
+                      ]
+                    : [{ Id: 'other', PlaylistItemId: 'third' }]
+        };
+    };
+    api.removeFromPlaylist = async (id, entries) => calls.push([id, ...entries]);
+    await dialog._load();
+    await dialog._choose('manage');
+    await dialog._choose('remove-from-playlist');
+    assert.deepEqual(
+        Array.from(dialog._visible, (action) => action.label),
+        ['Editable']
+    );
+    await dialog._choose('removal-target-0');
+    assert.deepEqual(ids(), ['confirm-removal']);
+    assert.equal(dialog._visible[0].label, 2);
+    assert.deepEqual(calls, []);
+    await dialog._choose('cancel');
+    assert.equal(dialog.focused, '[data-id="removal-target-0"]');
+    await dialog._choose('removal-target-0');
+    await dialog._choose('confirm-removal');
+    assert.deepEqual(calls, [['editable', 'first', 'second']]);
+    assert.deepEqual(messages, ['ItemRemovedFromPlaylist']);
+});
+
+test('collection removal respects delegated permission and checks direct membership on older servers', async () => {
+    const { dialog, api, calls, messages, ids } = setup();
+    dialog._currentUser.Policy.EnableCollectionManagement = true;
+    api.getItemCollections = async () => {
+        throw Object.assign(new Error('Not found'), { status: 404 });
+    };
+    api.getItems = async ({ ParentId, Recursive, IncludeItemTypes }) => {
+        if (IncludeItemTypes === 'Playlist') return { Items: [] };
+        if (!ParentId) {
+            assert.equal(IncludeItemTypes, 'BoxSet');
+            return {
+                Items: [
+                    { Id: 'member', Name: 'Included In' },
+                    { Id: 'other', Name: 'Other' }
+                ]
+            };
+        }
+        assert.equal(Recursive, false);
+        return { Items: ParentId === 'member' ? [{ Id: 'movie' }] : [] };
+    };
+    api.removeFromCollection = async (id, itemId) => calls.push([id, itemId]);
+    dialog._options.onMembershipRemoved = (id, kind) => calls.push([id, kind]);
+    await dialog._load();
+    await dialog._choose('manage');
+    assert.ok(ids().includes('remove-from-collection'));
+    await dialog._choose('remove-from-collection');
+    assert.deepEqual(
+        Array.from(dialog._visible, (action) => action.label),
+        ['Included In']
+    );
+    await dialog._choose('removal-target-0');
+    await dialog._choose('confirm-removal');
+    assert.deepEqual(calls, [
+        ['member', 'movie'],
+        ['movie', 'collection']
+    ]);
+    assert.deepEqual(messages, ['ItemRemovedFromCollection']);
+});
+
+test('an administrator sees collection removal for a collection member and no unrelated playlist action', async () => {
+    const { dialog, api, ids } = setup({}, true);
+    dialog._currentUser.Policy.EnableCollectionManagement = false;
+    api.getItemCollections = async () => ({ Items: [{ Id: 'member', Name: 'Included In' }] });
+    api.getItems = async () => ({ Items: [{ Id: 'playlist', Name: 'Editable' }] });
+    api.getPlaylistUser = async () => ({ CanEdit: true });
+    api.getPlaylistItems = async () => ({ Items: [{ Id: 'other', PlaylistItemId: 'entry' }] });
+    await dialog._load();
+    await dialog._choose('manage');
+    assert.ok(ids().includes('remove-from-collection'));
+    assert.ok(!ids().includes('remove-from-playlist'));
+});
+
+test('leaving Manage while memberships are loading keeps focus on the main menu', async () => {
+    const { dialog, api, ids } = setup({}, true);
+    let complete;
+    api.getItemCollections = () =>
+        new Promise((resolve) => {
+            complete = resolve;
+        });
+    await dialog._load();
+    const request = dialog._choose('manage');
+    assert.ok(ids().includes('add-to-collection'));
+    assert.ok(!ids().includes('remove-from-collection'));
+    dialog._back();
+    complete({ Items: [{ Id: 'member', Name: 'Included In' }] });
+    await request;
+    assert.ok(ids().includes('manage'));
+    assert.ok(!ids().includes('remove-from-collection'));
+    assert.equal(dialog.focused, '[data-id="manage"]');
 });
 
 test('Home resume, restart and ghost mode launch with the correct return route and position', async () => {

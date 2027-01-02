@@ -17,6 +17,9 @@ export const DisplayOrder = {
             details: true,
             user: this._currentUser,
             onRefresh: () => this._refreshItem(),
+            onMembershipRemoved: (_itemId, kind) => {
+                if (kind === 'collection') return this._loadItemCollections();
+            },
             onVersion: (id) => this._versionSelected(id),
             onOrder: () => this._showDisplayOrderMenu(),
             onDelete: () => router.back(),

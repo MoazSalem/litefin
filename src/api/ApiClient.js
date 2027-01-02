@@ -2214,6 +2214,19 @@ export class ApiClient {
         return this.post(`/Playlists/${playlistId}/Items?${qs}&UserId=${encodeURIComponent(this._userId)}`);
     }
 
+    async getPlaylistUser(playlistId, options = {}) {
+        return this.get(`/Playlists/${playlistId}/Users/${this._userId}`, null, {
+            suppressUnauthorized: true,
+            warnOnError: true,
+            ...options
+        });
+    }
+
+    async removeFromPlaylist(playlistId, entryIds) {
+        const ids = encodeURIComponent(entryIds.join(','));
+        return this.delete(`/Playlists/${playlistId}/Items?EntryIds=${ids}`, { suppressUnauthorized: true });
+    }
+
     /**
      * Create a new collection (BoxSet) and optionally add items to it.
      * POST /Collections?userId=...&name=...&ids=...
@@ -2240,6 +2253,12 @@ export class ApiClient {
         return this.post(`/Collections/${collectionId}/Items?${qs}&UserId=${encodeURIComponent(this._userId)}`);
     }
 
+    async removeFromCollection(collectionId, itemId) {
+        return this.delete(`/Collections/${collectionId}/Items?Ids=${encodeURIComponent(itemId)}`, {
+            suppressUnauthorized: true
+        });
+    }
+
     /**
      * Gets the collections that include the specified item.
      * Tries the native Jellyfin endpoint (/Items/{itemId}/Collections) first.
@@ -2248,16 +2267,18 @@ export class ApiClient {
      *
      * @param {string} itemId - The target item ID
      * @param {Object} [params] - Query parameters such as Fields, StartIndex, Limit
+     * @param {Object} [options] - Request options, with throwOnError for callers that need to distinguish failures
      * @returns {Promise<Object>} collections query result
      */
-    async getItemCollections(itemId, params = {}) {
+    async getItemCollections(itemId, params = {}, { throwOnError = false, ...options } = {}) {
         const defaults = {
             userId: this._userId
         };
+        const requestOptions = { warnOnError: true, ...options };
 
         try {
             // Attempt to fetch from native Jellyfin endpoint (available in newer servers)
-            return await this.get(`/Items/${itemId}/Collections`, { ...defaults, ...params }, { warnOnError: true });
+            return await this.get(`/Items/${itemId}/Collections`, { ...defaults, ...params }, requestOptions);
         } catch (err) {
             // Fall back to the Litefin plugin endpoint if the native route is not found and plugin is verified present
             if (err.status === 404 || err.message?.includes('Not found')) {
@@ -2268,13 +2289,15 @@ export class ApiClient {
                         return await this.get(
                             `/Litefin/Items/${itemId}/Collections`,
                             { ...defaults, ...params },
-                            { warnOnError: true }
+                            requestOptions
                         );
                     } catch (fallbackErr) {
+                        if (throwOnError) throw fallbackErr;
                         return { Items: [] };
                     }
                 }
             }
+            if (throwOnError) throw err;
             // A 400 Bad Request simply means the item is not part of any collection on this server version
             return { Items: [] };
         }

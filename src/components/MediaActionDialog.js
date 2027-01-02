@@ -9,6 +9,7 @@ import { seerr } from '../api/seerrClient.js';
 import { router } from '../core/Router.js';
 import { state } from '../core/StateManager.js';
 import { eventBus } from '../core/EventBus.js';
+import { getRemovalTargets } from '../core/TargetMembership.js';
 import MediaPlayback, { isGame } from '../core/MediaPlayback.js';
 import {
     findCatalogMatch,
@@ -33,6 +34,11 @@ import AddToTargetModal from './AddToTargetModal.js';
 import '../styles/media-actions.css';
 
 const log = logger.create('MediaActionDialog');
+
+const removalActions = {
+    'remove-from-playlist': { kind: 'playlist', title: 'RemoveFromPlaylist' },
+    'remove-from-collection': { kind: 'collection', title: 'RemoveFromCollection' }
+};
 
 function timestamp(ticks) {
     const seconds = Math.floor(ticks / 10000000);
@@ -213,20 +219,20 @@ export default class MediaActionDialog extends Component {
         }
 
         if (this._item && this._currentUser) {
-            // ── Add to Playlist / Collection ────────────────────────────────────
-            // Show playlist/collection target options for supported media types.
-            // - Menus only surface actionable, permitted commands to keep interactions clean.
-            // - Playlists are user-level collections, permitted for all active accounts.
-            // - BoxSets / Collections alter shared server libraries and are strictly restricted
-            //   to administrators; hidden completely for standard users.
-            const nonPlayableTypes = ['Person', 'CollectionFolder', 'UserView', 'Folder', 'Genre', 'Studio', 'Year'];
-            if (this._item?.Id && !nonPlayableTypes.includes(this._item.Type)) {
+            if (this._supportsMembershipActions()) {
+                const policy = this._currentUser.Policy;
                 // User playlist creation/addition
                 options.push({ id: 'add-to-playlist', label: i18n.t('AddToPlaylist') });
+                if (this._manageLookup?.targets.playlist?.length) {
+                    options.push({ id: 'remove-from-playlist', label: i18n.t('RemoveFromPlaylist') });
+                }
 
                 // Server collection creation/addition (Admin privilege required)
-                if (this._currentUser.Policy?.IsAdministrator) {
+                if (policy?.IsAdministrator) {
                     options.push({ id: 'add-to-collection', label: i18n.t('AddToCollection') || 'Add to Collection' });
+                }
+                if (this._manageLookup?.targets.collection?.length) {
+                    options.push({ id: 'remove-from-collection', label: i18n.t('RemoveFromCollection') });
                 }
             }
 
@@ -239,12 +245,17 @@ export default class MediaActionDialog extends Component {
         return options;
     }
 
+    _supportsMembershipActions() {
+        const excludedTypes = ['Person', 'CollectionFolder', 'UserView', 'Folder', 'Genre', 'Studio', 'Year'];
+        return this._currentUser && this._item?.Id && !excludedTypes.includes(this._item.Type);
+    }
+
     render() {
         return `<div class="modal-overlay visible media-actions" id="details-more-menu">
             <div class="settings-modal" role="dialog" aria-modal="true" aria-labelledby="media-actions-title">
                 <div class="modal-header">
                     <h2 id="media-actions-title"></h2>
-                    <div class="media-action-subtitle"></div>
+                    <div class="media-action-subtitle" aria-live="polite"></div>
                     <div class="media-action-progress" hidden><div></div></div>
                 </div>
                 <div class="modal-options"></div>
@@ -272,6 +283,7 @@ export default class MediaActionDialog extends Component {
             orientation: 'vertical',
             defaultFocusSelector: this._editorId ? `[data-id="${this._editorId}"]` : null
         });
+        if (this._mode === 'manage') this._openManage();
         if (this._catalogItem) {
             seerr
                 .isWatchlisted(this._seerr.mediaType, this._seerr.tmdbId)
@@ -337,6 +349,28 @@ export default class MediaActionDialog extends Component {
         if (mode === 'manage') {
             title = i18n.t('Manage');
             options = this._manageActions();
+            if (this._manageLookup?.pending) subtitle = i18n.t('LoadingRemovalTargets');
+            else if (this._manageLookup?.failed) subtitle = i18n.t('ErrorLoadingRemovalTargets');
+        } else if (this._removal && removalActions[mode]) {
+            const { kind, target } = this._removal;
+            title = i18n.t(removalActions[mode].title);
+            if (target) {
+                subtitle = target.Name;
+                const count = target.entryIds?.length;
+                options = [
+                    {
+                        id: 'confirm-removal',
+                        label: count > 1 ? i18n.t('RemoveAllPlaylistEntries', [count]) : i18n.t('ButtonRemove')
+                    }
+                ];
+            } else {
+                subtitle = '';
+                options = this._manageLookup.targets[kind].map((candidate, index) => ({
+                    id: 'removal-target-' + index,
+                    label: candidate.Name,
+                    target: candidate
+                }));
+            }
         } else if (mode === 'delete') {
             title = i18n.t('DeleteMediaConfirmTitle');
             subtitle = item.Name + ' — ' + i18n.t('DeleteMediaConfirmMessage');
@@ -372,7 +406,7 @@ export default class MediaActionDialog extends Component {
         const previous = sameList && current?.dataset?.id;
         container.innerHTML = options
             .map(({ id, label, selected }) => {
-                const danger = id === 'delete' || id === 'confirm-delete';
+                const danger = id === 'delete' || id === 'confirm-delete' || id === 'confirm-removal';
                 return `<button class="modal-option-btn${danger ? ' danger-action' : ''}" data-id="${id}" tabindex="0">
                 <span>${selected ? '✓ ' : ''}${escapeHtml(label)}</span>
             </button>`;
@@ -389,19 +423,56 @@ export default class MediaActionDialog extends Component {
 
     _back() {
         if (this._busy) return;
-        if (this._mode === 'refresh' || this._mode === 'delete') this._list('manage', this._mode);
-        else if (this._mode) this._list(null, this._mode);
-        else this.destroy();
+        if (this._removal?.target) {
+            this._removal.target = null;
+            this._list(this._mode, this._removal.focusId);
+        } else if (this._removal) {
+            this._removal = null;
+            this._list('manage', this._mode);
+        } else if (this._mode === 'refresh' || this._mode === 'delete') this._list('manage', this._mode);
+        else if (this._mode) {
+            this._manageLookup = null;
+            this._list(null, this._mode);
+        } else this.destroy();
     }
 
     onBeforeDestroy() {
         if (!this.el) return;
+        this._removal = null;
+        this._manageLookup = null;
         this.onBack = this._oldOnBack;
         focusManager.popTrap();
         if (this._modified) {
             this._modified = false;
             this._refreshItem();
         }
+    }
+
+    async _openManage() {
+        const kinds = [];
+        if (this._supportsMembershipActions()) {
+            const policy = this._currentUser.Policy;
+            kinds.push('playlist');
+            if (policy?.IsAdministrator || policy?.EnableCollectionManagement) kinds.push('collection');
+        }
+        const lookup = { targets: {}, pending: kinds.length };
+        this._manageLookup = lookup;
+        this._list('manage');
+
+        const isActive = () => this.el && this._manageLookup === lookup;
+        await Promise.all(
+            kinds.map(async (kind) => {
+                try {
+                    lookup.targets[kind] = await getRemovalTargets(this._itemId, kind, isActive);
+                } catch (err) {
+                    if (!isActive()) return;
+                    log.warn('Could not load removal targets', kind, err);
+                    lookup.failed = true;
+                }
+                lookup.pending--;
+                if (isActive() && this._mode === 'manage') this._list();
+            })
+        );
     }
 
     // Child editors call this when Back returns to their launching menu.
@@ -445,12 +516,25 @@ export default class MediaActionDialog extends Component {
         if (id === 'cancel') return this._back();
         const action = this._visible.find((option) => option.id === id);
         if (!action) return;
-        if (['manage', 'delete', 'refresh', 'select-version'].includes(id)) {
+        if (id === 'manage') return this._openManage();
+        if (removalActions[id]) {
+            this._removal = { kind: removalActions[id].kind };
+            this._list(id, 'removal-target-0');
+            return;
+        }
+        if (action.target) {
+            this._removal.target = action.target;
+            this._removal.focusId = id;
+            this._list(this._mode, 'cancel');
+            return;
+        }
+        if (['delete', 'refresh', 'select-version'].includes(id)) {
             this._list(id);
             return;
         }
         const item = this._item;
         const data = item.UserData || {};
+        const removal = this._removal;
         this._busy = true;
         try {
             if (this._mode === 'select-version') {
@@ -469,6 +553,14 @@ export default class MediaActionDialog extends Component {
                 api.clearEtagCache();
                 state.delete('home:pageCache');
                 toast.show(i18n.t('Success'));
+            } else if (id === 'confirm-removal') {
+                const { kind, target } = removal;
+                if (kind === 'playlist') await api.removeFromPlaylist(target.Id, target.entryIds);
+                else await api.removeFromCollection(target.Id, item.Id);
+                api.clearEtagCache();
+                state.delete('home:pageCache');
+                if (kind === 'collection') state.delete(`details:collections:${item.Id}`);
+                toast.show(i18n.t(kind === 'collection' ? 'ItemRemovedFromCollection' : 'ItemRemovedFromPlaylist'));
             } else if (id === 'watchlist') {
                 await seerr.setWatchlisted(this._catalogItem, !this._watchlisted);
                 toast.show(i18n.t(this._watchlisted ? 'SeerrRemovedFromWatchlist' : 'SeerrAddedToWatchlist'));
@@ -523,6 +615,8 @@ export default class MediaActionDialog extends Component {
                     return this._options.onWatchlist?.();
                 case 'confirm-delete':
                     return this._options.onDelete(item.Id);
+                case 'confirm-removal':
+                    return (this._options.onMembershipRemoved || this._options.onRefresh)?.(item.Id, removal.kind);
                 case 'watched':
                 case 'reset':
                 case 'favorite':
@@ -533,7 +627,11 @@ export default class MediaActionDialog extends Component {
             }
         } catch (err) {
             log.error('Failed media action', id, err);
-            toast.show(i18n.t(this._mode === 'refresh' ? 'MessageRefreshFailed' : 'LabelFailed'));
+            if (id === 'confirm-removal' && removal.kind === 'collection' && err.status === 403) {
+                toast.show(i18n.t('CollectionRemovalPermissionDenied'));
+            } else {
+                toast.show(i18n.t(this._mode === 'refresh' ? 'MessageRefreshFailed' : 'LabelFailed'));
+            }
         } finally {
             this._busy = false;
         }

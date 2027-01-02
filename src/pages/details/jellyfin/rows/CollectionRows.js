@@ -155,6 +155,8 @@ export const CollectionRows = {
     },
 
     async _loadItemCollections() {
+        const request = {};
+        this._itemCollectionsRequest = request;
         // =========================================================================
         // Visibility & Network Request Short-Circuit
         // =========================================================================
@@ -179,6 +181,7 @@ export const CollectionRows = {
 
             if (!collections) {
                 const response = await api.getItemCollections(this._itemId);
+                if (this._itemCollectionsRequest !== request || this._isDestroyed) return;
                 collections = response.Items || [];
                 if (collections.length > 0) {
                     state.set(cacheKey, collections);
@@ -196,6 +199,7 @@ export const CollectionRows = {
                 }
             }
         } catch (error) {
+            if (this._itemCollectionsRequest !== request || this._isDestroyed) return;
             log.debug('Item has no collections or failed to fetch collections', error?.message || error);
             const section = this.$('#item-collections-section');
             if (section) {
