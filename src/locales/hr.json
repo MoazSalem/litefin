@@ -952,6 +952,7 @@
     "LoopOverflowingTextDescription": "Prikazujte tekst naslova i podnaslova vodoravno u krug kada su u fokusu ako su predugi.",
     "Low": "Nisko",
     "LowVramModeDescription": "Onemogući GPU-intenzivne animacije i prijelaze kako bi se spriječile pogreške renderiranja na starijem hardveru.",
+    "Manage": "Upravljanje",
     "ManageCollections": "Upravljanje zbirkama",
     "MarkUnwatched": "Označi kao nepogledano",
     "MarkWatched": "Označi kao pogledano",

@@ -952,6 +952,7 @@
     "LoopOverflowingTextDescription": "Loop title and subtitle text horizontally on focus if they are too long to fit.",
     "Low": "Low",
     "LowVramModeDescription": "Disable GPU-intensive animations and transitions to prevent rendering glitches on older hardware.",
+    "Manage": "Manage",
     "ManageCollections": "Manage Collections",
     "MarkUnwatched": "Mark unwatched",
     "MarkWatched": "Mark Watched",

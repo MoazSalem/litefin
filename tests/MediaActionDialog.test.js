@@ -24,6 +24,14 @@ function setup(overrides = {}, admin = false) {
     const context = vm.createContext({
         api,
         window: {},
+        escapeHtml: (label) => label,
+        focusManager: {
+            getFocused: () => null,
+            invalidateCache() {},
+            focusElement: (element) => {
+                dialog.focused = element;
+            }
+        },
         logger: { create: () => ({ info() {}, error: assert.fail }) },
         state: { get() {}, getAll: () => ({}), delete() {} },
         storage: { getItem() {} },
@@ -54,61 +62,84 @@ function setup(overrides = {}, admin = false) {
         onUserData: (changed) => calls.push(['patch', changed.UserData]),
         onDelete: (id) => calls.push(['refresh', id])
     });
-    // No DOM needed for command resolution and execution.
-    dialog.el = {};
-    dialog._list = () => {
-        dialog._visible = dialog._actions();
-    };
+    dialog.el = { contains: () => true };
+    dialog.$ = (selector) => (selector.startsWith('[data-id=') ? selector : {});
     dialog._list();
     const ids = () => Array.from(dialog._visible, (opt) => opt.id);
     return { dialog, ids, calls, api };
 }
 
-test('Home shows playback and navigation first, then adds authorized actions inline', async () => {
+test('Home groups permitted management actions after loading item permissions', async () => {
     const { dialog, ids } = setup({ Type: 'Episode', SeriesId: 's', SeasonId: 'season', CanDelete: true });
     assert.equal(dialog._visible[0].label, '2:03');
     assert.ok(ids().includes('go-to-season') && ids().includes('go-to-series'));
-    assert.ok(!ids().includes('delete'));
+    assert.ok(!ids().includes('manage'));
     await dialog._load();
-    for (const id of [
-        'resume',
-        'play',
-        'reset',
-        'ghost',
-        'select-version',
-        'media-info',
-        'add-to-playlist',
-        'delete'
-    ]) {
+    for (const id of ['resume', 'play', 'reset', 'ghost', 'select-version', 'media-info', 'manage']) {
         assert.ok(ids().includes(id), id);
     }
     for (const id of [
         'shuffle',
+        'add-to-playlist',
+        'delete',
+        'edit-subtitles',
         'refresh',
         'edit-images',
-        'edit-subtitles',
         'add-to-collection',
         'more',
-        'manage',
         'audio',
         'subtitle'
     ]) {
         assert.ok(!ids().includes(id), id);
     }
+    await dialog._choose('manage');
+    assert.deepEqual(ids(), ['add-to-playlist', 'delete']);
+    await dialog._choose('delete');
+    assert.deepEqual(ids(), ['confirm-delete']);
+    assert.equal(dialog.focused, '[data-id="cancel"]');
+    await dialog._choose('cancel');
+    assert.equal(dialog.focused, '[data-id="delete"]');
+    assert.deepEqual(ids(), ['add-to-playlist', 'delete']);
+    dialog._back();
+    assert.equal(dialog.focused, '[data-id="manage"]');
 });
 
-test('Details and Home share admin actions, and admin alone does not grant delete', async () => {
+test('Details and Home keep subtitle editing outside Manage and require explicit delete permission', async () => {
     const { dialog, ids } = setup({ Type: 'Series', UserData: {} }, true);
     await dialog._load();
     assert.ok(ids().includes('shuffle'));
     assert.ok(!ids().includes('resume'));
-    const home = ids();
-    dialog._options.details = true;
-    dialog._list();
-    for (const id of ['identify', 'refresh', 'edit-images', 'edit-subtitles', 'add-to-collection']) {
-        assert.ok(home.includes(id) && ids().includes(id), id);
+    const managed = ['refresh', 'identify', 'edit-images', 'add-to-playlist', 'add-to-collection'];
+    for (const details of [false, true]) {
+        dialog._options.details = details;
+        dialog._list();
+        assert.equal(ids().includes('play'), !details);
+        assert.ok(ids().includes('edit-subtitles') && ids().includes('manage'));
+        assert.ok(!ids().some((id) => managed.includes(id) || id === 'delete'));
+        await dialog._choose('manage');
+        assert.deepEqual(ids(), managed);
+        await dialog._choose('refresh');
+        assert.deepEqual(ids(), ['scan', 'missing', 'all']);
+        dialog._back();
+        assert.deepEqual(ids(), managed);
+        assert.equal(dialog.focused, '[data-id="refresh"]');
+        dialog._back();
     }
-    assert.ok(!ids().includes('play') && !home.includes('delete'));
+});
+
+test('Manage is hidden when there are no permitted management actions', async () => {
+    const { dialog, ids } = setup({ Type: 'Folder', MediaType: undefined });
+    await dialog._load();
+    assert.ok(!ids().includes('manage'));
+});
+
+test('non-admin subtitle permission keeps the editor on the main menu', async () => {
+    const { dialog, ids } = setup();
+    dialog._currentUser.Policy.EnableSubtitleManagement = true;
+    await dialog._load();
+    assert.ok(ids().includes('edit-subtitles'));
+    await dialog._choose('manage');
+    assert.deepEqual(ids(), ['add-to-playlist']);
 });
 
 test('Home resume, restart and ghost mode launch with the correct return route and position', async () => {
@@ -138,6 +169,7 @@ test('late metadata cannot reopen a dismissed menu or grant missing delete permi
     const { dialog, api, ids } = setup({ CanDelete: true }, true);
     api.getItem = async () => ({ Id: 'movie' });
     await dialog._load();
+    await dialog._choose('manage');
     assert.ok(!ids().includes('delete'));
     const pending = setup().dialog;
     const request = pending._load();

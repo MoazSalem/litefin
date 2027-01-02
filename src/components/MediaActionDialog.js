@@ -157,6 +157,30 @@ export default class MediaActionDialog extends Component {
             options.push({ id: 'media-info', label: i18n.t('MoreMediaInfo') || 'Media Info' });
         }
 
+        // ── Subtitle Editing Permission Check ────────────────────────────────
+        // Based on jellyfin-web canEditSubtitles logic
+        if (this._item && this._currentUser) {
+            const i = this._item;
+            const p = this._currentUser.Policy || {};
+            const isOffline = i.LocationType === 'Offline';
+            const isVirtual = i.LocationType === 'Virtual';
+            const invalidSubtitleTypes = ['TvChannel', 'Program', 'Timer', 'SeriesTimer', 'UserRootFolder', 'UserView'];
+
+            if (i.MediaType === 'Video' && !isOffline && !isVirtual && !invalidSubtitleTypes.includes(i.Type)) {
+                if (p.EnableSubtitleManagement || p.IsAdministrator) {
+                    options.push({ id: 'edit-subtitles', label: i18n.t('EditSubtitles') || 'Edit Subtitles' });
+                }
+            }
+        }
+
+        if (this._manageActions().length) {
+            options.push({ id: 'manage', label: i18n.t('Manage') });
+        }
+        return options;
+    }
+
+    _manageActions() {
+        const options = [];
         // ── Admin Permissions Check (Refresh, Identify, Edit Images) ─────────
         // Following jellyfin-web logic: only administrators can manage metadata & images
         if (this._currentUser?.Policy?.IsAdministrator) {
@@ -188,21 +212,7 @@ export default class MediaActionDialog extends Component {
             }
         }
 
-        // ── Subtitle Editing Permission Check ────────────────────────────────
-        // Based on jellyfin-web canEditSubtitles logic
         if (this._item && this._currentUser) {
-            const i = this._item;
-            const p = this._currentUser.Policy || {};
-            const isOffline = i.LocationType === 'Offline';
-            const isVirtual = i.LocationType === 'Virtual';
-            const invalidSubtitleTypes = ['TvChannel', 'Program', 'Timer', 'SeriesTimer', 'UserRootFolder', 'UserView'];
-
-            if (i.MediaType === 'Video' && !isOffline && !isVirtual && !invalidSubtitleTypes.includes(i.Type)) {
-                if (p.EnableSubtitleManagement || p.IsAdministrator) {
-                    options.push({ id: 'edit-subtitles', label: i18n.t('EditSubtitles') || 'Edit Subtitles' });
-                }
-            }
-
             // ── Add to Playlist / Collection ────────────────────────────────────
             // Show playlist/collection target options for supported media types.
             // - Menus only surface actionable, permitted commands to keep interactions clean.
@@ -215,7 +225,7 @@ export default class MediaActionDialog extends Component {
                 options.push({ id: 'add-to-playlist', label: i18n.t('AddToPlaylist') });
 
                 // Server collection creation/addition (Admin privilege required)
-                if (p.IsAdministrator) {
+                if (this._currentUser.Policy?.IsAdministrator) {
                     options.push({ id: 'add-to-collection', label: i18n.t('AddToCollection') || 'Add to Collection' });
                 }
             }
@@ -257,8 +267,11 @@ export default class MediaActionDialog extends Component {
             const button = e.target.closest('button[data-id]');
             if (button) this._choose(button.dataset.id);
         };
-        this._list(null);
-        focusManager.pushTrap(this.el, { orientation: 'vertical' });
+        this._list();
+        focusManager.pushTrap(this.el, {
+            orientation: 'vertical',
+            defaultFocusSelector: this._editorId ? `[data-id="${this._editorId}"]` : null
+        });
         if (this._catalogItem) {
             seerr
                 .isWatchlisted(this._seerr.mediaType, this._seerr.tmdbId)
@@ -321,7 +334,10 @@ export default class MediaActionDialog extends Component {
             }
         }
         let options;
-        if (mode === 'delete') {
+        if (mode === 'manage') {
+            title = i18n.t('Manage');
+            options = this._manageActions();
+        } else if (mode === 'delete') {
             title = i18n.t('DeleteMediaConfirmTitle');
             subtitle = item.Name + ' — ' + i18n.t('DeleteMediaConfirmMessage');
             options = [{ id: 'confirm-delete', label: i18n.t('Delete') }];
@@ -373,7 +389,8 @@ export default class MediaActionDialog extends Component {
 
     _back() {
         if (this._busy) return;
-        if (this._mode) this._list(null, this._mode);
+        if (this._mode === 'refresh' || this._mode === 'delete') this._list('manage', this._mode);
+        else if (this._mode) this._list(null, this._mode);
         else this.destroy();
     }
 
@@ -404,6 +421,7 @@ export default class MediaActionDialog extends Component {
             oldOnBack: this.onBack,
             fromMoreOptions: true
         };
+        this._editorId = id;
         this._origin = context.prevFocus;
         switch (id) {
             case 'identify':
@@ -427,7 +445,7 @@ export default class MediaActionDialog extends Component {
         if (id === 'cancel') return this._back();
         const action = this._visible.find((option) => option.id === id);
         if (!action) return;
-        if (id === 'delete' || id === 'refresh' || id === 'select-version') {
+        if (['manage', 'delete', 'refresh', 'select-version'].includes(id)) {
             this._list(id);
             return;
         }

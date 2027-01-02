@@ -952,6 +952,7 @@
     "LoopOverflowingTextDescription": "Fókuszban vízszintesen ismétli a címet és az alcímet, ha nem férnek ki.",
     "Low": "Alacsony",
     "LowVramModeDescription": "Kikapcsolja a GPU-igényes animációkat és átmeneteket, hogy régebbi hardveren ne jelenjenek meg képhibák.",
+    "Manage": "Kezelés",
     "ManageCollections": "Gyűjtemények kezelése",
     "MarkUnwatched": "Megjelölés megtekintetlenként",
     "MarkWatched": "Megnézettnek jelölés",

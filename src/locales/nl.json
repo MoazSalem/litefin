@@ -952,6 +952,7 @@
     "LoopOverflowingTextDescription": "Loop titel- en ondertiteltekst horizontaal op focus als ze te lang zijn om te passen.",
     "Low": "Laag",
     "LowVramModeDescription": "Schakel GPU-intensieve animaties en overgangen uit om renderfouten op oudere hardware te voorkomen.",
+    "Manage": "Beheren",
     "ManageCollections": "Collecties beheren",
     "MarkUnwatched": "Markeren als niet bekeken",
     "MarkWatched": "Markeer als bekeken",

@@ -952,6 +952,7 @@
     "LoopOverflowingTextDescription": "Slinga titel- och undertexttext horisontellt på fokus om de är för långa för att passa.",
     "Low": "Låg",
     "LowVramModeDescription": "Inaktivera GPU-intensiva animationer och övergångar för att förhindra renderingsfel på äldre hårdvara.",
+    "Manage": "Hantera",
     "ManageCollections": "Hantera samlingar",
     "MarkUnwatched": "Markera som osedd",
     "MarkWatched": "Markera som sedd",

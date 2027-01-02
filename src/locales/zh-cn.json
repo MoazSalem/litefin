@@ -952,6 +952,7 @@
     "LoopOverflowingTextDescription": "如果标题和副标题文本太长而无法容纳，则在焦点上水平循环它们。",
     "Low": "低",
     "LowVramModeDescription": "减少内存使用，以提高旧设备上的稳定性。",
+    "Manage": "管理",
     "ManageCollections": "管理合集",
     "MarkUnwatched": "标记为未观看",
     "MarkWatched": "标记为已观看",

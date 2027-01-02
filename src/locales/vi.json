@@ -952,6 +952,7 @@
     "LoopOverflowingTextDescription": "Lặp lại tiêu đề và phụ đề theo chiều ngang khi được tập trung nếu chúng quá dài.",
     "Low": "Thấp",
     "LowVramModeDescription": "Tắt các hoạt ảnh và chuyển cảnh tốn nhiều tài nguyên GPU để ngăn lỗi hiển thị trên phần cứng cũ.",
+    "Manage": "Quản lý",
     "ManageCollections": "Quản lý bộ sưu tập",
     "MarkUnwatched": "Đánh dấu là chưa xem",
     "MarkWatched": "Đánh dấu đã xem",

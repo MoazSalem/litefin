@@ -952,6 +952,7 @@
     "LoopOverflowingTextDescription": "제목과 자막 텍스트가 너무 길어서 맞지 않으면 초점을 맞춰 수평으로 반복하세요.",
     "Low": "낮음",
     "LowVramModeDescription": "오래된 기기에서의 안정성을 높이기 위해 메모리 사용량을 줄입니다.",
+    "Manage": "관리",
     "ManageCollections": "컬렉션 관리",
     "MarkUnwatched": "시청하지 않음으로 표시",
     "MarkWatched": "시청 완료로 표시",

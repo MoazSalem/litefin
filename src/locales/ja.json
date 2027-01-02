@@ -952,6 +952,7 @@
     "LoopOverflowingTextDescription": "タイトルとサブタイトルのテキストが長すぎて収まらない場合は、フォーカス上で水平方向にループします。",
     "Low": "低",
     "LowVramModeDescription": "古いデバイスでの安定性を高めるためにメモリ使用量を削減します。",
+    "Manage": "管理",
     "ManageCollections": "コレクションの管理",
     "MarkUnwatched": "未視聴にする",
     "MarkWatched": "視聴済みにする",

@@ -952,6 +952,7 @@
     "LoopOverflowingTextDescription": "Başlık ve alt başlık metinleri sığmayacak kadar uzunsa odaklanıldığında yatay olarak döndürün.",
     "Low": "Düşük",
     "LowVramModeDescription": "Eski donanımlarda oluşturma hatalarını önlemek için GPU yoğun animasyonları ve geçişleri devre dışı bırakın.",
+    "Manage": "Yönet",
     "ManageCollections": "Koleksiyonları Yönet",
     "MarkUnwatched": "İzlenmedi olarak işaretle",
     "MarkWatched": "İzlendi Olarak İşaretle",

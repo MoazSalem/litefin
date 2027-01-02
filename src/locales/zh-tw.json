@@ -952,6 +952,7 @@
     "LoopOverflowingTextDescription": "標題與副標題過長而無法完整顯示時，在取得焦點後水平循環捲動。",
     "Low": "低",
     "LowVramModeDescription": "停用耗用 GPU 的動畫與轉場效果，避免舊硬體出現畫面顯示異常。",
+    "Manage": "管理",
     "ManageCollections": "管理系列作",
     "MarkUnwatched": "標示為未觀看",
     "MarkWatched": "標記為已觀看",
