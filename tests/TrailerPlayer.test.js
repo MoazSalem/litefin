@@ -16,7 +16,8 @@ function loadPlayer(globals = {}) {
         PlayerSettings: { canUseTrailerProxy: () => false },
         focusManager: { getFocused: () => null },
         URLSearchParams,
-        console: { warn() {} },
+        console: { info() {}, warn() {} },
+        clearTimeout() {},
         ...globals
     });
 }
@@ -145,17 +146,96 @@ test('TV readiness result is discarded when a trailer has been closed or replace
 });
 
 test('reachable TV service opens the player at the health probe origin', async () => {
-    const TrailerPlayer = loadPlayer({ window: { addEventListener() {}, removeEventListener() {} } });
+    const steps = [];
     const iframe = {};
-    const container = { classList: { remove() {} } };
-    const player = {
+    const TrailerPlayer = loadPlayer({
+        document: { createElement: () => iframe },
+        window: { addEventListener: () => steps.push('listen'), removeEventListener() {} }
+    });
+    const container = { classList: { remove() {} }, appendChild: () => steps.push('append') };
+    const player = Object.assign(Object.create(TrailerPlayer.prototype), {
         _loadId: 1,
         _isProxy: true,
         _waitForProxy: async () => true,
-        _overlay: { querySelector: (selector) => selector === '#ytProxyIframe' ? iframe : container }
-    };
-    await TrailerPlayer.prototype._initProxyPlayer.call(player, '6RLJbzf_qrE');
-    assert.match(container.innerHTML, /src="http:\/\/127\.0\.0\.1:8123\/player\.html\?videoId=6RLJbzf_qrE"/);
-    assert.match(container.innerHTML, /tabindex="-1"/);
+        _startLoadTimeout: () => steps.push('start player timeout'),
+        _overlay: { querySelector: () => container }
+    });
+    await player._initProxyPlayer('6RLJbzf_qrE');
+    assert.equal(iframe.src, 'http://127.0.0.1:8123/player.html?videoId=6RLJbzf_qrE');
+    assert.equal(iframe.tabIndex, -1);
     assert.equal(player._proxyIframe, iframe);
+    assert.deepEqual(steps, ['listen', 'start player timeout', 'append']);
+});
+
+test('webOS wakes the service again if Luna never acknowledges and health is still unavailable', async () => {
+    const TrailerPlayer = loadPlayer({
+        PlayerSettings: { canUseTrailerProxy: () => true },
+        platformInfo: { isWebOS: true },
+        setTimeout: (callback) => callback()
+    });
+    let probes = 0;
+    let wakes = 0;
+    const player = Object.assign(Object.create(TrailerPlayer.prototype), {
+        _loadId: 1,
+        _isProxy: true,
+        _wakeProxy: () => wakes++,
+        _probeProxy: async () => ({ ready: ++probes === 6, detail: 'test response' })
+    });
+    assert.equal(await player._waitForProxy(1), true);
+    assert.equal(wakes, 2);
+    assert.equal(probes, 6);
+});
+
+test('webOS retries a stalled local iframe once and releases the earlier service subscription', () => {
+    const TrailerPlayer = loadPlayer({ platformInfo: { isWebOS: true } });
+    const steps = [];
+    const player = Object.assign(Object.create(TrailerPlayer.prototype), {
+        _videoId: '6RLJbzf_qrE',
+        _cancelProxyWake: () => steps.push('cancel'),
+        _proxyIframe: { remove: () => steps.push('remove') },
+        _initProxyPlayer: (id) => steps.push(id),
+        _fallBackFromProxy: () => steps.push('fallback')
+    });
+    player._recoverProxyStartup('YouTube API did not load');
+    player._recoverProxyStartup('YouTube API did not load');
+    assert.deepEqual(steps, ['remove', 'cancel', '6RLJbzf_qrE', 'fallback']);
+    assert.equal(player._proxyIframe, null);
+});
+
+test('loopback document handles a cached YouTube script and reports its startup stages', () => {
+    const html = readFileSync(new URL('../services/player.html', import.meta.url), 'utf8');
+    const script = html.split('<script>')[1].split('</script>')[0];
+    const stages = [];
+    let options;
+    const window = {
+        location: { search: '?videoId=6RLJbzf_qrE', protocol: 'http:', host: '127.0.0.1:8123' },
+        parent: { postMessage: ({ type, data }) => stages.push(data || type) },
+        addEventListener() {}
+    };
+    const iframe = {};
+    class Player {
+        constructor(_host, settings) { options = settings; }
+        getIframe() { return iframe; }
+        playVideo() { stages.push('play requested'); }
+    }
+    vm.runInNewContext(script, {
+        window,
+        document: {
+            createElement: () => ({}),
+            head: { appendChild: () => window.onYouTubeIframeAPIReady() }
+        },
+        YT: { Player },
+        setTimeout() {},
+        setInterval() {}
+    });
+    options.events.onReady({ target: new Player(null, options) });
+    assert.deepEqual(stages, [
+        'player document started',
+        'requesting YouTube API script',
+        'YouTube API callback received',
+        'YouTube player created',
+        'ready',
+        'play requested'
+    ]);
+    assert.equal(iframe.tabIndex, -1);
 });

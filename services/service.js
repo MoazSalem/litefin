@@ -201,8 +201,13 @@ if (isWebOS) {
      * Response schema:
      *   { results: { [serverId]: { Id, Name, Address, sourceAddress, sourcePort } } }
      */
-    service.register('startTrailer').on('request', function (message) {
-        message.respond({ returnValue: true });
+    var startTrailerMethod = service.register('startTrailer');
+    startTrailerMethod.on('request', function (message) {
+        console.log('[Litefin Proxy] Trailer wake; keep-alive subscription=' + Boolean(message.isSubscription));
+        message.respond({ returnValue: true, subscribed: Boolean(message.isSubscription) });
+    });
+    startTrailerMethod.on('cancel', function () {
+        console.log('[Litefin Proxy] Trailer startup subscription ended');
     });
 
     var discoverMethod = service.register('discover');
@@ -393,6 +398,7 @@ function handler(req, res) {
     if (u.pathname === '/health') return writeResponse(res, 200, 'text/plain', 'litefin-trailer');
 
     if (u.pathname === '/player.html') {
+        console.log('[Litefin Proxy] Serving trailer player HTML');
         return writeResponse(res, 200, 'text/html', PLAYER_HTML);
     }
 

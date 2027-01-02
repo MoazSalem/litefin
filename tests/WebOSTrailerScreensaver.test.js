@@ -187,6 +187,7 @@ function createTrailerPlayer() {
             '_reportTrailerPlaying(playing) {',
             '_onYTStateChange(event) {',
             '_onProxyMessage(ev) {',
+            '_releaseProxyWake() {',
             '_updateProgress() {',
             'onBeforeDestroy() {'
         ],

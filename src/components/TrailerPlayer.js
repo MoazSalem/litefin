@@ -279,6 +279,7 @@ export class TrailerPlayer extends Component {
         }
 
         ++this._loadId;
+        this._releaseProxyWake();
         clearTimeout(this._globalLoadFailsafe);
         window.removeEventListener('message', this._onProxyMessage);
         if (this._progressTimer) clearInterval(this._progressTimer);
@@ -412,6 +413,7 @@ export class TrailerPlayer extends Component {
     }
 
     _hideLoading() {
+        this._releaseProxyWake();
         clearTimeout(this._globalLoadFailsafe);
         this._isLoading = false;
 
@@ -438,7 +440,10 @@ export class TrailerPlayer extends Component {
         if (this._proxyIframe) this._proxyIframe.remove();
         if (this._preferProxy && this._ytPlayer) this._destroyYouTubePlayer();
         ++this._loadId;
+        this._releaseProxyWake();
         this._proxyIframe = null;
+        this._proxyRetryUsed = false;
+        this._proxyStage = null;
         this._videoId = null;
         this._playbackFailed = false;
         this._isProxy = this._preferProxy;
@@ -617,7 +622,7 @@ export class TrailerPlayer extends Component {
     _startLoadTimeout() {
         clearTimeout(this._globalLoadFailsafe);
         this._globalLoadFailsafe = setTimeout(() => {
-            if (this._isProxy && this._videoId) this._fallBackFromProxy('Playback timed out');
+            if (this._isProxy && this._videoId) this._recoverProxyStartup('Timed out after ' + (this._proxyStage || 'starting local player'));
             else this._showPlaybackError('Playback timed out');
         }, 12000);
     }
@@ -634,6 +639,7 @@ export class TrailerPlayer extends Component {
     }
 
     _fallBackFromProxy(reason) {
+        this._releaseProxyWake();
         console.warn('[TrailerPlayer] Local player failed:', reason);
         this._proxyIframe = null;
         this._isProxy = false;
@@ -1795,11 +1801,21 @@ export class TrailerPlayer extends Component {
 
     async _waitForProxy(loadId) {
         if (!PlayerSettings.canUseTrailerProxy()) return false;
-        for (let attempt = 0; attempt < 5 && loadId === this._loadId && this._isProxy; attempt++) {
-            if (await this._probeProxy()) return true;
+        const onWebOS = platformInfo.isWebOS;
+        const attempts = onWebOS ? 10 : 5;
+        const startTime = Date.now();
+        if (onWebOS) this._wakeProxy(loadId);
+        for (let attempt = 0; attempt < attempts && loadId === this._loadId && this._isProxy; attempt++) {
+            const result = await this._probeProxy();
             if (loadId !== this._loadId || !this._isProxy) return false;
-            if (attempt === 0) this._wakeProxy();
-            await new Promise((resolve) => setTimeout(resolve, 350));
+            console.info('[TrailerPlayer] Loopback health probe', attempt + 1, result.detail, Date.now() - startTime + 'ms');
+            if (result.ready) return true;
+            if ((!onWebOS && attempt === 0) || (onWebOS && attempt === 3 && !this._proxyWakeAcknowledged)) {
+                this._wakeProxy(loadId);
+            }
+            if (attempt + 1 < attempts) {
+                await new Promise((resolve) => setTimeout(resolve, onWebOS ? 450 : 350));
+            }
         }
         return false;
     }
@@ -1807,35 +1823,86 @@ export class TrailerPlayer extends Component {
     _probeProxy() {
         return new Promise((resolve) => {
             const request = new XMLHttpRequest();
+            const failed = (detail) => resolve({ ready: false, detail });
             try {
                 request.open('GET', PROXY_ORIGIN + '/health');
                 request.timeout = 650;
-                request.onload = () => resolve(request.status === 200 && request.responseText === 'litefin-trailer');
-                request.onerror = request.ontimeout = () => resolve(false);
+                request.onload = () => {
+                    if (request.status === 200 && request.responseText === 'litefin-trailer') {
+                        resolve({ ready: true, detail: 'ready' });
+                    } else {
+                        failed('unexpected health response (HTTP ' + request.status + ')');
+                    }
+                };
+                request.onerror = () => failed('connection error');
+                request.ontimeout = () => failed('request timed out');
                 request.send();
-            } catch (_) {
-                resolve(false);
+            } catch (err) {
+                failed(String(err));
             }
         });
     }
 
-    _wakeProxy() {
-        const onFailure = (err) => console.warn('[TrailerPlayer] Could not start local service:', err);
+    _wakeProxy(loadId) {
+        this._releaseProxyWake();
+        const wakeId = this._proxyWakeId;
+        const isCurrentWake = () => loadId === this._loadId && wakeId === this._proxyWakeId && this._isProxy;
+        const onFailure = (err) => {
+            if (!isCurrentWake()) return;
+            this._proxyWakeAcknowledged = false;
+            console.warn('[TrailerPlayer] Local service wake failed:', err);
+        };
         try {
+            console.info('[TrailerPlayer] Requesting local service wake');
             if (platformInfo.isWebOS) {
-                webosAdapter.wakeTrailerService(onFailure);
+                this._cancelProxyWake = webosAdapter.wakeTrailerService((result) => {
+                    if (!isCurrentWake()) return;
+                    this._proxyWakeAcknowledged = true;
+                    console.info('[TrailerPlayer] Luna wake acknowledged; subscription:', Boolean(result?.subscribed));
+                }, onFailure);
             } else if (platformInfo.isTizen) {
                 const packageId = tizen.application.getCurrentApplication().appInfo.id.split('.')[0];
-                tizen.application.launch(packageId + '.ytresolver', () => {}, onFailure);
+                tizen.application.launch(packageId + '.ytresolver',
+                    () => console.info('[TrailerPlayer] Tizen service launch acknowledged'), onFailure);
             }
         } catch (err) {
             onFailure(err);
         }
     }
 
+    _releaseProxyWake() {
+        this._proxyWakeId = (this._proxyWakeId || 0) + 1;
+        const cancel = this._cancelProxyWake;
+        this._cancelProxyWake = null;
+        this._proxyWakeAcknowledged = false;
+        if (cancel) {
+            try {
+                cancel();
+            } catch (err) {
+                console.warn('[TrailerPlayer] Could not release local service subscription:', err);
+            }
+        }
+    }
+
+    _recoverProxyStartup(reason) {
+        if (platformInfo.isWebOS && !this._proxyRetryUsed) {
+            console.warn('[TrailerPlayer] Local player startup failed; retrying once:', reason);
+            this._proxyRetryUsed = true;
+            clearTimeout(this._globalLoadFailsafe);
+            if (this._proxyIframe) this._proxyIframe.remove();
+            this._proxyIframe = null;
+            this._proxyStage = null;
+            this._releaseProxyWake();
+            this._initProxyPlayer(this._videoId);
+            return;
+        }
+        this._fallBackFromProxy(reason);
+    }
+
     async _initProxyPlayer(videoId, proxyReady = false) {
         const loadId = this._loadId;
         this._videoId = videoId;
+        clearTimeout(this._globalLoadFailsafe);
         if (!proxyReady) {
             const ready = await this._waitForProxy(loadId);
             if (loadId !== this._loadId || !this._isProxy) return;
@@ -1845,32 +1912,59 @@ export class TrailerPlayer extends Component {
             }
         }
         const container = this._overlay.querySelector('#trailerIframeContainer');
-        // Clear fallback mode class to enforce isolated headless styling
-        if (container) {
-            container.classList.remove('trailer-fallback-mode');
-        }
-        container.innerHTML = `<iframe id="ytProxyIframe" tabindex="-1" src="${PROXY_ORIGIN}/player.html?videoId=${encodeURIComponent(videoId)}" width="100%" height="100%" frameborder="0" allow="autoplay; encrypted-media; fullscreen"></iframe>`;
-        this._proxyIframe = this._overlay.querySelector('#ytProxyIframe');
-
+        container.classList.remove('trailer-fallback-mode');
+        const iframe = document.createElement('iframe');
+        iframe.id = 'ytProxyIframe';
+        iframe.tabIndex = -1;
+        iframe.allow = 'autoplay; encrypted-media; fullscreen';
+        iframe.onerror = () => {
+            if (loadId === this._loadId && iframe === this._proxyIframe) {
+                this._recoverProxyStartup('Loopback player document failed to load');
+            }
+        };
+        iframe.onload = () => {
+            if (loadId === this._loadId && iframe === this._proxyIframe) {
+                console.info('[TrailerPlayer] Loopback iframe load event; latest stage:', this._proxyStage);
+            }
+        };
         window.removeEventListener('message', this._onProxyMessage);
         window.addEventListener('message', this._onProxyMessage);
 
+        this._proxyIframe = iframe;
         this._proxyDuration = 0;
         this._proxyCurrentTime = 0;
+        this._proxyStage = 'requesting player document';
+        this._startLoadTimeout();
+        console.info('[TrailerPlayer] Requesting loopback player document; retry:', Boolean(this._proxyRetryUsed));
+        iframe.src = PROXY_ORIGIN + '/player.html?videoId=' + encodeURIComponent(videoId);
+        container.textContent = '';
+        container.appendChild(iframe);
     }
 
     _onProxyMessage(ev) {
         if (!this._proxyIframe || ev.origin !== PROXY_ORIGIN ||
             ev.source !== this._proxyIframe.contentWindow || !ev.data?.__ytbridge) return;
         const msg = ev.data;
+        if (msg.type === 'startup') {
+            this._proxyStage = msg.data;
+            console.info('[TrailerPlayer] Loopback startup:', msg.data);
+            return;
+        }
+        if (msg.type === 'startup-error') {
+            this._recoverProxyStartup(msg.data);
+            return;
+        }
         if (msg.type === 'error') {
             this._fallBackFromProxy('YouTube error ' + msg.data);
             return;
         }
         if (msg.type === 'autoplay-blocked') {
+            console.info('[TrailerPlayer] Loopback startup: autoplay blocked');
             this._onYTAutoplayBlocked();
         }
         if (msg.type === 'ready') {
+            this._proxyStage = 'YouTube player ready';
+            console.info('[TrailerPlayer] Loopback startup: YouTube player ready');
             this._isPlaying = false;
             this._playPauseBtn.innerHTML = osdIcons.play;
             this._hideLoading();

@@ -972,23 +972,49 @@ class WebOSAdapter {
         return this._deviceInfo;
     }
 
-    wakeTrailerService(onFailure) {
+    wakeTrailerService(onSuccess, onFailure) {
         const uri = 'luna://org.litefin.app.service';
+        const parameters = { subscribe: true };
         if (window.webOS?.service?.request) {
-            window.webOS.service.request(uri, {
+            const request = window.webOS.service.request(uri, {
                 method: 'startTrailer',
-                parameters: {},
+                subscribe: true,
+                parameters,
+                onSuccess,
                 onFailure
             });
-        } else if (typeof window.PalmServiceBridge !== 'undefined') {
-            this._callPalmServiceBridge(uri + '/startTrailer', {}, (reply) => {
+            return () => request?.cancel?.();
+        }
+        if (typeof window.PalmServiceBridge !== 'undefined') {
+            const bridge = new window.PalmServiceBridge();
+            const cancel = () => {
+                const index = this._pendingBridges.indexOf(bridge);
+                if (index === -1) return;
+                this._pendingBridges.splice(index, 1);
+                bridge.cancel();
+            };
+            this._pendingBridges.push(bridge);
+            bridge.onservicecallback = (reply) => {
+                let result;
                 try {
-                    if (JSON.parse(reply).returnValue === false) onFailure(reply);
+                    result = JSON.parse(reply);
                 } catch (_) {
                     onFailure(reply);
+                    return;
                 }
-            });
+                if (result.returnValue) onSuccess(result);
+                else onFailure(result);
+            };
+            try {
+                bridge.call(uri + '/startTrailer', JSON.stringify(parameters));
+            } catch (err) {
+                cancel();
+                throw err;
+            }
+            return cancel;
         }
+        onFailure('No Luna service bridge');
+        return null;
     }
 
     /**
