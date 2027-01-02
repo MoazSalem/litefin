@@ -37,6 +37,10 @@ test('request actions: who may request, who may cancel, and the button label', (
     assert.equal(getSeerrRequestActions(movie({})).requestable, true);
     assert.equal(getSeerrRequestActions(movie({ _seerrStatus: SEERR_STATUS.PROCESSING })).requestable, false);
     assert.equal(getSeerrRequestActions(movie({ _seerrStatus: SEERR_STATUS.DELETED })).labelKey, 'SeerrRequest');
+    // A movie deleted from the library can be requested again: Seerr reports 7, Overseerr reports 6
+    for (const deleted of [7, 6]) {
+        assert.equal(getSeerrRequestActions(movie({ _seerrStatus: deleted })).requestable, true);
+    }
 
     const partial = item({ _seerrStatus: SEERR_STATUS.PARTIALLY_AVAILABLE });
     assert.deepEqual(getSeerrRequestActions(partial, { hasUnrequestedSeasons: true }), {

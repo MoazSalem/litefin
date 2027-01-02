@@ -58,7 +58,9 @@ export const SEERR_STATUS = Object.freeze({
     PROCESSING: 3,
     PARTIALLY_AVAILABLE: 4,
     AVAILABLE: 5,
-    DELETED: 6
+    // Overseerr only. Seerr and Jellyseerr use 6 for blocklisted media, and refuse a request for it
+    DELETED_OVERSEERR: 6,
+    DELETED: 7
 });
 
 /**
@@ -196,7 +198,10 @@ export function getSeerrRequestActions(item, context = {}) {
     // Movies: only when nothing is requested yet.
     const requestable = isTv
         ? status !== SEERR_STATUS.AVAILABLE && context.hasUnrequestedSeasons !== false
-        : status === SEERR_STATUS.NOT_REQUESTED || status === SEERR_STATUS.UNKNOWN || status === SEERR_STATUS.DELETED;
+        : status === SEERR_STATUS.NOT_REQUESTED ||
+          status === SEERR_STATUS.UNKNOWN ||
+          status === SEERR_STATUS.DELETED ||
+          status === SEERR_STATUS.DELETED_OVERSEERR;
 
     const hasRequest = !!(item && item._requestId) && status !== SEERR_STATUS.AVAILABLE;
     const canCancel = hasRequest && (status === SEERR_STATUS.PENDING || !!context.isAdmin);
